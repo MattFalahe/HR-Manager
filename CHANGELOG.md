@@ -108,6 +108,7 @@ All notable changes to HR Manager will be documented in this file.
 ### 🔔 Changed
 
 - The **conflict precedence** setting (corp-vs-alliance) moved to the Standings tab with the rest of it. Its meaning is unchanged, and it is now documented alongside the *source* precedence it was easy to confuse with: source precedence is HR over SeAT in hybrid mode; conflict precedence is about one entity whose corp and alliance are rated differently.
+- **HR Manager announces itself to Manager Core.** With Manager Core 1.2.1 or newer, its Diagnostics shows which version is installed and when it last checked in, and its Watchdog warns if HR Manager stops loading or a link to it breaks. With an older Manager Core nothing is sent.
 
 ## [1.0.1] - 2026-08-11
 

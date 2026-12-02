@@ -98,6 +98,12 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
 
         $this->add_publications();
         $this->registerPluginBridgeCapabilities();
+
+        // Tells Manager Core which build runs here, in every process. Guarded
+        // on Ecosystem itself, which a Manager Core older than 1.2.1 lacks.
+        if (class_exists(\ManagerCore\Ecosystem::class)) {
+            \ManagerCore\Ecosystem::announce('hr-manager');
+        }
     }
 
     public function register()
