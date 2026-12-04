@@ -112,6 +112,8 @@ All notable changes to HR Manager will be documented in this file.
 
 - **Corp Health's Access tab failed with a 500 error for a corp with nobody registered.** When no account in the corp had a live token, the access summary returned early without its list of people, and the page could not render. It has been that way since 1.0.0. The early return is gone, so a corp like that now opens the tab and lists its tracked characters that have no SeAT account, with the counts to match. A test now holds every return to the keys the page reads.
 
+- **Portraits in a player's identity list never showed.** The page asked EVE's image server for a size it does not serve, every request came back refused, and the broken images hid themselves. It asks for one the server has now. Broken since 1.0.0.
+
 ### 🔔 Changed
 
 - The **conflict precedence** setting (corp-vs-alliance) moved to the Standings tab with the rest of it. Its meaning is unchanged, and it is now documented alongside the *source* precedence it was easy to confuse with: source precedence is HR over SeAT in hybrid mode; conflict precedence is about one entity whose corp and alliance are rated differently.

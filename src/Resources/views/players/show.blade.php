@@ -1763,7 +1763,7 @@
                         @foreach($identity->mappings as $mapping)
                             @php $cid = $mapping->character_id; $cname = $identityCharNames[$cid] ?? ('Character #' . $cid); @endphp
                             <div class="d-flex align-items-center mb-2" style="gap: 12px; padding: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px;">
-                                <img src="https://images.evetech.net/characters/{{ $cid }}/portrait?size=48" width="48" height="48" style="border-radius: 50%;" alt="" onerror="this.style.display='none'">
+                                <img src="https://images.evetech.net/characters/{{ $cid }}/portrait?size=64" width="48" height="48" style="border-radius: 50%;" alt="" onerror="this.style.display='none'">
                                 <div style="flex: 1;">
                                     <a href="{{ route('hr-manager.members.show', $cid) }}" style="color: var(--hr-text-white); font-weight: 600; text-decoration: none;">{{ $cname }}</a>
                                     <small class="ml-2" style="color: var(--hr-text-muted);">#{{ $cid }}</small>
