@@ -316,6 +316,16 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\BuybackEventHandler::class)->recordCompletion($payload)
             );
 
+            // Ratting Manager: a regular ratter gone quiet, and a ratter who
+            // left a tracked corp, both onto the player timeline. 3-arg
+            // signature.
+            $bridge->registerCapability('hr-manager', 'hr.onRattingGoneQuiet',
+                fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\RattingManagerService::class)->recordGoneQuiet($eventName, $publisher, $payload)
+            );
+            $bridge->registerCapability('hr-manager', 'hr.onRattingDeparted',
+                fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\RattingManagerService::class)->recordDeparted($eventName, $publisher, $payload)
+            );
+
             // Persistent EventBus subscription. Re-subscribes on every boot via
             // MC's updateOrCreate (subscriber_plugin, event_pattern, handler).
             if (class_exists('ManagerCore\Services\EventBus')) {
@@ -410,6 +420,21 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                     'hr-manager',
                     'buyback.contract.completed',
                     'hr.onBuybackCompleted',
+                    ['queued' => false, 'priority' => 0]
+                );
+
+                // Ratting Manager. Each is published once per change, so the
+                // timeline gets one entry each.
+                $eventBus->subscribe(
+                    'hr-manager',
+                    'ratting.gone_quiet',
+                    'hr.onRattingGoneQuiet',
+                    ['queued' => false, 'priority' => 0]
+                );
+                $eventBus->subscribe(
+                    'hr-manager',
+                    'ratting.departed',
+                    'hr.onRattingDeparted',
                     ['queued' => false, 'priority' => 0]
                 );
 

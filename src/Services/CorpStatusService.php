@@ -358,8 +358,24 @@ class CorpStatusService
         // roster). Direct roster scan — like PI / industry / trading below —
         // rather than HR's assessment cache, which only covers members someone
         // has opened, so this reflects the whole corp instead of a sparse subset.
+        // Where Ratting Manager tracks the corp, its figure is used instead:
+        // it adds ESS and members with no wallet token, and counts only
+        // ratting done for this corp.
         $ratterIds = [];
-        if (Schema::hasTable('character_wallet_journals')) {
+        $rmRatters = null;
+        try {
+            $rmRatters = app(RattingManagerService::class)->corpRatters($corpId, 6);
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] Ratting Manager ratters failed: ' . $e->getMessage());
+        }
+        if ($rmRatters !== null) {
+            $onRoster = array_flip($rosterIds);
+            foreach ($rmRatters as $id => $row) {
+                if (isset($onRoster[$id]) && (float) ($row['received'] ?? 0) >= $floor) {
+                    $ratterIds[] = (int) $id;
+                }
+            }
+        } elseif (Schema::hasTable('character_wallet_journals')) {
             $ratterIds = DB::table('character_wallet_journals')
                 ->whereIn('character_id', $rosterIds)
                 ->where('date', '>=', $since)

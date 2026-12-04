@@ -17,7 +17,7 @@ return [
     'tax_compliance'     => 'Tax Compliance',
     'total_mining_value' => 'Total Mining Value',
     'total_mining_tax'   => 'Total Mining Tax',
-    'total_ratting_income' => 'Total Ratting Income',
+    'total_ratting_income' => 'Corp Cut of Ratting & Missions',
     'compliance_rate'    => 'Compliance Rate',
     'ore_preferences'    => 'Ore Preferences',
     'active_months'      => 'Active Months',
@@ -128,7 +128,7 @@ return [
 
     'audit_income_profile'    => 'Income profile',
     'audit_contributed_lifetime' => 'Lifetime contributed',
-    'audit_ratting_6mo'       => 'Ratting income (6mo)',
+    'audit_ratting_6mo'       => 'Corp cut of ratting & missions (6mo)',
     'audit_mining_6mo'        => 'Mining value (6mo)',
     'audit_total_income'      => 'Combined income',
     'audit_top_sources'       => 'Top income categories',

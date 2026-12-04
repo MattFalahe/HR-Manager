@@ -14,7 +14,8 @@
     };
     // [icon, colour, value, label] — matching the role-badge iconography.
     $tiles = [];
-    if (($act['bounty_isk'] ?? 0) > 0)       $tiles[] = ['fa-crosshairs',       '#f87171', $isk($act['bounty_isk']),       trans('hr-manager::players.act_bounties')];
+    if (($act['bounty_isk'] ?? 0) > 0)       $tiles[] = ['fa-crosshairs',       '#f87171', $isk($act['bounty_isk']),       trans(!empty($act['ratting_from_rm']) ? 'hr-manager::players.act_ratting_received' : 'hr-manager::players.act_bounties')];
+    if (($act['ratting_corp_tax_isk'] ?? 0) > 0) $tiles[] = ['fa-landmark',     '#fda4af', $isk($act['ratting_corp_tax_isk']), trans('hr-manager::players.act_ratting_corp_tax')];
     if (($act['mission_isk'] ?? 0) > 0)      $tiles[] = ['fa-scroll',           '#fbbf24', $isk($act['mission_isk']),      trans('hr-manager::players.act_missions')];
     if (($act['ore_value_isk'] ?? 0) > 0)    $tiles[] = ['fa-gem',              '#5eead4', $isk($act['ore_value_isk']),    trans('hr-manager::players.act_ore')];
     if (($act['trade_volume_isk'] ?? 0) > 0) $tiles[] = ['fa-balance-scale',    '#a5b4fc', $isk($act['trade_volume_isk']), trans('hr-manager::players.act_trade') . ' · ' . number_format((int) ($act['trade_txns'] ?? 0)) . ' ' . trans('hr-manager::players.act_txns')];

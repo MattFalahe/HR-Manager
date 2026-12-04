@@ -22,6 +22,8 @@
         { "topic": "mining.*", "handler": "hr.onMiningEvent" },
         { "topic": "pings.broadcast.sent", "handler": "hr.onBroadcastSent" },
         { "topic": "pings.formup.scheduled", "handler": "hr.onFormupScheduled" },
+        { "topic": "ratting.departed", "handler": "hr.onRattingDeparted" },
+        { "topic": "ratting.gone_quiet", "handler": "hr.onRattingGoneQuiet" },
         { "topic": "structure.alert.*", "handler": "hr.onStructureAlert" },
         { "topic": "wallet.unusual_recipient_detected", "handler": "hr.onUnusualRecipient" }
     ],
@@ -29,7 +31,8 @@
         "provides": [
             "hr.getApplicationStatus", "hr.getAssessment", "hr.onBlueprintRequest", "hr.onBroadcastSent",
             "hr.onBuybackCompleted", "hr.onBuybackOffer", "hr.onContributionDropDetected", "hr.onFormupScheduled",
-            "hr.onMiningEvent", "hr.onStructureAlert", "hr.onUnusualRecipient", "hr.onWalletComplianceDropped",
+            "hr.onMiningEvent", "hr.onRattingDeparted", "hr.onRattingGoneQuiet", "hr.onStructureAlert",
+            "hr.onUnusualRecipient", "hr.onWalletComplianceDropped",
             "hr.onWalletMilestone", "hr.onWalletStalled"
         ],
         "calls": [
@@ -42,6 +45,7 @@
             "corp-wallet-manager:wallet.getCorpOutflows", "corp-wallet-manager:wallet.getCorpSummary",
             "corp-wallet-manager:wallet.getDirectorAttribution",
             "blueprint-manager:blueprint.getCharacterStats", "blueprint-manager:blueprint.getCorpSummary",
+            "ratting-manager:ratting.getCharacterSummaries", "ratting-manager:ratting.getCorpRatters",
             "structure-manager:compliance.getForCorporation"
         ]
     },

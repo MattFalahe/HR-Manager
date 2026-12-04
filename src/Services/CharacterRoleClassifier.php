@@ -17,8 +17,10 @@ use Illuminate\Support\Facades\Schema;
  * demonstrably did in the window.
  *
  * Signal sources (all gracefully degrade when absent):
- *   - Ratter / Mission Runner : CWM ratting.getCharacterBreakdown
- *                               (bounty ref_types vs agent_mission ref_types)
+ *   - Ratter                  : Ratting Manager where it tracks the
+ *                               corporation, else bounties in the
+ *                               character's wallet journal
+ *   - Mission Runner          : agent rewards in the wallet journal
  *   - Miner                   : Mining Manager monthly summaries
  *   - Trader                  : SeAT character_wallet_transactions
  *                               (high txn count over window WITH sells —
@@ -123,6 +125,8 @@ class CharacterRoleClassifier
         // ~30s of the profile-build cost. A plain indexed sum over the same
         // journal is a few ms per character and needs no CWM — bounty_prizes for
         // the Ratter badge, agent-mission rewards for the Mission Runner badge.
+        $bounty = 0.0;
+        $mission = 0.0;
         try {
             if (Schema::hasTable('character_wallet_journals')) {
                 $row = DB::table('character_wallet_journals')
@@ -137,20 +141,31 @@ class CharacterRoleClassifier
 
                 $bounty  = (float) ($row->bounty ?? 0);
                 $mission = (float) ($row->mission ?? 0);
-
-                if ($bounty >= self::ISK_FLOOR) {
-                    $roles['ratter'] = $this->role('ratter', 'Ratter', 'fa-crosshairs',
-                        $this->iskShort($bounty) . ' bounties');
-                    $weights['ratter'] = $bounty;
-                }
-                if ($mission >= self::ISK_FLOOR) {
-                    $roles['mission'] = $this->role('mission', 'Mission Runner', 'fa-scroll',
-                        $this->iskShort($mission) . ' agent rewards');
-                    $weights['mission'] = $mission;
-                }
             }
         } catch (\Throwable $e) {
             Log::info('[HR Manager] role classifier ratting failed: ' . $e->getMessage());
+        }
+
+        // Where Ratting Manager tracks the corporation, its figure replaces
+        // the bounty sum: it adds ESS, and a member with no wallet token.
+        // Missions are not its to count.
+        $rm = null;
+        try {
+            $rm = app(RattingManagerService::class)->characters([$characterId], $corporationId, $months)[$characterId] ?? null;
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] role classifier Ratting Manager failed: ' . $e->getMessage());
+        }
+        $ratted = $rm !== null ? (float) ($rm['received'] ?? 0) : $bounty;
+
+        if ($ratted >= self::ISK_FLOOR) {
+            $roles['ratter'] = $this->role('ratter', 'Ratter', 'fa-crosshairs',
+                $this->iskShort($ratted) . ($rm !== null ? ' from ratting' : ' bounties'));
+            $weights['ratter'] = $ratted;
+        }
+        if ($mission >= self::ISK_FLOOR) {
+            $roles['mission'] = $this->role('mission', 'Mission Runner', 'fa-scroll',
+                $this->iskShort($mission) . ' agent rewards');
+            $weights['mission'] = $mission;
         }
 
         // --- Mining (MM) ---

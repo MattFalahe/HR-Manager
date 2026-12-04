@@ -1255,6 +1255,9 @@
                     'mining.tax_written_off'             => ['fa-hand-holding-usd', 'var(--hr-info, #17a2b8)'],
                     'mining.theft_detected'              => ['fa-user-secret',      'var(--hr-danger, #dc3545)'],
                     'mining.theft_resolved'              => ['fa-user-check',       'var(--hr-success, #28a745)'],
+                    // Ratting Manager
+                    'ratting.gone_quiet'                 => ['fa-crosshairs',       'var(--hr-warning, #ffc107)'],
+                    'ratting.departed'                   => ['fa-door-open',        'var(--hr-text-muted, #9ca3af)'],
                 ];
 
                 // event_type -> human-readable label. Unknown keys fall back to
@@ -1291,6 +1294,8 @@
                     'mining.tax_written_off'                  => 'Mining tax bill let off',
                     'mining.theft_detected'                   => 'Mining theft incident opened',
                     'mining.theft_resolved'                   => 'Mining theft incident closed',
+                    'ratting.gone_quiet'                      => 'Stopped ratting',
+                    'ratting.departed'                        => 'Left the corporation while ratting for it',
                 ];
 
                 // Mining Manager sends machine values; the timeline says them in
@@ -1306,6 +1311,12 @@
                 ];
                 $eventDetail = function ($event) use ($miningDetails) {
                     $payload = $event->payload ?? [];
+                    if ($event->event_type === 'ratting.gone_quiet') {
+                        return !empty($payload['last_tick']) ? 'last ratted ' . substr((string) $payload['last_tick'], 0, 10) : null;
+                    }
+                    if ($event->event_type === 'ratting.departed') {
+                        return array_key_exists('left_exact', $payload) && !$payload['left_exact'] ? 'time first seen gone' : null;
+                    }
                     $detail = $payload['reason'] ?? null;
                     if (in_array($event->event_type, ['mining.theft_resolved', 'mining.tax_written_off'], true)) {
                         $detail = $payload['status'] ?? null;

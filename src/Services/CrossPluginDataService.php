@@ -760,6 +760,21 @@ class CrossPluginDataService
     }
 
     // -----------------------------------------------------------------
+    // Ratting Manager (ratting.* capabilities). RattingManagerService reads
+    // these and decides when the answer covers a character.
+    // -----------------------------------------------------------------
+
+    public function getRattingManagerCharacters(array $characterIds, ?int $corporationId, int $months = 6): array
+    {
+        return $this->callPluginBridge('ratting-manager', 'ratting.getCharacterSummaries', [$characterIds, $corporationId, $months]);
+    }
+
+    public function getRattingManagerCorpRatters(int $corporationId, int $months = 6): array
+    {
+        return $this->callPluginBridge('ratting-manager', 'ratting.getCorpRatters', [$corporationId, $months]);
+    }
+
+    // -----------------------------------------------------------------
     // Blueprint Manager (blueprint.* capabilities)
     // -----------------------------------------------------------------
 

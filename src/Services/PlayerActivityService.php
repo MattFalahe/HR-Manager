@@ -24,7 +24,12 @@ class PlayerActivityService
 {
     /**
      * @param  array<int>  $characterIds
-     * @return array{bounty_isk:float,mission_isk:float,ore_value_isk:float,trade_volume_isk:float,trade_txns:int,industry_jobs:int,pi_colonies:int,pvp_kills:int,fc_broadcasts:int,months:int,has_data:bool}
+     * bounty_isk is ratting income: Ratting Manager's figure for the characters
+     * it covers, the journal's bounties for the rest. ratting_corp_tax_isk is
+     * what the covered ones paid the corporation, and ratting_from_rm says
+     * whether any were covered.
+     *
+     * @return array{bounty_isk:float,mission_isk:float,ore_value_isk:float,trade_volume_isk:float,trade_txns:int,industry_jobs:int,pi_colonies:int,pvp_kills:int,fc_broadcasts:int,ratting_corp_tax_isk:float,ratting_from_rm:bool,months:int,has_data:bool}
      */
     public function forCharacters(array $characterIds, int $corporationId, ?int $months = null, ?int $userId = null): array
     {
@@ -36,11 +41,28 @@ class PlayerActivityService
             'bounty_isk' => 0.0, 'mission_isk' => 0.0, 'ore_value_isk' => 0.0,
             'trade_volume_isk' => 0.0, 'trade_txns' => 0,
             'industry_jobs' => 0, 'pi_colonies' => 0, 'pvp_kills' => 0, 'fc_broadcasts' => 0,
+            'ratting_corp_tax_isk' => 0.0, 'ratting_from_rm' => false,
             'months' => $months, 'has_data' => false,
         ];
         if (empty($characterIds)) {
             return $m;
         }
+
+        // Ratting from Ratting Manager for the characters it covers: what they
+        // got, ESS and members with no wallet token included, and what they
+        // paid the corporation. The rest keep the journal's bounty sum.
+        $rm = [];
+        try {
+            $rm = app(RattingManagerService::class)->characters($characterIds, $corporationId, $months);
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] activity Ratting Manager failed: ' . $e->getMessage());
+        }
+        foreach ($rm as $row) {
+            $m['bounty_isk'] += (float) ($row['received'] ?? 0);
+            $m['ratting_corp_tax_isk'] += (float) ($row['corp_tax'] ?? 0);
+        }
+        $m['ratting_from_rm'] = $rm !== [];
+        $journalBounty = array_values(array_diff($characterIds, array_keys($rm)));
 
         // Bounties + agent missions (SeAT core wallet journals).
         try {
@@ -50,11 +72,11 @@ class PlayerActivityService
                     ->where('date', '>=', $since)
                     ->where('amount', '>', 0)
                     ->selectRaw("
-                        SUM(CASE WHEN ref_type LIKE 'bounty%' THEN amount ELSE 0 END) AS bounty,
+                        SUM(CASE WHEN ref_type LIKE 'bounty%' AND character_id IN (" . ($journalBounty === [] ? 'NULL' : implode(',', array_map('intval', $journalBounty))) . ") THEN amount ELSE 0 END) AS bounty,
                         SUM(CASE WHEN ref_type IN ('agent_mission_reward', 'agent_mission_time_bonus_reward') THEN amount ELSE 0 END) AS mission
                     ")
                     ->first();
-                $m['bounty_isk']  = (float) ($r->bounty ?? 0);
+                $m['bounty_isk']  += (float) ($r->bounty ?? 0);
                 $m['mission_isk'] = (float) ($r->mission ?? 0);
             }
         } catch (\Throwable $e) {
