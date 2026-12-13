@@ -11,12 +11,14 @@ use HrManager\Models\ApplicationHandler;
 use HrManager\Models\Note;
 use HrManager\Models\Setting;
 use HrManager\Models\WatchlistEntry;
+use HrManager\Models\WebhookConfiguration;
 use HrManager\Services\ApplicantAccessService;
 use HrManager\Services\ApplicationService;
 use HrManager\Services\AuditService;
 use HrManager\Services\CrossPluginDataService;
 use HrManager\Services\IntelService;
 use HrManager\Services\NameResolutionService;
+use HrManager\Services\OnboardingService;
 use HrManager\Services\WatchlistService;
 
 class ApplicationController extends Controller
@@ -176,11 +178,14 @@ class ApplicationController extends Controller
         $intelCharNames = $intelNotes->isEmpty() ? [] : app(\HrManager\Services\NameResolutionService::class)
             ->getCharacterNamesWithFallback($intelNotes->pluck('character_id')->map(fn ($c) => (int) $c)->unique()->all());
 
+        $welcome = $this->welcomeFor($application);
+
         // Resolve actor user_ids (status-history "changed_by" + note authors)
         // to names so the timeline shows people, not "User #12".
         $actorIds = $application->statusHistory->pluck('changed_by')
             ->merge($application->statusHistory->pluck('voided_by'))
             ->merge($notes->pluck('author_id'))
+            ->merge([$welcome['actor_user_id'] ?? null])
             ->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
         $userNames = app(\HrManager\Services\NameResolutionService::class)->getUserNames($actorIds);
         // SeAT superusers among the actors / note authors, so the notes panel
@@ -203,6 +208,11 @@ class ApplicationController extends Controller
         // Status panel. Null when the guard is off or nothing blocks.
         $blacklistBlock = $this->blockingBlacklistEntry($application);
 
+        $noteWebhook = WebhookConfiguration::enabled()
+            ->forCorporation((int) $application->corporation_id)
+            ->where('notify_handler_note', true)
+            ->exists();
+
         return view('hr-manager::applications.show', compact(
             'application',
             'notes',
@@ -218,7 +228,9 @@ class ApplicationController extends Controller
             'noteAuthorAdmins',
             'assessment',
             'directorLinkCharacters',
-            'blacklistBlock'
+            'blacklistBlock',
+            'welcome',
+            'noteWebhook'
         ));
     }
 
@@ -252,7 +264,7 @@ class ApplicationController extends Controller
         $percentile = $cross->getCharacterContributionPercentile(
             (int) $application->character_id,
             (int) $application->corporation_id,
-            'last_3_months'
+            3
         );
 
         return [
@@ -604,6 +616,42 @@ class ApplicationController extends Controller
         return redirect()
             ->route('hr-manager.applications.show', $application->id)
             ->with('success', trans('hr-manager::applications.assess_refresh_queued'));
+    }
+
+    /**
+     * Where this applicant's welcome stands, or null while it is too early for
+     * one. Somebody can be in the corp before anybody has decided on their
+     * application, and they are who a welcome is for just as much.
+     */
+    private function welcomeFor(Application $application): ?array
+    {
+        $welcome = app(OnboardingService::class)->statusFor(
+            (int) $application->corporation_id,
+            (int) $application->character_id
+        );
+
+        return $application->status === 'accepted' || $welcome['in_corp'] ? $welcome : null;
+    }
+
+    /**
+     * Send the corp's welcome message to this applicant now. The automatic one
+     * is skipped for anybody welcomed this way.
+     */
+    public function sendWelcome(int $id)
+    {
+        $application = Application::findOrFail($id);
+        $this->assertCanAccessCorp($application->corporation_id);
+
+        $result = $this->welcomeFor($application) === null
+            ? 'not_joined'
+            : app(OnboardingService::class)->sendNow(
+                (int) $application->corporation_id,
+                (int) $application->character_id,
+                (int) auth()->user()->id
+            );
+
+        return redirect()->route('hr-manager.applications.show', $application->id)
+            ->with($result === 'sent' ? 'success' : 'error', trans('hr-manager::applications.welcome_result_' . $result));
     }
 
     /**

@@ -223,8 +223,13 @@
             return;
         }
 
+        // A role can come from several sources. It is listed once, under the
+        // richest, and counts for each of them.
+        const sourcesOf = function (r) { return r.sources && r.sources.length ? r.sources : [r.source]; };
         const perSource = {};
-        res.roles.forEach(function (r) { perSource[r.source] = (perSource[r.source] || 0) + 1; });
+        res.roles.forEach(function (r) {
+            sourcesOf(r).forEach(function (s) { perSource[s] = (perSource[s] || 0) + 1; });
+        });
         const filterId = pickerId + '-filter';
         const sourceFilterId = pickerId + '-source-filter';
         const listId = pickerId + '-list';
@@ -261,7 +266,7 @@
                 ? '<span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:' + hex + '; margin-right:6px; vertical-align:middle;"></span>'
                 : '';
             const primarySrc = r.source;
-            const alsoIn = (r.sources || []).filter(function (s) { return s !== primarySrc; });
+            const alsoIn = sourcesOf(r).filter(function (s) { return s !== primarySrc; });
             const primaryBadge = '<span class="badge" style="background:' + (SOURCE_COLORS[primarySrc] || '#666')
                 + '; color:#000; font-weight:700; font-size:0.65rem; padding:2px 6px; margin-left:4px; vertical-align:middle;">'
                 + escapeHtml(SOURCE_LABELS[primarySrc] || primarySrc) + '</span>';
@@ -273,7 +278,7 @@
             html += '<button type="button" class="btn btn-sm btn-outline-primary js-hr-role-pick-item" '
                 + 'data-role-id="' + escapeHtml(r.id) + '" '
                 + 'data-role-name="' + escapeHtml(r.name) + '" '
-                + 'data-source="' + escapeHtml(primarySrc) + '" '
+                + 'data-sources="' + escapeHtml(sourcesOf(r).join(' ')) + '" '
                 + 'style="text-align:left;">'
                 + dot + escapeHtml(r.name)
                 + '<small style="opacity:0.55; margin-left:4px;">#' + escapeHtml(String(r.id).slice(-6)) + '</small>'
@@ -290,8 +295,8 @@
             const srcV  = srcEl ? srcEl.value || '' : '';
             document.querySelectorAll('#' + listId + ' .js-hr-role-pick-item').forEach(function (btn) {
                 const n = (btn.getAttribute('data-role-name') + ' ' + btn.getAttribute('data-role-id')).toLowerCase();
-                const s = btn.getAttribute('data-source');
-                btn.style.display = (n.indexOf(textV) !== -1 && (!srcV || s === srcV)) ? '' : 'none';
+                const s = btn.getAttribute('data-sources').split(' ');
+                btn.style.display = (n.indexOf(textV) !== -1 && (!srcV || s.indexOf(srcV) !== -1)) ? '' : 'none';
             });
         };
         document.getElementById(filterId).addEventListener('input', applyFilter);

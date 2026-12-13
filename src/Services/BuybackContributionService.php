@@ -227,9 +227,11 @@ class BuybackContributionService
             ->map(fn ($c) => (int) $c)->all();
 
         // Include configured-but-idle programmes straight from BB's settings
-        // table when present (read-only, guarded).
-        if (Schema::hasTable('buyback_settings')) {
-            $configured = \Illuminate\Support\Facades\DB::table('buyback_settings')
+        // table when present (read-only, guarded). Never the old
+        // `buyback_settings` name: no released Buyback Manager used it, and
+        // on a server that ran seat-buyback that table is seat-buyback's.
+        if (Schema::hasTable('buyback_manager_settings')) {
+            $configured = \Illuminate\Support\Facades\DB::table('buyback_manager_settings')
                 ->pluck('corporation_id')->map(fn ($c) => (int) $c)->all();
             $corpIds = array_values(array_unique(array_merge($corpIds, $configured)));
         }

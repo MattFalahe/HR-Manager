@@ -10,13 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">
-            {{ session('error') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     @if($hasPending)
         <div class="alert alert-warning">
             <i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::applications.apply_already_pending') }}

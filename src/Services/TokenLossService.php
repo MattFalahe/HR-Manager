@@ -89,6 +89,10 @@ class TokenLossService
         $historyInserted = 0;
         $purgesScheduled = 0;
 
+        $followed = $deletedTokens->isEmpty()
+            ? []
+            : app(MembershipChangeService::class)->monitoredCorporations();
+
         // Accounts (per corp) touched this scan — the trigger is evaluated ONCE
         // per account against its current coverage, after the per-character
         // facts below are recorded, so a multi-alt account isn't purged for a
@@ -109,7 +113,6 @@ class TokenLossService
             }
 
             $detected++;
-            $affected[$userId . '|' . $corporationId] = ['user_id' => $userId, 'corporation_id' => $corporationId];
 
             $charName = CharacterInfo::where('character_id', $characterId)->value('name')
                 ?? ('Character #' . $characterId);
@@ -144,6 +147,13 @@ class TokenLossService
             if ($event !== null) {
                 $historyInserted++;
             }
+
+            // Already gone when they took it back: on their timeline, but there
+            // is no corp access left to warn about, and nobody to purge.
+            if ($this->isFormerMember($userId, $corporationId, $followed)) {
+                continue;
+            }
+            $affected[$userId . '|' . $corporationId] = ['user_id' => $userId, 'corporation_id' => $corporationId];
 
             // Notification — best-effort, isolated.
             try {
@@ -180,6 +190,32 @@ class TokenLossService
             'purges_scheduled' => $purgesScheduled,
             'last_scan'        => $now,
         ];
+    }
+
+    /**
+     * Has this account left the corps HR follows, every character of it?
+     *
+     * Needs a recorded departure. An account HR has never seen in one of them
+     * says nothing about having left, and is treated as before.
+     *
+     * @param array<int> $followed
+     */
+    private function isFormerMember(int $userId, int $corporationId, array $followed): bool
+    {
+        if (in_array($corporationId, $followed, true)) {
+            return false;
+        }
+
+        $presence = app(CorpPresenceService::class);
+        $left = false;
+        foreach ($followed as $corpId) {
+            if ($presence->isInCorp($userId, $corpId)) {
+                return false;
+            }
+            $left = $left || $presence->hasLeft($userId, $corpId);
+        }
+
+        return $left;
     }
 
     /** Configured trigger mode, defaulting to 'any' (the original behaviour). */
@@ -306,18 +342,13 @@ class TokenLossService
         }
 
         $purgeWhen = $now->copy()->addHours($purgeHours);
-        PlayerStatus::updateOrCreate(
-            ['user_id' => $userId, 'corporation_id' => $corporationId],
-            [
-                'status'              => PlayerStatus::STATUS_MARKED_FOR_PURGE,
-                'loa_until'           => null,
-                'purge_scheduled_for' => $purgeWhen,
-                'reason'              => 'AUTO: SeAT refresh token revoked. Security policy purge.',
-                'purge_origin'        => PlayerStatus::ORIGIN_TOKEN_LOSS,
-                'status_set_by'       => 0,
-                'status_set_at'       => $now,
-            ]
-        );
+        app(PurgeService::class)->open($userId, $corporationId, [
+            'purge_scheduled_for' => $purgeWhen,
+            'reason'              => 'AUTO: SeAT refresh token revoked. Security policy purge.',
+            'purge_origin'        => PlayerStatus::ORIGIN_TOKEN_LOSS,
+            'status_set_by'       => 0,
+            'status_set_at'       => $now,
+        ]);
 
         $this->watchdogNote($userId, "Security-policy purge auto-scheduled for **{$purgeWhen->toDateString()}** after SeAT token revocation. It cancels automatically if the token is restored before then.");
 
@@ -358,6 +389,7 @@ class TokenLossService
         $mode = $this->triggerMode();
         $pct  = $this->coveragePct();
         $now  = now();
+        $presence  = app(CorpPresenceService::class);
         $cancelled = 0;
 
         $rows = PlayerStatus::where('status', PlayerStatus::STATUS_MARKED_FOR_PURGE)
@@ -367,6 +399,12 @@ class TokenLossService
         foreach ($rows as $status) {
             $userId = (int) $status->user_id;
             $corpId = (int) $status->corporation_id;
+
+            // Nobody left in the corp to trip it is a departure, not a token
+            // coming back. The purge board closes those, as completed.
+            if ($presence->linkedCharacterIds($userId) !== [] && !$presence->isInCorp($userId, $corpId)) {
+                continue;
+            }
 
             // Still tripping under current policy? The security condition
             // persists — leave the scheduled purge alone.

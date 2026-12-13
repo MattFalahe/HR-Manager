@@ -10,17 +10,17 @@ use Illuminate\Support\Facades\Schema;
 /**
  * MC EventBus subscriber for Buyback Manager activity.
  *
- * Wired in HrManagerServiceProvider to two persistent subscriptions:
- *   - buyback.offer.published    -> recordOffer()     (stage 'offer')
- *   - buyback.contract.completed -> recordCompletion() (stage 'completed')
+ * Wired in HrManagerServiceProvider to persistent subscriptions:
+ *   - buyback.contract.matched / .flagged -> recordOffer()      (stage 'offer')
+ *   - buyback.contract.completed          -> recordCompletion() (stage 'completed')
  *
  * Forward-only accumulation into hr_manager_buyback_activity. The contributor
- * is the issuer (the member who published the offer / created the contract).
+ * is the issuer (the member who made the contract).
  * Tier + corp attribution are NOT decided here — they are resolved on read
  * from the per-corp policy (BuybackContributionService), so a policy change
  * re-values history without a re-import.
  *
- * Every handler is idempotent (offers dedup on offer_public_id, completions on
+ * Every handler is idempotent (offers dedup on the quote's key, completions on
  * contract_id) and catches + logs without throwing, mirroring the other HR
  * EventBus handlers — a subscriber failure must never poison the dispatcher.
  *
@@ -30,22 +30,26 @@ use Illuminate\Support\Facades\Schema;
 class BuybackEventHandler
 {
     /**
-     * buyback.offer.published — a member requested a quote / published an
-     * offer. Engagement signal; also carries BB's richer target model
+     * buyback.contract.matched / .flagged — a member put up a contract that
+     * found its quote. Engagement signal; also carries BB's target model
      * (my_corp / corp / player + target_corporation_id) which informs the
      * per-corp policy and is inherited by the matching completion.
+     *
+     * Keyed on the quote, so a key reused on a second contract is still one
+     * offer. offer_public_id and published_at are what the old
+     * buyback.offer.published carried, read first in case it comes back.
      */
     public function recordOffer(array $payload): ?array
     {
         $characterId   = $this->intOrNull($payload['issuer_character_id'] ?? null);
         $corporationId = $this->intOrNull($payload['corporation_id'] ?? null);
-        $publicId      = $this->stringOrNull($payload['offer_public_id'] ?? null);
+        $publicId      = $this->stringOrNull($payload['offer_public_id'] ?? $payload['appraisal_public_id'] ?? null);
 
         if ($characterId === null || $corporationId === null || $publicId === null) {
             Log::warning('[HR Manager] BuybackEventHandler::recordOffer rejected malformed payload', [
                 'has_issuer' => isset($payload['issuer_character_id']),
                 'has_corp'   => isset($payload['corporation_id']),
-                'has_offer'  => isset($payload['offer_public_id']),
+                'has_offer'  => isset($payload['offer_public_id']) || isset($payload['appraisal_public_id']),
             ]);
             return null;
         }
@@ -55,7 +59,9 @@ class BuybackEventHandler
                 return null;
             }
 
-            BuybackActivity::updateOrCreate(
+            // First sighting wins: a second contract on a reused key must not
+            // move the offer onto whoever reused it.
+            BuybackActivity::firstOrCreate(
                 ['stage' => BuybackActivity::STAGE_OFFER, 'offer_public_id' => $publicId],
                 [
                     'character_id'          => $characterId,
@@ -66,7 +72,7 @@ class BuybackEventHandler
                     'mode'                  => $this->stringOrNull($payload['mode'] ?? null),
                     'total_value'           => (float) ($payload['total_buyback_value'] ?? 0),
                     'items_count'           => 0,
-                    'occurred_at'           => $this->parseDate($payload['published_at'] ?? null) ?? now(),
+                    'occurred_at'           => $this->parseDate($payload['published_at'] ?? $payload['issued_date'] ?? null) ?? now(),
                 ]
             );
 
@@ -79,8 +85,9 @@ class BuybackEventHandler
 
     /**
      * buyback.contract.completed — the contract finished; realized ISK
-     * contribution. The completion envelope omits BB's target model, so we
-     * inherit it from the matching offer row when one was recorded.
+     * contribution. The target model is taken from the matching offer row
+     * when one was recorded, since that is where the contract was sent when
+     * it was first seen; older Buyback builds also left it off completions.
      */
     public function recordCompletion(array $payload): ?array
     {
@@ -97,15 +104,20 @@ class BuybackEventHandler
             return null;
         }
 
+        // A contract whose key matched no quote: Buyback Manager keeps it out
+        // of its own totals and sends a value of 0, so it is no contribution.
+        // An older Buyback sends no `matched` at all, and is credited as before.
+        if (($payload['matched'] ?? true) === false) {
+            return ['recorded' => false, 'reason' => 'unmatched'];
+        }
+
         try {
             if (!Schema::hasTable('hr_manager_buyback_activity')) {
                 return null;
             }
 
-            $publicId = $this->stringOrNull($payload['offer_public_id'] ?? null);
+            $publicId = $this->stringOrNull($payload['offer_public_id'] ?? $payload['appraisal_public_id'] ?? null);
 
-            // The completion event omits the richer target model BB attaches at
-            // offer time, so inherit it from the matching offer row.
             $offerRow = $publicId !== null
                 ? BuybackActivity::where('stage', BuybackActivity::STAGE_OFFER)
                     ->where('offer_public_id', $publicId)->first()

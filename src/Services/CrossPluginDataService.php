@@ -23,6 +23,27 @@ class CrossPluginDataService
     private const BRIDGE_CACHE_TTL = 300;
 
     /**
+     * The corp wallet entries that hold its share of ratting and missions, and
+     * what each was paid for. The same ones Corp Wallet Manager counts.
+     */
+    public const CORP_RATTING_TYPES = [
+        'bounty_prizes'                                   => 'bounty',
+        'bounty_prize'                                    => 'bounty',
+        'bounty_prize_corporation_tax'                    => 'bounty',
+        'ess_escrow_transfer'                             => 'ess',
+        'agent_mission_reward'                            => 'mission',
+        'agent_mission_time_bonus_reward'                 => 'mission',
+        'agent_mission_reward_corporation_tax'            => 'mission',
+        'agent_mission_time_bonus_reward_corporation_tax' => 'mission',
+    ];
+
+    /** Far enough back to be everything Corp Wallet Manager has counted. */
+    private const ALL_MONTHS = 120;
+
+    /** @var array<int, array{until: int, characters: array}> */
+    private array $rattingPaid = [];
+
+    /**
      * Cache for plugin availability checks within a single request.
      */
     private array $pluginCache = [];
@@ -127,8 +148,11 @@ class CrossPluginDataService
             return ['available' => false];
         }
         try {
+            // Mining Manager soft-deletes a ledger row that two ESI sources both
+            // reported, and the query builder does not skip those as its model would.
             $rows = DB::table('mining_ledger')
                 ->where('character_id', $characterId)
+                ->whereNull('deleted_at')
                 ->where('date', '>=', now()->subMonths($months)->startOfMonth())
                 ->groupBy('type_id')
                 ->selectRaw('type_id, SUM(quantity) as qty')
@@ -173,6 +197,7 @@ class CrossPluginDataService
         try {
             $rows = DB::table('mining_ledger')
                 ->where('character_id', $characterId)
+                ->whereNull('deleted_at')
                 ->where('date', '>=', now()->subMonths($months)->startOfMonth())
                 ->groupBy('solar_system_id')
                 ->selectRaw('solar_system_id, SUM(quantity) as qty, COUNT(*) as entries')
@@ -333,6 +358,7 @@ class CrossPluginDataService
             } else {
                 $agg = DB::table('mining_ledger')
                     ->whereIn('character_id', $characterIds)
+                    ->whereNull('deleted_at')
                     ->where('date', '>=', $since)
                     ->selectRaw("SUM(total_value) AS val, COUNT(DISTINCT DATE_FORMAT(date, '%Y-%m')) AS months_active")
                     ->first();
@@ -379,6 +405,7 @@ class CrossPluginDataService
                     if (!empty($moonStructures)) {
                         $out['moon_ore_value'] = (float) DB::table('mining_ledger')
                             ->whereIn('character_id', $characterIds)
+                            ->whereNull('deleted_at')
                             ->whereIn('observer_id', $moonStructures)
                             ->where('is_moon_ore', 1)
                             ->where('date', '>=', $since)
@@ -397,37 +424,175 @@ class CrossPluginDataService
 
     /**
      * Get tax records for a character from Mining Manager.
+     *
+     * compliance_pct is null when no bill has been settled or missed yet, which
+     * is not the same as having paid everything.
      */
     public function getTaxHistory(int $characterId, int $months = 6): array
     {
-        if (!$this->isPluginAvailable('mining-manager')) {
-            return ['available' => false, 'data' => []];
-        }
-
         try {
-            $taxClass = 'MiningManager\Models\MiningTax';
-            if (!class_exists($taxClass)) {
+            $taxes = $this->taxBills([$characterId], $months);
+            if ($taxes === null) {
                 return ['available' => false, 'data' => []];
             }
 
-            $taxes = $taxClass::where('character_id', $characterId)
-                ->where('created_at', '>=', now()->subMonths($months)->startOfMonth())
-                ->orderBy('created_at', 'desc')
-                ->get();
-
-            $totalOwed = $taxes->sum('amount_owed');
-            $totalPaid = $taxes->sum('amount_paid');
+            $billed = $this->taxBillsAskedFor($taxes);
+            $totals = $this->sumTaxBills($taxes);
 
             return [
                 'available'      => true,
                 'tax_records'    => $taxes,
-                'total_owed'     => $totalOwed,
-                'total_paid'     => $totalPaid,
-                'compliance_pct' => $totalOwed > 0 ? round(($totalPaid / $totalOwed) * 100, 2) : 100,
-            ];
+                'total_owed'     => $billed->sum(fn ($tax) => $this->taxBillDue($tax)),
+                'total_paid'     => $billed->sum('amount_paid'),
+                'compliance_pct' => self::compliancePct($totals['owed'], $totals['paid']),
+            ] + $totals;
         } catch (\Exception $e) {
             Log::warning('[HR Manager] Tax data fetch failed: ' . $e->getMessage());
             return ['available' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Mining tax each character was asked for and paid, in one read. Every
+     * compliance figure in HR is worked out from this count, so the classifier,
+     * the profiles and Corp Health cannot disagree about who is behind.
+     *
+     * owed and paid cover the bills that are paid or past due, not_due is what
+     * the bills still inside their time to pay ask for, late is how many bills
+     * are past due and not fully paid. A character with no bills is left out.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, array{owed: float, paid: float, not_due: float, late: int}>|null
+     *         null when Mining Manager's bills cannot be read
+     */
+    public function getTaxTotals(array $characterIds, int $months = 6): ?array
+    {
+        try {
+            $taxes = $this->taxBills($characterIds, $months);
+
+            return $taxes === null ? null : $taxes
+                ->groupBy('character_id')
+                ->map(fn ($own) => $this->sumTaxBills($own))
+                ->all();
+        } catch (\Exception $e) {
+            Log::warning('[HR Manager] Tax totals fetch failed: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** Share paid of what was owed. Null when nothing was owed. */
+    public static function compliancePct(float $owed, float $paid): ?float
+    {
+        return $owed > 0 ? round(($paid / $owed) * 100, 2) : null;
+    }
+
+    /** Bills raised in the window, newest first, or null without Mining Manager. */
+    private function taxBills(array $characterIds, int $months)
+    {
+        $taxClass = 'MiningManager\Models\MiningTax';
+        if (!$this->isPluginAvailable('mining-manager') || !class_exists($taxClass)) {
+            return null;
+        }
+
+        return $taxClass::whereIn('character_id', $characterIds)
+            ->where('created_at', '>=', now()->subMonths($months)->startOfMonth())
+            ->orderBy('created_at', 'desc')
+            ->get();
+    }
+
+    /**
+     * A bill a director let off, waived or exempted, counts as never billed in
+     * Mining Manager. Read as owed and unpaid it marked the member down, and
+     * could list them as an untaxed earner on Corp Health, for a bill nobody
+     * was asked to pay.
+     */
+    private function taxBillsAskedFor($taxes)
+    {
+        return $taxes->whereNotIn('status', ['waived', 'exempted']);
+    }
+
+    /**
+     * What the member is asked to pay: the bill less any part a director waived
+     * (Mining Manager 3.0.1). Older Mining Manager has no part waiver, so the
+     * bill is all of it.
+     */
+    private function taxBillDue($tax): float
+    {
+        return method_exists($tax, 'getAmountDue')
+            ? (float) $tax->getAmountDue()
+            : (float) $tax->amount_owed;
+    }
+
+    /** @return array{owed: float, paid: float, not_due: float, late: int} */
+    private function sumTaxBills($taxes): array
+    {
+        $sum = ['owed' => 0.0, 'paid' => 0.0, 'not_due' => 0.0, 'late' => 0];
+
+        foreach ($this->taxBillsAskedFor($taxes) as $tax) {
+            $due = $this->taxBillDue($tax);
+
+            // Capped at what the bill asks for, so paying one bill over never
+            // hides another left unpaid.
+            $paid = min((float) ($tax->amount_paid ?? 0), $due);
+
+            // Only bills that are settled or late are judged. A bill still
+            // inside its time to pay has not been missed, so counting it as
+            // unpaid marked a member down the day the bill was raised.
+            if ($this->isJudgedTaxBill($tax)) {
+                $sum['owed'] += $due;
+                $sum['paid'] += $paid;
+                $sum['late'] += $paid < $due ? 1 : 0;
+            } else {
+                $sum['not_due'] += $due - $paid;
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * Whether a Mining Manager bill counts toward compliance yet: paid in
+     * full, or past its due date by Mining Manager's own rule, so the two
+     * plugins agree on who is late. A bill whose due date cannot be read
+     * counts, as every bill did before.
+     */
+    private function isJudgedTaxBill($tax): bool
+    {
+        if (in_array($tax->status, ['paid', 'overdue'], true)) {
+            return true;
+        }
+
+        try {
+            return !method_exists($tax, 'isOverdue') || (bool) $tax->isOverdue();
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    /**
+     * Value each character mined over the window, in one read. A character who
+     * mined nothing is left out.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, float>
+     */
+    public function getMiningValueTotals(array $characterIds, int $months = 6): array
+    {
+        $summaryClass = 'MiningManager\Models\MiningLedgerMonthlySummary';
+        if (!$this->isPluginAvailable('mining-manager') || !class_exists($summaryClass)) {
+            return [];
+        }
+
+        try {
+            return $summaryClass::whereIn('character_id', $characterIds)
+                ->where('month', '>=', now()->subMonths($months)->startOfMonth())
+                ->get(['character_id', 'total_value'])
+                ->groupBy('character_id')
+                ->map(fn ($own) => (float) $own->sum('total_value'))
+                ->all();
+        } catch (\Exception $e) {
+            Log::warning('[HR Manager] Mining totals fetch failed: ' . $e->getMessage());
+            return [];
         }
     }
 
@@ -491,35 +656,73 @@ class CrossPluginDataService
     }
 
     /**
-     * Get ratting income for a character from Corp Wallet Manager bridge.
+     * What each pilot's ratting and missions paid the corp, by month, with
+     * bounties, ESS and missions apart: character id => last_activity and
+     * months. The corp wallet takes a share of every one of them and names the
+     * pilot, registered or not.
+     *
+     * Corp Wallet Manager answers from 3.0.3. Without it, or with an older one
+     * that has no ESS in its ratting figures, the same wallet entries are read
+     * here, so the figure is the same either way.
+     *
+     * @return array<int, array{last_activity: string, months: array<string, array{bounty: float, ess: float, mission: float}>}>
      */
-    public function getRattingIncome(int $characterId, int $corporationId, int $months = 6): array
+    public function getCorpRattingPaid(int $corporationId): array
     {
-        if (!class_exists('ManagerCore\Services\PluginBridge')) {
-            return ['available' => false, 'data' => []];
+        // Kept on the object as well: a page asks once for every character,
+        // and a whole corp's months are slow to unpack from the cache.
+        $kept = $this->rattingPaid[$corporationId] ?? null;
+        if ($kept !== null && $kept['until'] > time()) {
+            return $kept['characters'];
         }
+
+        $answer = $this->callBridge('ratting.getCorpMonthly', [$corporationId, 0]);
+        $characters = $answer['data']['characters'] ?? Cache::remember(
+            'hr-ratting-paid-' . $corporationId,
+            self::BRIDGE_CACHE_TTL,
+            fn () => $this->readCorpRattingPaid($corporationId)
+        );
+
+        $this->rattingPaid[$corporationId] = ['until' => time() + self::BRIDGE_CACHE_TTL, 'characters' => $characters];
+
+        return $characters;
+    }
+
+    private function readCorpRattingPaid(int $corporationId): array
+    {
+        $characters = [];
 
         try {
-            $bridge = app(\ManagerCore\Services\PluginBridge::class);
-
-            if (!$bridge->hasCapability('corp-wallet-manager', 'ratting.getCharacterIncome')) {
-                return ['available' => false, 'data' => []];
+            if (!Schema::hasTable('corporation_wallet_journals')) {
+                return [];
             }
+            $rows = DB::table('corporation_wallet_journals')
+                ->where('corporation_id', $corporationId)
+                ->where('second_party_id', '>=', 90_000_000)
+                ->whereIn('ref_type', array_keys(self::CORP_RATTING_TYPES))
+                ->groupBy('second_party_id', 'month', 'ref_type')
+                ->selectRaw("second_party_id, DATE_FORMAT(date, '%Y-%m') AS month, ref_type, SUM(amount) AS total, MAX(date) AS last_activity")
+                ->get();
 
-            $income = $bridge->call('corp-wallet-manager', 'ratting.getCharacterIncome', $characterId, $corporationId, $months);
-            $monthly = $bridge->call('corp-wallet-manager', 'ratting.getCharacterMonthly', $characterId, $corporationId, $months);
-
-            return [
-                'available'     => true,
-                'total_income'  => $income->total_income ?? 0,
-                'tx_count'      => $income->transaction_count ?? 0,
-                'last_activity' => $income->last_activity ?? null,
-                'monthly'       => $monthly,
-            ];
-        } catch (\Exception $e) {
-            Log::warning('[HR Manager] Ratting data fetch failed: ' . $e->getMessage());
-            return ['available' => false, 'error' => $e->getMessage()];
+            foreach ($rows as $row) {
+                $id = (int) $row->second_party_id;
+                $characters[$id]['last_activity'] = max($characters[$id]['last_activity'] ?? '', (string) $row->last_activity);
+                $characters[$id]['months'][$row->month] ??= ['bounty' => 0.0, 'ess' => 0.0, 'mission' => 0.0];
+                $characters[$id]['months'][$row->month][self::CORP_RATTING_TYPES[$row->ref_type]] += (float) $row->total;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] Corp ratting read failed: ' . $e->getMessage());
         }
+
+        return $characters;
+    }
+
+    /** @return array<string> the current month and the ones before it, newest first, as Corp Wallet Manager names them */
+    public static function lastMonths(int $months): array
+    {
+        $first = now()->startOfMonth();
+
+        return array_map(fn (int $back) => $first->copy()->subMonthsNoOverflow($back)->format('Y-m'), range(0, max(1, $months) - 1));
     }
 
     // ==================================================================
@@ -542,7 +745,15 @@ class CrossPluginDataService
      */
     public function getCharacterContributionTrend(int $characterId, int $corporationId, int $months = 6): array
     {
-        return $this->callBridge('contribution.getCharacterTrend', [$characterId, $corporationId, $months]);
+        $answer = $this->callBridge('contribution.getCharacterTrend', [$characterId, $corporationId, $months]);
+        $paid = $this->contributionMonths($characterId, $corporationId);
+        if (!is_array($answer['data'] ?? null) || $paid === null) {
+            return $answer;
+        }
+
+        $series = array_map(fn ($month) => ['period' => $month, 'amount' => $paid[$month] ?? 0.0], self::lastMonths($months));
+
+        return ['data' => ['months' => $months, 'series' => $series] + self::trendOf(array_column($series, 'amount'))] + $answer;
     }
 
     /**
@@ -552,17 +763,48 @@ class CrossPluginDataService
      */
     public function getCharacterActivityGaps(int $characterId, int $corporationId, int $months = 12): array
     {
-        return $this->callBridge('contribution.getActivityGaps', [$characterId, $corporationId, $months]);
+        $answer = $this->callBridge('contribution.getActivityGaps', [$characterId, $corporationId, $months]);
+        $paid = $this->contributionMonths($characterId, $corporationId);
+        if (!is_array($answer['data'] ?? null) || $paid === null) {
+            return $answer;
+        }
+
+        $gaps = array_map(fn ($month) => ['period' => $month, 'active' => isset($paid[$month])], self::lastMonths($months));
+        $active = array_column(array_filter($gaps, fn ($gap) => $gap['active']), 'period');
+        $runs = explode('1', implode('', array_map(fn ($gap) => $gap['active'] ? '1' : '0', $gaps)));
+
+        return ['data' => [
+            'gaps'                 => $gaps,
+            'gap_count'            => count($gaps) - count($active),
+            'longest_gap_months'   => max(array_map('strlen', $runs)),
+            'months_with_activity' => count($active),
+            'last_active_period'   => $active[0] ?? null,
+        ]] + $answer;
     }
 
     /**
-     * Contributed minus withdrawn over trailing N months. is_net_positive
-     * flag + withdrawal/contribution ratio catches "takes more than they
-     * give" patterns.
+     * Contributed minus withdrawn over trailing N months, as net_position.
+     * is_net_positive flag + withdrawal/contribution ratio catches "takes
+     * more than they give" patterns.
      */
     public function getCharacterNetPosition(int $characterId, int $corporationId, int $months = 6): array
     {
-        return $this->callBridge('contribution.getNetPosition', [$characterId, $corporationId, $months]);
+        $answer = $this->callBridge('contribution.getNetPosition', [$characterId, $corporationId, $months]);
+        $missed = array_sum(array_intersect_key(
+            $this->uncountedRatting($characterId, $corporationId),
+            array_flip(self::lastMonths($months))
+        ));
+        if (!is_array($answer['data'] ?? null) || $missed <= 0) {
+            return $answer;
+        }
+
+        $net = $answer['data'];
+        $net['total_contributed'] = (float) ($net['total_contributed'] ?? 0) + $missed;
+        $net['net_position'] = (float) ($net['net_position'] ?? 0) + $missed;
+        $net['is_net_positive'] = $net['net_position'] >= 0;
+        $net['withdrawal_to_contribution_ratio'] = (float) ($net['total_withdrawn'] ?? 0) / $net['total_contributed'];
+
+        return ['data' => $net] + $answer;
     }
 
     /**
@@ -573,17 +815,170 @@ class CrossPluginDataService
      */
     public function getCharacterLifetimeSummary(int $characterId, int $corporationId): array
     {
-        return $this->callBridge('contribution.getLifetimeSummary', [$characterId, $corporationId]);
+        $answer = $this->callBridge('contribution.getLifetimeSummary', [$characterId, $corporationId]);
+        $paid = $this->contributionMonths($characterId, $corporationId);
+        if (!is_array($answer['data'] ?? null) || $paid === null) {
+            return $answer;
+        }
+
+        return ['data' => [
+            'lifetime_total_contributed' => (float) ($answer['data']['lifetime_total_contributed'] ?? 0)
+                + array_sum($this->uncountedRatting($characterId, $corporationId)),
+            'months_active'              => count($paid),
+            'first_contribution_period'  => min(array_keys($paid)),
+            'last_contribution_period'   => max(array_keys($paid)),
+        ] + $answer['data']] + $answer;
     }
 
     /**
-     * Where this member ranks vs the corp cohort for a given period.
-     * Returns percentile (0-100) + corp_median / p25 / p75 +
-     * character_amount. UI uses for the "top X% contributor" badge.
+     * Ratting and missions in the corp wallet that Corp Wallet Manager did not
+     * count for this character, by month. Before 3.0.3 it looked for the pilot
+     * in the wrong place and missed most of them, and the months it counted
+     * then stay as they were. Its contribution figures are short by this much,
+     * which had somebody who only rats down as never having paid anything in.
+     *
+     * Never below zero: SeAT can have dropped old wallet entries that Corp
+     * Wallet Manager did count.
+     *
+     * @return array<string, float>
      */
-    public function getCharacterContributionPercentile(int $characterId, int $corporationId, string $period): array
+    private function uncountedRatting(int $characterId, int $corporationId): array
     {
-        return $this->callBridge('contribution.getCharacterPercentile', [$characterId, $corporationId, $period]);
+        $months = $this->getCorpRattingPaid($corporationId)[$characterId]['months'] ?? [];
+        if ($months === []) {
+            return [];
+        }
+
+        $counted = $this->contributionByMonth($characterId, $corporationId);
+        if ($counted === null) {
+            return [];
+        }
+
+        $missed = [];
+        foreach ($months as $month => $paid) {
+            $gap = array_sum($paid) - ($counted[$month]['ratting'] ?? 0) - ($counted[$month]['mission'] ?? 0);
+            // Under an ISK is rounding.
+            if ($gap >= 1) {
+                $missed[$month] = $gap;
+            }
+        }
+
+        return $missed;
+    }
+
+    /**
+     * What the character paid in by month with the uncounted ratting added,
+     * only the months they paid something. Null when Corp Wallet Manager missed
+     * nothing, so its own answer stands.
+     *
+     * @return array<string, float>|null
+     */
+    private function contributionMonths(int $characterId, int $corporationId): ?array
+    {
+        $missed = $this->uncountedRatting($characterId, $corporationId);
+        if ($missed === []) {
+            return null;
+        }
+
+        $paid = array_map('array_sum', $this->contributionByMonth($characterId, $corporationId) ?? []);
+        foreach ($missed as $month => $amount) {
+            $paid[$month] = ($paid[$month] ?? 0.0) + $amount;
+        }
+
+        return array_filter($paid, fn ($amount) => $amount > 0);
+    }
+
+    /**
+     * Corp Wallet Manager's count of what the character paid in, by month and
+     * category, over everything it has. Withdrawals are in its answer too and
+     * are left out: they are not something the member paid in.
+     *
+     * @return array<string, array<string, float>>|null null when it cannot be asked
+     */
+    private function contributionByMonth(int $characterId, int $corporationId): ?array
+    {
+        $answer = $this->callBridge('contribution.getCharacterByCategory', [$characterId, $corporationId, self::ALL_MONTHS]);
+        if (!($answer['available'] ?? false)) {
+            return null;
+        }
+
+        $months = [];
+        foreach ($answer['data']['by_period'] ?? [] as $period) {
+            foreach ($period as $category => $figures) {
+                if (is_array($figures) && $category !== 'withdrawal') {
+                    $months[$period['period']][$category] = (float) ($figures['amount'] ?? 0);
+                }
+            }
+        }
+
+        return $months;
+    }
+
+    /**
+     * Where monthly amounts are heading, newest month first: the slope of the
+     * line through them, and the last three months against the three before.
+     * Worked out as Corp Wallet Manager does.
+     */
+    private static function trendOf(array $amounts): array
+    {
+        $oldestFirst = array_reverse($amounts);
+        $count = count($oldestFirst);
+        $middle = ($count - 1) / 2;
+        $average = array_sum($oldestFirst) / $count;
+
+        $rise = $run = 0.0;
+        foreach ($oldestFirst as $i => $amount) {
+            $rise += ($i - $middle) * ($amount - $average);
+            $run += ($i - $middle) ** 2;
+        }
+
+        $recent = array_sum(array_slice($amounts, 0, 3)) / 3;
+        $prior = array_sum(array_slice($amounts, 3, 3)) / 3;
+
+        return [
+            'slope'               => $run > 0 ? $rise / $run : 0.0,
+            'recent_vs_prior_pct' => $prior > 0 ? max(-10.0, min(10.0, $recent / $prior - 1)) : null,
+        ];
+    }
+
+    /**
+     * Where this member ranks among everybody who contributed to the corp over
+     * the trailing months: percentile is the share of them this member paid in
+     * more than. UI uses for the "top X% contributor" badge.
+     *
+     * Ranked here from the corp roll-up because Corp Wallet Manager's own
+     * ranking covers one calendar month, which puts the whole corp at the
+     * bottom on the first of every month. data is null when nobody contributed,
+     * so an empty corp shows no rank rather than a bad one.
+     */
+    public function getCharacterContributionPercentile(int $characterId, int $corporationId, int $months = 3): array
+    {
+        $answer = $this->getCorpMemberFinancials($corporationId, $months);
+
+        $amounts = [];
+        foreach ($answer['data']['members'] ?? [] as $member) {
+            $id = (int) ($member['character_id'] ?? 0);
+            $amount = (float) ($member['lifetime_contribution'] ?? 0);
+            if ($amount > 0 && $id !== $corporationId) {
+                $amounts[$id] = $amount;
+            }
+        }
+        if ($amounts === []) {
+            return ['data' => null] + $answer;
+        }
+
+        $own = $amounts[$characterId] ?? 0.0;
+        $sorted = array_values($amounts);
+        sort($sorted);
+        $total = count($sorted);
+        $below = count(array_filter($sorted, fn ($amount) => $amount < $own));
+
+        return ['data' => [
+            'character_amount'   => $own,
+            'percentile'         => round($below / $total * 100, 1),
+            'corp_median'        => ($sorted[intdiv($total - 1, 2)] + $sorted[intdiv($total, 2)]) / 2,
+            'total_contributors' => $total,
+        ]] + $answer;
     }
 
     /**
@@ -592,10 +987,35 @@ class CrossPluginDataService
      * returns null in that case); HR's classifier treats "null"
      * specifically as "no tax signal to score on" and skips this input
      * rather than scoring zero.
+     *
+     * The figures are HR's own count of the same Mining Manager bills. CWM
+     * 3.0.2 counts a bill as unpaid from the day it was raised, later versions
+     * do not, and Corp Health needs the count for members CWM has no row for.
+     * total_owed and total_paid cover the bills compliance_pct is worked out
+     * from; not_due is billed but still inside its time to pay.
      */
     public function getCharacterTaxCompliance(int $characterId, int $corporationId, int $months = 6): array
     {
-        return $this->callBridge('contribution.getCharacterTaxCompliance', [$characterId, $corporationId, $months]);
+        $answer = $this->callBridge('contribution.getCharacterTaxCompliance', [$characterId, $corporationId, $months]);
+
+        $tax = $answer['data'] ?? null;
+        if (!is_array($tax) && !is_object($tax)) {
+            return $answer;
+        }
+
+        $totals = $this->getTaxTotals([$characterId], $months);
+        if ($totals === null) {
+            return ['data' => null] + $answer;
+        }
+        $own = $totals[$characterId] ?? ['owed' => 0.0, 'paid' => 0.0, 'not_due' => 0.0, 'late' => 0];
+
+        return ['data' => [
+            'total_owed'     => $own['owed'],
+            'total_paid'     => $own['paid'],
+            'compliance_pct' => self::compliancePct($own['owed'], $own['paid']),
+            'not_due'        => $own['not_due'],
+            'late_bills'     => $own['late'],
+        ]] + $answer;
     }
 
     /**
@@ -641,7 +1061,27 @@ class CrossPluginDataService
      */
     public function getCorpMemberFinancials(int $corporationId, int $months = 0): array
     {
-        return $this->callBridge('contribution.getCorpMemberSummary', [$corporationId, $months]);
+        $answer = $this->callBridge('contribution.getCorpMemberSummary', [$corporationId, $months]);
+        if (!is_array($answer['data']['members'] ?? null)) {
+            return $answer;
+        }
+
+        $members = array_column($answer['data']['members'], null, 'character_id');
+        $window = $months > 0 ? array_flip(self::lastMonths($months)) : null;
+        foreach ($this->getCorpRattingPaid($corporationId) as $id => $pilot) {
+            $paid = $window === null ? $pilot['months'] : array_intersect_key($pilot['months'], $window);
+            $missed = array_sum(array_map('array_sum', $paid)) - (float) ($members[$id]['ratting_income'] ?? 0);
+            if ($missed < 1) {
+                continue;
+            }
+            $members[$id] ??= ['character_id' => $id];
+            $members[$id]['active_months'] = max((int) ($members[$id]['active_months'] ?? 0), count($paid));
+            foreach (['lifetime_contribution', 'ratting_income', 'net_position'] as $figure) {
+                $members[$id][$figure] = (float) ($members[$id][$figure] ?? 0) + $missed;
+            }
+        }
+
+        return ['data' => ['members' => array_values($members)] + $answer['data']] + $answer;
     }
 
     /**
@@ -649,42 +1089,59 @@ class CrossPluginDataService
      * mining tax / ratting tax / etc.). Powers the "top contribution
      * categories" subsection on the member profile's Wallet Activity
      * panel.
+     *
+     * CWM answers month by month. categories adds the window up, largest
+     * first, each with its share. Ratting and missions are the corp's cut as
+     * every other panel shows it.
      */
     public function getCharacterCategoryBreakdown(int $characterId, int $corporationId, int $months = 6): array
     {
-        return $this->callBridge('contribution.getCharacterByCategory', [$characterId, $corporationId, $months]);
+        $counted = $this->contributionByMonth($characterId, $corporationId);
+        if ($counted === null) {
+            return ['available' => false, 'data' => ['categories' => []]];
+        }
+
+        $amounts = [];
+        foreach (array_intersect_key($counted, array_flip(self::lastMonths($months))) as $inMonth) {
+            foreach ($inMonth as $category => $amount) {
+                $amounts[$category] = ($amounts[$category] ?? 0.0) + $amount;
+            }
+        }
+        $cut = (new RattingManagerService($this))->paidToCorp([$characterId], $corporationId, $months)[$characterId];
+        foreach (['ratting' => $cut['ratting'], 'mission' => $cut['missions']] as $category => $amount) {
+            if ($amount > 0) {
+                $amounts[$category] = $amount;
+            }
+        }
+        $amounts = array_filter($amounts, fn ($amount) => $amount > 0);
+        arsort($amounts);
+        $total = array_sum($amounts);
+
+        $categories = [];
+        foreach ($amounts as $category => $amount) {
+            $categories[] = ['category' => $category, 'amount' => $amount, 'pct' => $amount / $total * 100];
+        }
+
+        return ['available' => true, 'data' => ['categories' => $categories]];
     }
 
     /**
-     * Ratting income breakdown by wallet ref_type — bounties vs agent
-     * mission rewards. IMPORTANT: this is income SOURCE, not site type.
-     * CCP's wallet journal has no concept of "Sanctum vs Haven vs belt"
-     * — a bounty_prizes entry is identical regardless of where the NPC
-     * died. So the breakdown answers "is this member bounty-ratting or
-     * mission-running", not "what sites are they running".
+     * Most-recent corp wallet entries naming a character (think
+     * mini-statement), newest first. Powers the "latest 5 entries" subsection
+     * on the member profile, and the withdrawals on the audit panel with
+     * $withdrawalsOnly. CWM answers with every entry in the window, so the
+     * limit is applied here.
      */
-    public function getRattingBreakdown(int $characterId, int $corporationId, int $months = 6): array
+    public function getCharacterRecentEntries(int $characterId, int $corporationId, int $limit = 5, bool $withdrawalsOnly = false, int $months = 6): array
     {
-        return $this->callBridge('ratting.getCharacterBreakdown', [$characterId, $corporationId, $months]);
-    }
+        $answer = $this->callBridge('contribution.getCharacterEntries', [$characterId, $corporationId, $months]);
 
-    /**
-     * Monthly ratting income series (YYYY-MM => total). Powers the
-     * activity-consistency sparkline on the Wallet Audit panel.
-     */
-    public function getRattingMonthly(int $characterId, int $corporationId, int $months = 6): array
-    {
-        return $this->callBridge('ratting.getCharacterMonthly', [$characterId, $corporationId, $months]);
-    }
+        $entries = $answer['data']['entries'] ?? [];
+        if ($withdrawalsOnly) {
+            $entries = array_filter($entries, fn ($entry) => (float) ($entry['amount'] ?? 0) < 0);
+        }
 
-    /**
-     * Most-recent contribution entries for a character (think
-     * mini-statement). Powers the "latest 5 entries" subsection on the
-     * member profile. Each row is a flat transaction summary.
-     */
-    public function getCharacterRecentEntries(int $characterId, int $corporationId, int $limit = 5): array
-    {
-        return $this->callBridge('contribution.getCharacterEntries', [$characterId, $corporationId, $limit]);
+        return ['data' => ['entries' => array_slice(array_values($entries), 0, $limit)]] + $answer;
     }
 
     /**
@@ -695,7 +1152,7 @@ class CrossPluginDataService
      * absent; otherwise wraps the raw response with available=true and
      * spreads the response into the result.
      */
-    private function callBridge(string $capabilityName, array $args): array
+    protected function callBridge(string $capabilityName, array $args): array
     {
         return $this->callPluginBridge('corp-wallet-manager', $capabilityName, $args);
     }
@@ -745,6 +1202,21 @@ class CrossPluginDataService
             Log::warning('[HR Manager] Bridge call failed: ' . $plugin . '/' . $capabilityName . ': ' . $e->getMessage());
             return ['available' => false, 'reason' => 'call_failed', 'error' => $e->getMessage()];
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Ratting Manager (ratting.* capabilities). RattingManagerService reads
+    // these and decides when the answer covers a character.
+    // -----------------------------------------------------------------
+
+    public function getRattingManagerCharacters(array $characterIds, ?int $corporationId, int $months = 6): array
+    {
+        return $this->callPluginBridge('ratting-manager', 'ratting.getCharacterSummaries', [$characterIds, $corporationId, $months]);
+    }
+
+    public function getRattingManagerCorpRatters(int $corporationId, int $months = 6): array
+    {
+        return $this->callPluginBridge('ratting-manager', 'ratting.getCorpRatters', [$corporationId, $months]);
     }
 
     // -----------------------------------------------------------------

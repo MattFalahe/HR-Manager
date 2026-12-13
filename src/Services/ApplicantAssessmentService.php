@@ -392,22 +392,22 @@ class ApplicantAssessmentService
             }
 
             $infos = CharacterInfo::whereIn('character_id', $charIds)
-                ->get(['character_id', 'name', 'corporation_id'])
+                ->get(['character_id', 'name'])
                 ->keyBy(fn ($r) => (int) $r->character_id);
 
-            // Prefer character_affiliations (fresher) over character_infos for each
-            // character's current corp, same as the headline current-corp signal.
+            // Current corps come from character_affiliations: SeAT 5 has no
+            // corporation_id on character_infos, and asking for it fails the query.
             $affCorps = [];
             try {
                 $affCorps = \Seat\Eveapi\Models\Character\CharacterAffiliation::whereIn('character_id', $charIds)
                     ->pluck('corporation_id', 'character_id')->map(fn ($c) => (int) $c)->toArray();
             } catch (\Throwable $e) {
-                // affiliations unavailable -> character_infos only
+                // affiliations unavailable -> corps show as Unknown
             }
 
             $corpOf = [];
             foreach ($charIds as $cid) {
-                $corpOf[$cid] = (int) ($affCorps[$cid] ?? (optional($infos->get($cid))->corporation_id ?? 0));
+                $corpOf[$cid] = (int) ($affCorps[$cid] ?? 0);
             }
 
             $corpIds   = array_values(array_unique(array_filter($corpOf)));

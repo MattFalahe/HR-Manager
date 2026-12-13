@@ -29,6 +29,30 @@ use Seat\Web\Models\User;
  */
 class PlayerService
 {
+    /**
+     * Trailing window for the ratting read. Matches the window the bridge
+     * capability was asked for, so the answer is the one it used to give.
+     */
+    private const RAT_MONTHS = 12;
+
+    /**
+     * character_id => last-activity datetime string, or null meaning "looked
+     * and found nothing". Filled by primeActivityCache().
+     *
+     * The nightly pass asks for the same character over and over: a player is
+     * classified once per corp they hold a character in, and the command walks
+     * every corp SeAT tracks, so an account with six alts across six corps was
+     * recomputing all four activity reads six times for each of them.
+     *
+     * Capped because this service is a container singleton and a queue worker
+     * outlives the job it is running, so an uncapped memo would grow for the
+     * life of the worker. Passing the cap clears it, which costs only the
+     * reuse.
+     */
+    private array $activityMemo = [];
+
+    private const ACTIVITY_MEMO_MAX = 20000;
+
     private TierService $tier;
 
     public function __construct(TierService $tier)
@@ -63,6 +87,12 @@ class PlayerService
         // stay on the live-token $characters set (no fresh data for dead tokens).
         $displayCharacters = $this->ownedCharactersForUser($userId);
         $tokenStatuses = $this->tokenStatusMap(
+            $displayCharacters->pluck('character_id')->map(fn ($id) => (int) $id)->all()
+        );
+
+        // Resolve every alt's activity in one batch before the per-alt cards
+        // below ask for it one at a time.
+        $this->primeActivityCache(
             $displayCharacters->pluck('character_id')->map(fn ($id) => (int) $id)->all()
         );
 
@@ -107,6 +137,51 @@ class PlayerService
     }
 
     /**
+     * The only three things the nightly classifier reads off a player: which
+     * characters the account owns, when each was last active, and the freshest
+     * of those.
+     *
+     * It used to take these out of getPlayerSummary, which builds the whole
+     * profile page: tier, status, token badges, note counts, per-character
+     * corp-history stints, a CWM wallet rollup. The classifier looks at none
+     * of that, and on a large install paying for it was the difference between
+     * a nightly pass measured in minutes and one measured in hours.
+     *
+     * Deliberately takes no corp: nothing here varies by corp, so a player
+     * with characters in several corps resolves once and the memo answers the
+     * rest of the pass.
+     *
+     * @return array{characters: Collection, last_activity_at: ?Carbon, alt_activity: array<int, ?Carbon>}
+     */
+    public function getClassifierSignals(int $userId): array
+    {
+        // Live tokens only, matching the set the wallet / blueprint / buyback
+        // signal passes score against.
+        $characters = $this->charactersForUser($userId);
+
+        // Activity rolls up over every character the account has ever linked,
+        // revoked tokens included: a token lost last week does not undo the
+        // fact that the human was playing.
+        $activity = $this->lastActivityForMany(
+            $this->ownedCharactersForUser($userId)
+                ->pluck('character_id')->map(fn ($id) => (int) $id)->all()
+        );
+
+        $last = null;
+        foreach ($activity as $stamp) {
+            if ($stamp !== null && ($last === null || $stamp->gt($last))) {
+                $last = $stamp;
+            }
+        }
+
+        return [
+            'characters'       => $characters,
+            'last_activity_at' => $last,
+            'alt_activity'     => $activity,
+        ];
+    }
+
+    /**
      * Aggregate CWM wallet signals across every alt to a player-level rollup
      * for the player profile UI. Quietly returns ['available' => false]
      * when MC/CWM are absent or no alt has CWM data — caller renders the
@@ -122,7 +197,8 @@ class PlayerService
         $lifetimeContributed = 0.0;
         $lifetimeWithdrawn   = 0.0;
         $netSum              = 0.0;
-        $worstCompliance     = null;
+        $taxOwed             = 0.0;
+        $taxPaid             = 0.0;
         $latestContribution  = null;
         $bestPercentile      = null; // best contribution percentile across alts
         $totalContributors   = null; // corp contributor pool size (for "Nth of M")
@@ -155,22 +231,20 @@ class PlayerService
             $net = $cross->getCharacterNetPosition($characterId, $corporationId, 6);
             if ($net['available'] ?? false) {
                 $anyAvailable = true;
-                $netSum += (float) ($this->envelopeField($net['data'] ?? null, 'net_amount') ?? 0);
+                $netSum += (float) ($this->envelopeField($net['data'] ?? null, 'net_position') ?? 0);
             }
 
             $tax = $cross->getCharacterTaxCompliance($characterId, $corporationId, 6);
             if ($tax['available'] ?? false) {
                 $anyAvailable = true;
-                $pct = $this->envelopeField($tax['data'] ?? null, 'compliance_pct');
-                if ($pct !== null && ($worstCompliance === null || $pct < $worstCompliance)) {
-                    $worstCompliance = (float) $pct;
-                }
+                $taxOwed += (float) ($this->envelopeField($tax['data'] ?? null, 'total_owed') ?? 0);
+                $taxPaid += (float) ($this->envelopeField($tax['data'] ?? null, 'total_paid') ?? 0);
             }
 
             // Contribution percentile (how this alt ranks among the corp's
             // contributors). Keep the BEST alt's standing — the player's
             // overall pull is at least their strongest character's.
-            $rank = $cross->getCharacterContributionPercentile($characterId, $corporationId, 'last_3_months');
+            $rank = $cross->getCharacterContributionPercentile($characterId, $corporationId, 3);
             if ($rank['available'] ?? false) {
                 $anyAvailable = true;
                 $rData = $rank['data'] ?? null;
@@ -185,23 +259,26 @@ class PlayerService
             }
         }
 
-        // Ratting / mining / engagement rolled up from HR's own cached
-        // assessments (no extra bridge calls). Counts even when CWM is absent,
-        // so the impact panel still shows activity for ratters/miners.
+        // Mining and engagement rolled up from HR's own cached assessments (no
+        // extra bridge calls). Counts even when CWM is absent, so the impact
+        // panel still shows activity for ratters/miners. Ratting is asked for,
+        // so it is the figure the Activity breakdown below it shows.
         $charIds = $characters->pluck('character_id')->map(fn ($id) => (int) $id)->filter()->values()->all();
-        $rattingIncome = 0.0;
+        $rattingIncome = array_sum(array_column(
+            (new RattingManagerService($cross))->paidToCorp($charIds, $corporationId),
+            'total'
+        ));
         $miningValue   = 0.0;
         $activeMonths  = 0;
         if (!empty($charIds) && \Illuminate\Support\Facades\Schema::hasTable('hr_manager_member_assessments')) {
             $ass = \HrManager\Models\MemberAssessment::whereIn('character_id', $charIds)
                 ->where('corporation_id', $corporationId)
-                ->get(['total_ratting_income', 'total_mining_value', 'active_months']);
-            $rattingIncome = (float) $ass->sum('total_ratting_income');
+                ->get(['total_mining_value', 'active_months']);
             $miningValue   = (float) $ass->sum('total_mining_value');
             $activeMonths  = (int) ($ass->max('active_months') ?? 0);
-            if ($rattingIncome > 0 || $miningValue > 0 || $activeMonths > 0) {
-                $anyAvailable = true;
-            }
+        }
+        if ($rattingIncome > 0 || $miningValue > 0 || $activeMonths > 0) {
+            $anyAvailable = true;
         }
 
         if (!$anyAvailable) {
@@ -214,7 +291,7 @@ class PlayerService
             'lifetime_withdrawn'   => $lifetimeWithdrawn,
             'net_position_6mo'     => $netSum,
             'is_net_positive'      => $netSum >= 0,
-            'worst_compliance_pct' => $worstCompliance,
+            'compliance_pct'       => CrossPluginDataService::compliancePct($taxOwed, $taxPaid),
             'last_contribution_at' => $latestContribution,
             'contribution_percentile' => $bestPercentile,
             'total_contributors'      => $totalContributors,
@@ -474,89 +551,280 @@ class PlayerService
 
     /**
      * Max activity timestamp across every signal we have access to:
+     *   - corporation_member_trackings logins (SeAT-native)
      *   - character_wallet_journals (SeAT-native, always available)
-     *   - mining_manager_* (when MM installed)
-     *   - corp_wallet_manager via bridge (when CWM installed)
+     *   - mining_ledger (when MM installed)
+     *   - corporation_wallet_journals ratting payouts (SeAT-native)
      *
      * Skipped for v1.2.0: industry jobs, zKill kills. Add as new branches
-     * here when those data sources are wired.
+     * in activitySources() when those data sources are wired.
      */
     private function lastActivityFor(int $characterId): ?Carbon
     {
-        $candidates = [];
+        return $this->lastActivityForMany([$characterId])[$characterId] ?? null;
+    }
 
-        // SeAT corp member tracking — the character's last in-game LOGIN. The
-        // most reliable "is this member active" signal, and the same source the
-        // Corp-wide activity panel buckets on, so a member who logs in but
-        // doesn't rat / mine / trade still reads as active (not dead weight).
-        if (Schema::hasTable('corporation_member_trackings')) {
-            try {
-                $login = DB::table('corporation_member_trackings')
-                    ->where('character_id', $characterId)
-                    ->max('logon_date');
-                if ($login) {
-                    $candidates[] = Carbon::parse($login);
+    /**
+     * Last activity for many characters in a handful of grouped queries
+     * instead of four reads per character.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, ?Carbon>  character_id => last activity, null for none
+     */
+    public function lastActivityForMany(array $characterIds): array
+    {
+        $ids = $this->cleanIds($characterIds);
+        if (empty($ids)) {
+            return [];
+        }
+
+        $this->primeActivityCache($ids);
+
+        $out = [];
+        foreach ($ids as $id) {
+            $stamp = $this->activityMemo[$id] ?? null;
+            $out[$id] = $stamp !== null ? Carbon::parse($stamp) : null;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Resolve last activity for every character in the batch that isn't
+     * memoised yet, each source in one grouped query.
+     *
+     * @param  array<int>  $characterIds
+     */
+    public function primeActivityCache(array $characterIds): void
+    {
+        // array_key_exists, not isset: a memoised null means "already looked
+        // and there is no activity", and re-querying those every time would
+        // give back exactly the work the memo exists to avoid.
+        $ids = array_values(array_filter(
+            $this->cleanIds($characterIds),
+            fn ($id) => !array_key_exists($id, $this->activityMemo)
+        ));
+        if (empty($ids)) {
+            return;
+        }
+
+        if (count($this->activityMemo) + count($ids) > self::ACTIVITY_MEMO_MAX) {
+            $this->activityMemo = [];
+        }
+
+        $best = [];
+        foreach ($this->activitySources($ids) as $map) {
+            foreach ($map as $charId => $value) {
+                $parsed = $this->parseStamp($value);
+                if ($parsed === null) {
+                    continue;
                 }
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('[HR Manager] PlayerService: member-tracking login query failed: ' . $e->getMessage());
+                if (!isset($best[$charId]) || $parsed->gt($best[$charId])) {
+                    $best[$charId] = $parsed;
+                }
             }
         }
 
-        // SeAT wallet journal — any movement is "this person logged in"
-        if (Schema::hasTable('character_wallet_journals')) {
-            try {
-                $date = DB::table('character_wallet_journals')
-                    ->where('character_id', $characterId)
-                    ->max('date');
-                if ($date) {
-                    $candidates[] = Carbon::parse($date);
-                }
-            } catch (\Throwable $e) {
-                // Schema drift — skip silently, log warn
-                \Illuminate\Support\Facades\Log::warning('[HR Manager] PlayerService: wallet journal query failed: ' . $e->getMessage());
-            }
+        // Every id asked for gets an entry, hit or miss, so a character with no
+        // activity at all is recorded as answered rather than re-read.
+        foreach ($ids as $id) {
+            $this->activityMemo[$id] = isset($best[$id]) ? $best[$id]->toDateTimeString() : null;
+        }
+    }
+
+    /**
+     * One character_id => timestamp map per activity source. Newest across all
+     * of them wins.
+     *
+     * @param  array<int>  $ids
+     * @return array<int, array<int, mixed>>
+     */
+    private function activitySources(array $ids): array
+    {
+        return [
+            // SeAT corp member tracking — the character's last in-game LOGIN.
+            // The most reliable "is this member active" signal, and the same
+            // source the Corp-wide activity panel buckets on, so a member who
+            // logs in but doesn't rat / mine / trade still reads as active
+            // (not dead weight).
+            $this->maxByCharacter('corporation_member_trackings', 'character_id', 'logon_date', $ids),
+
+            // SeAT's own online status, read with the member's token. Covers a
+            // character whose corp has no director token, which the roster
+            // above never sees.
+            $this->maxByCharacter('character_onlines', 'character_id', 'last_login', $ids),
+            $this->maxByCharacter('character_onlines', 'character_id', 'last_logout', $ids),
+
+            // SeAT wallet journal — any movement is "this person logged in".
+            $this->maxByCharacter('character_wallet_journals', 'character_id', 'date', $ids),
+
+            // Mining Manager: the last day the character mined. Taken from the
+            // ledger, not the monthly summaries, whose month would put the last
+            // activity at the end of the month, ahead of today. Same defensive
+            // class_exists pattern as CrossPluginDataService.
+            class_exists('MiningManager\Models\MiningLedger')
+                ? $this->maxByCharacter('mining_ledger', 'character_id', 'date', $ids, fn ($q) => $q->whereNull('deleted_at'))
+                : [],
+
+            $this->rattingActivity($ids),
+        ];
+    }
+
+    /**
+     * MAX(date column) per character over one table, chunked. Table and column
+     * names are literals from the call sites above, never caller input.
+     *
+     * @param  array<int>  $ids
+     * @return array<int, mixed>
+     */
+    private function maxByCharacter(string $table, string $keyColumn, string $dateColumn, array $ids, ?callable $constrain = null): array
+    {
+        if (!Schema::hasTable($table)) {
+            return [];
         }
 
-        // Mining Manager — last mining summary record. Same defensive
-        // class_exists pattern as CrossPluginDataService.
-        if (class_exists('MiningManager\Models\MiningLedgerMonthlySummary')) {
-            try {
-                $month = DB::table('mining_manager_ledger_monthly_summaries')
-                    ->where('character_id', $characterId)
-                    ->max('month');
-                if ($month) {
-                    // monthly aggregate; use end-of-month as the proxy timestamp
-                    $candidates[] = Carbon::parse($month)->endOfMonth();
+        $out = [];
+        try {
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                $query = DB::table($table)
+                    ->whereIn($keyColumn, $chunk)
+                    ->groupBy($keyColumn)
+                    ->selectRaw('`' . $keyColumn . '` AS char_key, MAX(`' . $dateColumn . '`) AS last_seen');
+
+                if ($constrain !== null) {
+                    $constrain($query);
                 }
-            } catch (\Throwable $e) {
-                // MM table may not be present even if class is autoloaded
+
+                foreach ($query->get() as $row) {
+                    $out[(int) $row->char_key] = $row->last_seen;
+                }
             }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[HR Manager] PlayerService: batched activity read on ' . $table . ' failed: ' . $e->getMessage());
         }
 
-        // CWM ratting — read via PluginBridge capability (degrades when CWM absent)
-        if (class_exists('ManagerCore\Services\PluginBridge')) {
-            try {
-                $bridge = app(\ManagerCore\Services\PluginBridge::class);
-                if ($bridge->hasCapability('corp-wallet-manager', 'ratting.getCharacterIncome')) {
-                    $corpId = $this->affiliationCorpId($characterId);
-                    if ($corpId) {
-                        $income = $bridge->call('corp-wallet-manager', 'ratting.getCharacterIncome', $characterId, $corpId, 12);
-                        $last = $income->last_activity ?? null;
-                        if ($last) {
-                            $candidates[] = Carbon::parse($last);
-                        }
+        return $out;
+    }
+
+    /**
+     * Last ratting / mission payout per character, read straight from SeAT's
+     * corporation wallet journal.
+     *
+     * This went through Corp Wallet Manager's ratting capability, one bridge
+     * call per character. SeAT indexes that table on corporation_id, id and
+     * date but not on second_party_id, so each of those calls scanned the
+     * corp's whole journal partition: roughly a second apiece, which was most
+     * of what a nightly classification pass spent. One grouped read answers
+     * the entire batch off the same rows. CharacterRoleClassifier already
+     * makes the same substitution, for the same reason.
+     *
+     * The corp journal is not redundant with the character's own journal: a
+     * member whose wallet scope is missing or revoked has no personal rows at
+     * all, and the corp-side payout is then the only record that they were out
+     * ratting.
+     *
+     * Scoped to each character's own corp and to the same trailing window the
+     * capability was asked for, so this returns what the bridge returned.
+     *
+     * @param  array<int>  $ids
+     * @return array<int, mixed>
+     */
+    private function rattingActivity(array $ids): array
+    {
+        if (!Schema::hasTable('corporation_wallet_journals')) {
+            return [];
+        }
+
+        $affiliations = $this->affiliationCorpIds($ids);
+        if (empty($affiliations)) {
+            return [];
+        }
+
+        $out = [];
+        $corpIds = array_values(array_unique($affiliations));
+
+        try {
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                $rows = DB::table('corporation_wallet_journals')
+                    ->whereIn('corporation_id', $corpIds)
+                    ->whereIn('second_party_id', $chunk)
+                    ->whereIn('ref_type', array_keys(CrossPluginDataService::CORP_RATTING_TYPES))
+                    ->where('date', '>=', now()->subMonths(self::RAT_MONTHS))
+                    ->groupBy('corporation_id', 'second_party_id')
+                    ->selectRaw('`corporation_id` AS corp_key, `second_party_id` AS char_key, MAX(`date`) AS last_seen')
+                    ->get();
+
+                foreach ($rows as $row) {
+                    $charId = (int) $row->char_key;
+                    // Only the character's own corp counts. The capability this
+                    // replaces was asked about one corp at a time, and a payout
+                    // from a corp they have since left is not evidence their
+                    // current corp holds on them.
+                    if (($affiliations[$charId] ?? null) !== (int) $row->corp_key) {
+                        continue;
+                    }
+                    $out[$charId] = $row->last_seen;
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[HR Manager] PlayerService: batched ratting activity read failed: ' . $e->getMessage());
+        }
+
+        return $out;
+    }
+
+    /**
+     * Current corp per character, batched.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, int>
+     */
+    private function affiliationCorpIds(array $characterIds): array
+    {
+        if (!Schema::hasTable('character_affiliations')) {
+            return [];
+        }
+
+        $out = [];
+        try {
+            foreach (array_chunk($characterIds, 1000) as $chunk) {
+                $rows = DB::table('character_affiliations')
+                    ->whereIn('character_id', $chunk)
+                    ->get(['character_id', 'corporation_id']);
+
+                foreach ($rows as $row) {
+                    if ($row->corporation_id) {
+                        $out[(int) $row->character_id] = (int) $row->corporation_id;
                     }
                 }
-            } catch (\Throwable $e) {
-                // CWM call failed — degrade silently
             }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[HR Manager] PlayerService: batched affiliation read failed: ' . $e->getMessage());
         }
 
-        if (empty($candidates)) {
+        return $out;
+    }
+
+    private function parseStamp($value): ?Carbon
+    {
+        if ($value === null || $value === '') {
             return null;
         }
 
-        return collect($candidates)->max();
+        try {
+            return Carbon::parse($value);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** @return array<int> */
+    private function cleanIds(array $ids): array
+    {
+        return array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            fn ($id) => $id > 0
+        )));
     }
 
     /**

@@ -42,6 +42,7 @@ class CorpAccessService
      * @return array{
      *   seat: array,
      *   discord: array,
+     *   people: array<int, array>,
      *   mismatches: array<int, array{type: string, main_name: string, detail: string, severity: string}>,
      * }
      */
@@ -60,8 +61,10 @@ class CorpAccessService
         // characters, and how many of those actually carry a SeAT token. The
         // registered/unregistered split must be counted in characters — mixing
         // it with the account count (a person owns many characters) is wrong.
+        $departed    = app(CorpPresenceService::class)->departedIds($corporationId);
         $memberTotal = Schema::hasTable('corporation_member_trackings')
-            ? (int) DB::table('corporation_member_trackings')->where('corporation_id', $corporationId)->distinct()->count('character_id')
+            ? (int) DB::table('corporation_member_trackings')->where('corporation_id', $corporationId)
+                ->whereNotIn('character_id', $departed)->distinct()->count('character_id')
             : count($corpUserIds);
         $registeredCharCount = (Schema::hasTable('corporation_member_trackings') && Schema::hasTable('refresh_tokens'))
             ? (int) DB::table('corporation_member_trackings as m')
@@ -69,17 +72,14 @@ class CorpAccessService
                     $j->on('rt.character_id', '=', 'm.character_id')->whereNull('rt.deleted_at');
                 })
                 ->where('m.corporation_id', $corporationId)
+                ->whereNotIn('m.character_id', $departed)
                 ->distinct()->count('m.character_id')
             : count($corpUserIds);
         $unregisteredCount = max(0, $memberTotal - $registeredCharCount);
 
-        if (empty($corpUserIds)) {
-            return [
-                'seat'       => $this->emptySeat($memberTotal),
-                'discord'    => $this->emptyDiscord(),
-                'mismatches' => [],
-            ];
-        }
+        // No early return when nobody is registered: every read below copes
+        // with an empty account list, and a corp like that is the one whose
+        // unregistered characters most need listing.
 
         // Superusers (users.admin) + HR power grants among corp accounts.
         $superusers = DB::table('users')->whereIn('id', $corpUserIds)->where('admin', 1)
@@ -435,6 +435,7 @@ class CorpAccessService
                     $j->on('rt.character_id', '=', 'm.character_id')->whereNull('rt.deleted_at');
                 })
                 ->where('m.corporation_id', $corporationId)
+                ->whereNotIn('m.character_id', app(CorpPresenceService::class)->departedIds($corporationId))
                 ->whereNull('rt.character_id')
                 ->distinct()
                 ->pluck('m.character_id')->map(fn ($i) => (int) $i)->values()->all();
@@ -522,7 +523,7 @@ class CorpAccessService
     private function categoryByUser(int $corporationId): array
     {
         try {
-            return PlayerClassification::forCorporation($corporationId)
+            return PlayerClassification::onRoster($corporationId, app(CurrentMemberService::class)->userIds($corporationId))
                 ->get(['user_id', 'category'])
                 ->pluck('category', 'user_id')
                 ->map(fn ($c) => (string) $c)
@@ -566,23 +567,5 @@ class CorpAccessService
             Log::warning('[HR Manager] CorpAccessService permission query failed: ' . $e->getMessage());
         }
         return array_values(array_unique($ids));
-    }
-
-    private function emptySeat(int $memberTotal): array
-    {
-        return [
-            'account_count' => 0, 'member_total' => $memberTotal, 'registered_char_count' => 0, 'unregistered_count' => $memberTotal,
-            'superuser_count' => 0, 'hr_admin_count' => 0, 'hr_director_count' => 0,
-            'ingame_director_count' => 0, 'seat_role_count' => 0, 'squad_role_count' => 0, 'direct_role_count' => 0,
-            'elevated_rows' => [], 'elevated_count' => 0,
-        ];
-    }
-
-    private function emptyDiscord(): array
-    {
-        return [
-            'available' => $this->connector->isAvailable(), 'configured' => !empty($this->connector->sensitiveRoleIds()),
-            'linked_count' => 0, 'unlinked_count' => 0, 'unlinked_rows' => [], 'role_rows' => [], 'sensitive_count' => 0,
-        ];
     }
 }

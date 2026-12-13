@@ -14,7 +14,9 @@
     <meta property="og:title" content="{{ $landing->title }}">
     <meta property="og:description" content="{{ Str::limit(strip_tags(\Illuminate\Support\Str::markdown($landing->headline ?: ($landing->body_markdown ?? ''))), 200) }}">
     <meta property="og:url" content="{{ url()->current() }}">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+    {{-- SeAT's own copy: a CDN link is refused under a strict
+         content-security policy. --}}
+    <link rel="stylesheet" href="{{ asset('web/css/bootstrap.min.css') }}">
     <style>
         body { background: #fff; color: #1a1a1a; font-family: Georgia, 'Times New Roman', serif; line-height: 1.7; padding: 4rem 1rem; }
         .wrap { max-width: 720px; margin: 0 auto; }

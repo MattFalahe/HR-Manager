@@ -536,7 +536,7 @@ class WatchlistMonitorService
             $response = Http::timeout(self::ESI_TIMEOUT_SECONDS)
                 ->withHeaders([
                     'Accept'     => 'application/json',
-                    'User-Agent' => 'SeAT-HrManager-WatchlistMonitor/' . config('hr-manager.version', 'unknown'),
+                    'User-Agent' => 'SeAT-HrManager-WatchlistMonitor/' . config('hr-manager.general.version', 'unknown'),
                 ])
                 ->get('https://esi.evetech.net/latest/characters/' . $characterId . '/');
 

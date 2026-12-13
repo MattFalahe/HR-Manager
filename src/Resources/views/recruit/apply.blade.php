@@ -10,10 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">{{ session('error') }}<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>
-    @endif
-
     {{-- Header --}}
     <div class="card card-dark mb-3">
         <div class="card-body">
@@ -49,7 +45,7 @@
                 </style>
                 @endverbatim
                 <div class="hr-unauthed-warning" role="alert" style="margin: 6px 0 14px; padding: 12px 14px; border-radius: 6px; border: 2px solid #dc3545; background: rgba(220,53,69,0.16);">
-                    <strong style="color: #ff6b6b; font-size: 1.04rem;"><i class="fas fa-triangle-exclamation"></i> {{ trans('hr-manager::recruit.unauthed_heading') }}</strong>
+                    <strong style="color: #ff6b6b; font-size: 1.04rem;"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::recruit.unauthed_heading') }}</strong>
                     <p class="mb-1 mt-1" style="color: var(--hr-text-light);">{{ trans('hr-manager::recruit.unauthed_body') }}</p>
                     <div style="display: flex; flex-wrap: wrap; gap: 6px;">
                         @foreach($unauthedCharacters as $uc)
@@ -166,7 +162,7 @@
                     <a href="{{ $landing->discord_invite_url }}" target="_blank" rel="noopener noreferrer"
                        class="btn btn-primary btn-icon">
                         <i class="fab fa-discord"></i>
-                        {{ trans('hr-manager::recruit.join_discord_invite') }}
+                        {{ trans('hr-manager::recruit.join_discord_server') }}
                         <i class="fas fa-external-link-alt fa-xs ml-1"></i>
                     </a>
                     <div class="mt-2">

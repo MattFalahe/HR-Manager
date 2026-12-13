@@ -253,7 +253,7 @@ class AuditController extends Controller
         try {
             return match ($r->target_type) {
                 'application' => route('hr-manager.applications.show', $r->target_id),
-                'player'      => route('hr-manager.players.show', $r->target_id), // user_id = canonical
+                'player'      => route('hr-manager.players.show', array_filter(['id' => $r->target_id, 'corporation_id' => $r->corporation_id])), // user_id = canonical
                 'member'      => route('hr-manager.members.show', $r->target_id),
                 'intel'       => route('hr-manager.intel.show', $r->target_id),
                 'dossier'     => route('hr-manager.watchlist.dossier', $r->target_id),

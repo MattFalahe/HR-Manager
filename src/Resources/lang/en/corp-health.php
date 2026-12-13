@@ -349,6 +349,8 @@ return [
     'wf_blueprint_hold'       => 'Blueprint engagement (recent corp BP sourcing, held at active)',
     'wf_buyback_hold'         => 'Buyback engagement (recent counted buyback contribution, held at active)',
     'wf_dormant_alts'         => 'Active on the main but carrying multiple dormant alts (informational)',
+    'wf_voice_hold'           => 'Regularly on Discord voice (an hour or more inside the active window, held at active)',
+    'wf_on_comms'             => 'Still on Discord voice although not playing (informational)',
     // Short labels for in-row badges
     'wf_short_dormant_alts'            => 'ALT',
     'wf_short_stalled'                 => 'STL',
@@ -359,6 +361,8 @@ return [
     'wf_short_loyalty_hold'            => 'LYL',
     'wf_short_blueprint_hold'          => 'BP',
     'wf_short_buyback_hold'            => 'BB',
+    'wf_short_voice_hold'              => 'VC',
+    'wf_short_on_comms'                => 'COM',
 
     // Compact legend labels for the Wallet flags column
     'wf_legend_label'                     => 'Wallet flags:',
@@ -371,6 +375,8 @@ return [
     'wf_legend_blueprint_hold'            => 'Blueprint (held active)',
     'wf_legend_buyback_hold'              => 'Buyback (held active)',
     'wf_legend_dormant_alts'              => 'Dormant alts',
+    'wf_legend_voice_hold'                => 'Voice (held active)',
+    'wf_legend_on_comms'                  => 'On comms, not playing',
 
     // Quick corp status — headline KPIs
     'kpi_chars'             => 'Characters in corp',
@@ -497,18 +503,19 @@ return [
     'wallet_insights_heading'  => 'Wallet Insights',
     'director_only'            => 'Director only',
     'wallet_insights_clean'    => 'Nothing flagged.',
+    'wallet_insights_top'      => 'The :shown that matter most, out of :total.',
     'entity_corp'              => 'Corp',
     'entity_alliance'          => 'Alliance',
     'alliance_tax_exempt_badge' => 'Alliance tax',
     'alliance_tax_exempt_title' => 'Marked alliance-tax exempt in Settings, so the corp-tax compliance flag is suppressed for this member.',
     'wallet_insights_scope'    => 'These cards cover REGISTERED members only (they read HR\'s assessment cache, which needs a SeAT token per pilot). "Nothing flagged" means clean among your registered pilots, not the whole corp. For every member (registered or not) who tripped a wallet signal, see "Members with recent wallet flags" lower on this tab.',
-    'wallet_insights_scope_corpwide' => 'Covers ALL corp members (registered or not), via Corp Wallet Manager\'s corp-wide roll-up. Unregistered members with wallet activity appear here too.',
+    'wallet_insights_scope_corpwide' => 'Covers ALL corp members (registered or not) with wallet activity, mining or an unpaid mining tax bill, via Corp Wallet Manager and Mining Manager. People who left and corporations the wallet paid are not counted.',
 
     'untaxed_earners_heading'  => 'Untaxed earners',
-    'untaxed_earners_help'     => 'Members who earned ISK (ratting / mining) but whose tax compliance is under 50%. The clearest tax-dodge signal: they HAVE income and they\'re NOT paying. Cross-check each on their member profile.',
+    'untaxed_earners_help'     => 'Members who earned 100M+ ISK in the last 6 months (what they mined, plus the corp\'s cut of their ratting) but whose tax compliance is under 50%. The clearest tax-dodge signal: they HAVE income and they\'re NOT paying. Cross-check each on their member profile.',
 
     'wallet_anomalies_heading' => 'Wallet anomaly board',
-    'wallet_anomalies_help'    => 'Members (per player — alts folded into the main) carrying a red flag: took corp ISK while paying in almost nothing, or tax compliance under 50%. NEG = net-negative AND contributed under 1B (so directors moving corp ISK and real contributors are NOT flagged — only takers who don\'t give back); VTX = compliance under 30%; LOW = under 50%.',
+    'wallet_anomalies_help'    => 'Members (per player — alts folded into the main) carrying a red flag: took corp ISK while paying in almost nothing, or tax compliance under 50%. NEG = took out more than they paid in over the last 6 months AND contributed under 1B ever (so directors moving corp ISK and real contributors are NOT flagged — only takers who don\'t give back); VTX = compliance under 30%; LOW = under 50%. The flags on the player table follow the same rules.',
     'alts_label'               => 'alts',
 
     'freeloaders_heading'      => 'Lowest contributors',
@@ -568,6 +575,7 @@ return [
     'sample_n'                      => 'Sample: :n characters',
     'wallet_corp_heading'           => 'Corp wallet aggregates',
     'wallet_corp_unavailable'       => 'No wallet aggregates yet — run the assessment cron or install Corp Wallet Manager.',
+    'wallet_corp_sample'            => ':n members, a player\'s characters counted as one',
     'via_cwm'                       => 'via Corp Wallet Manager',
     // Corp financial pulse (CWM v3.1+ wallet.getCorpSummary)
     'fin_pulse_heading'             => 'Financial pulse',
@@ -581,4 +589,21 @@ return [
     'wc_net_6mo'                    => 'Net position (6mo)',
     'wc_avg_compliance'             => 'Avg tax compliance',
     'wc_low_compliance'             => 'Below 50% compliance',
+
+    // Game and comms presence card (Composition tab)
+    'cp_heading'          => 'Game and comms',
+    'cp_window'           => 'Last :n days, :players registered players',
+    'cp_seg_both'         => 'Playing and on comms',
+    'cp_seg_game_only'    => 'Playing, not on comms',
+    'cp_seg_voice_only'   => 'On comms, not playing',
+    'cp_seg_neither'      => 'Neither',
+    'cp_seg_game_any'     => 'Played',
+    'cp_list_voice_only'  => 'On comms but not playing (:n)',
+    'cp_list_game_only'   => 'Playing but not on comms (:n)',
+    'cp_list_capped'      => 'Showing the first :n.',
+    'cp_col_last_game'    => 'Last in EVE',
+    'cp_col_last_voice'   => 'Last in voice',
+    'cp_not_linked'       => 'No Discord linked',
+    'cp_footnote_voice'   => ':linked of :players players have a Discord account linked through SeAT Connector. Someone without one always reads as not on comms.',
+    'cp_footnote_no_voice' => 'From the online status SeAT keeps per character, all of a player\'s characters together. Switch on Discord voice tracking under Settings, Activity Tracking to split this by who is on comms.',
 ];

@@ -44,11 +44,14 @@
                 $lifetimeContributed = $lifetimeData->lifetime_total_contributed ?? ($lifetimeData['lifetime_total_contributed'] ?? null);
                 $lifetimeWithdrawn   = $lifetimeData->lifetime_total_withdrawn   ?? ($lifetimeData['lifetime_total_withdrawn']   ?? null);
                 $monthsActive        = $lifetimeData->months_active              ?? ($lifetimeData['months_active']              ?? null);
-                $monthsInCorp        = $lifetimeData->months_in_corp             ?? ($lifetimeData['months_in_corp']             ?? null);
                 $firstPeriod         = $lifetimeData->first_contribution_period  ?? ($lifetimeData['first_contribution_period']  ?? null);
                 $lastPeriod          = $lifetimeData->last_contribution_period   ?? ($lifetimeData['last_contribution_period']   ?? null);
+                // Counted from their first contribution: the wallet does not know when they joined.
+                $monthsSinceFirst    = $firstPeriod && $monthsActive
+                    ? max((int) $monthsActive, \Carbon\Carbon::parse($firstPeriod . '-01')->diffInMonths(now()) + 1)
+                    : null;
 
-                $netValue          = $netData->net_amount         ?? ($netData['net_amount']         ?? null);
+                $netValue          = $netData->net_position       ?? ($netData['net_position']       ?? null);
                 $netIsPositive     = $netData->is_net_positive    ?? ($netData['is_net_positive']    ?? null);
 
                 // Compact ISK helper — chooses k/M/B/T suffix
@@ -73,10 +76,10 @@
                         </div>
                     </div>
                     <div class="mt-2" style="color: var(--hr-text-light); font-size: 0.9rem;">
-                        @if($monthsActive !== null && $monthsInCorp !== null)
+                        @if($monthsSinceFirst !== null)
                             <div>
                                 <i class="fas fa-calendar-check" style="color: var(--hr-text-muted); width: 16px;"></i>
-                                {{ $monthsActive }} months active out of {{ $monthsInCorp }} in corp
+                                {{ trans_choice('hr-manager::members.wallet_months_paid_in', $monthsSinceFirst, ['active' => $monthsActive, 'months' => $monthsSinceFirst]) }}
                             </div>
                         @endif
                         @if($firstPeriod || $lastPeriod)
@@ -184,7 +187,8 @@
                             @if($recentVsPriorPct === null)
                                 <span style="color: var(--hr-text-muted);">-</span>
                             @else
-                                @php $delta = (float) $recentVsPriorPct; @endphp
+                                {{-- CWM sends a share, 0.5 for half as much again. --}}
+                                @php $delta = (float) $recentVsPriorPct * 100; @endphp
                                 <strong style="color: {{ $delta >= 0 ? 'var(--hr-success)' : 'var(--hr-danger)' }};">
                                     {{ ($delta >= 0 ? '+' : '') . number_format($delta, 1) }}%
                                 </strong>
@@ -200,7 +204,7 @@
                  ============================================================ --}}
             @php
                 $gapsData = $walletActivity['gaps']['data'] ?? null;
-                $activityMonths = $gapsData->months ?? ($gapsData['months'] ?? []);
+                $activityMonths = $gapsData->gaps ?? ($gapsData['gaps'] ?? []);
                 if (is_object($activityMonths)) $activityMonths = (array) $activityMonths;
 
                 // Each entry expected to be {period, active|amount}.
@@ -267,7 +271,7 @@
                         <div style="display: flex; align-items: center; gap: var(--hr-spacing-md); flex-wrap: wrap;">
                             <div>
                                 <div style="font-size: 1.8rem; font-weight: 700; color: {{ $rankColor }}; line-height: 1;">
-                                    {{ $pctNum }}<small style="font-size: 0.7em; color: var(--hr-text-muted); font-weight: 400;">th percentile</small>
+                                    {{ $pctNum }}<small style="font-size: 0.7em; color: var(--hr-text-muted); font-weight: 400;">% of contributors paid in less</small>
                                 </div>
                                 <div style="font-size: 0.9rem; color: var(--hr-text-light); margin-top: 4px;">{{ $rankLabel }}</div>
                             </div>
@@ -286,35 +290,7 @@
                  (d.6) Top contribution categories (CWM Round-3 surfacing)
                  ============================================================ --}}
             @php
-                $breakdownData = $walletActivity['breakdown']['data'] ?? null;
-                $categories = $breakdownData->categories ?? ($breakdownData['categories'] ?? null);
-                if (is_object($categories)) $categories = (array) $categories;
-
-                // Normalise into [['name' => ..., 'amount' => ..., 'pct' => ?], ...]
-                $catRows = [];
-                if (is_array($categories)) {
-                    foreach ($categories as $key => $row) {
-                        $r = is_array($row) || is_object($row) ? (array) $row : ['amount' => (float) $row];
-                        $name   = $r['category'] ?? $r['name'] ?? (is_string($key) ? $key : '?');
-                        $amount = (float) ($r['amount'] ?? $r['total'] ?? 0);
-                        $pct    = isset($r['pct']) ? (float) $r['pct'] : null;
-                        if ($amount > 0) {
-                            $catRows[] = ['name' => (string) $name, 'amount' => $amount, 'pct' => $pct];
-                        }
-                    }
-                    // Sort descending by amount + cap to top 5
-                    usort($catRows, fn($a, $b) => $b['amount'] <=> $a['amount']);
-                    $catRows = array_slice($catRows, 0, 5);
-
-                    // Compute share-of-top-5 percentages when CWM didn't ship one
-                    $totalShown = array_sum(array_column($catRows, 'amount'));
-                    foreach ($catRows as &$cr) {
-                        if ($cr['pct'] === null && $totalShown > 0) {
-                            $cr['pct'] = ($cr['amount'] / $totalShown) * 100;
-                        }
-                    }
-                    unset($cr);
-                }
+                $catRows = array_slice($walletActivity['breakdown']['data']['categories'] ?? [], 0, 5);
             @endphp
             @if(!empty($catRows))
                 <div class="mb-4">
@@ -325,7 +301,7 @@
                         @foreach($catRows as $row)
                             <div class="mb-2">
                                 <div style="display: flex; justify-content: space-between; font-size: 0.9rem;">
-                                    <span style="color: var(--hr-text-white);">{{ $row['name'] }}</span>
+                                    <span style="color: var(--hr-text-white);">{{ trans('hr-manager::members.wallet_cat_' . $row['category']) }}</span>
                                     <span style="color: var(--hr-text-light);">{{ $iskFormat($row['amount']) }}</span>
                                 </div>
                                 <div style="background-color: rgba(255,255,255,0.05); height: 6px; border-radius: 3px; overflow: hidden; border: 1px solid var(--hr-border); margin-top: 3px;">
@@ -341,23 +317,7 @@
                  (d.7) Latest 5 entries (CWM Round-3 surfacing)
                  ============================================================ --}}
             @php
-                $entriesData = $walletActivity['entries']['data'] ?? null;
-                $entryRows = $entriesData->entries ?? ($entriesData['entries'] ?? null);
-                if (is_object($entryRows)) $entryRows = (array) $entryRows;
-
-                $entryList = [];
-                if (is_array($entryRows)) {
-                    foreach ($entryRows as $row) {
-                        $r = is_array($row) || is_object($row) ? (array) $row : [];
-                        $entryList[] = [
-                            'period'   => $r['period'] ?? $r['date'] ?? null,
-                            'amount'   => isset($r['amount']) ? (float) $r['amount'] : null,
-                            'category' => $r['category'] ?? $r['type'] ?? null,
-                            'note'     => $r['note'] ?? $r['memo'] ?? null,
-                        ];
-                    }
-                    $entryList = array_slice($entryList, 0, 5);
-                }
+                $entryList = $walletActivity['entries']['data']['entries'] ?? [];
             @endphp
             @if(!empty($entryList))
                 <div class="mb-4">
@@ -368,12 +328,10 @@
                         @foreach($entryList as $i => $row)
                             <div style="padding: 8px 12px; @if(!$loop->last) border-bottom: 1px solid var(--hr-border); @endif font-size: 0.9rem;">
                                 <div style="display: flex; justify-content: space-between; gap: 12px;">
-                                    <span style="color: var(--hr-text-light);">{{ $row['period'] ?? '-' }}</span>
-                                    <strong style="color: var(--hr-text-white);">{{ $row['amount'] !== null ? $iskFormat($row['amount']) : '-' }}</strong>
+                                    <span style="color: var(--hr-text-light);">{{ substr($row['date'], 0, 16) }}</span>
+                                    <strong style="color: var(--hr-text-white);">{{ $iskFormat($row['amount']) }}</strong>
                                 </div>
-                                @if($row['category'])
-                                    <small style="color: var(--hr-text-muted);">{{ $row['category'] }}@if($row['note']) — {{ $row['note'] }}@endif</small>
-                                @endif
+                                <small style="color: var(--hr-text-muted);">{{ $row['bucket'] ? trans('hr-manager::members.wallet_cat_' . $row['bucket']) : ucfirst(str_replace('_', ' ', $row['ref_type'])) }}</small>
                             </div>
                         @endforeach
                     </div>
@@ -401,31 +359,34 @@
                     </p>
                 @elseif($taxData !== null)
                     @php
-                        $totalPaid = $taxData->total_paid ?? ($taxData['total_paid'] ?? 0);
-                        $totalOwed = $taxData->total_owed ?? ($taxData['total_owed'] ?? 0);
-                        $pct       = $taxData->compliance_pct ?? ($taxData['compliance_pct'] ?? null);
-                        if ($pct === null) {
-                            $pct = $totalOwed > 0 ? round(($totalPaid / $totalOwed) * 100, 1) : 100;
-                        }
-                        $pct = max(0, min(100, (float) $pct));
-                        $periodsOverdue = $taxData->periods_overdue ?? ($taxData['periods_overdue'] ?? null);
+                        $pct = $taxData['compliance_pct'];
 
                         if ($pct >= 80)      { $barColour = 'var(--hr-success)'; }
                         elseif ($pct >= 50)  { $barColour = 'var(--hr-warning)'; }
                         else                 { $barColour = 'var(--hr-danger)'; }
                     @endphp
-                    <div style="background-color: rgba(255,255,255,0.05); height: 16px; border-radius: 3px; overflow: hidden; border: 1px solid var(--hr-border);">
-                        <div style="width: {{ $pct }}%; background: {{ $barColour }}; height: 100%; transition: width 0.4s ease;"></div>
-                    </div>
+                    @if($pct !== null)
+                        <div style="background-color: rgba(255,255,255,0.05); height: 16px; border-radius: 3px; overflow: hidden; border: 1px solid var(--hr-border);">
+                            <div style="width: {{ $pct }}%; background: {{ $barColour }}; height: 100%; transition: width 0.4s ease;"></div>
+                        </div>
+                    @endif
                     <div class="mt-1" style="font-size: 0.85rem; color: var(--hr-text-light);">
-                        <span style="color: var(--hr-text-white);">{{ $iskFormat($totalPaid) }}</span>
-                        <span style="color: var(--hr-text-muted);"> / </span>
-                        <span style="color: var(--hr-text-white);">{{ $iskFormat($totalOwed) }} ISK</span>
-                        <span style="color: var(--hr-text-muted); margin: 0 6px;">|</span>
-                        <strong style="color: {{ $barColour }};">{{ number_format($pct, 1) }}% compliance</strong>
-                        @if($periodsOverdue !== null)
+                        @if($pct !== null)
+                            <span style="color: var(--hr-text-white);">{{ $iskFormat($taxData['total_paid']) }}</span>
+                            <span style="color: var(--hr-text-muted);"> / </span>
+                            <span style="color: var(--hr-text-white);">{{ $iskFormat($taxData['total_owed']) }} ISK</span>
                             <span style="color: var(--hr-text-muted); margin: 0 6px;">|</span>
-                            <span>{{ $periodsOverdue }} period{{ $periodsOverdue === 1 ? '' : 's' }} overdue</span>
+                            <strong style="color: {{ $barColour }};">{{ number_format($pct, 1) }}% compliance</strong>
+                            @if($taxData['late_bills'] > 0)
+                                <span style="color: var(--hr-text-muted); margin: 0 6px;">|</span>
+                                <span>{{ trans_choice('hr-manager::members.tax_late_bills', $taxData['late_bills'], ['n' => $taxData['late_bills']]) }}</span>
+                            @endif
+                        @else
+                            <span style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.tax_nothing_due') }}</span>
+                        @endif
+                        @if($taxData['not_due'] > 0)
+                            <span style="color: var(--hr-text-muted); margin: 0 6px;">|</span>
+                            <span>{{ trans('hr-manager::members.tax_not_due_yet', ['isk' => $iskFormat($taxData['not_due'])]) }}</span>
                         @endif
                     </div>
                 @else

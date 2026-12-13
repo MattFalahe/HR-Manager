@@ -3,6 +3,8 @@
 namespace HrManager\Services;
 
 use HrManager\Models\Application;
+use HrManager\Models\ApplicationHandler;
+use HrManager\Models\Note;
 use HrManager\Models\PlayerClassification;
 use HrManager\Models\PlayerStatus;
 use HrManager\Models\WebhookConfiguration;
@@ -255,38 +257,29 @@ class NotificationService
     }
 
     /**
-     * A handler wrote a public note on an application — tell the OTHER handlers.
+     * Somebody wrote a public note on an application — tell its handlers.
      *
      * Deliberately narrow. Joining a handler list is opting in to work an
      * applicant, not to a broadcast, so this @-mentions only the handlers on
      * that application and **suppresses the webhook's role mention** — the
      * channel isn't the audience, the co-handlers are.
      *
-     * The author is excluded, which also makes it self-silencing: a lone
-     * handler talking to themselves notifies nobody, and it starts working the
-     * moment a second person joins. Private notes never reach here (see the
-     * caller) — a private note is a recruiter thinking aloud, and pinging
-     * someone about text they may not be able to read is worse than silence.
+     * Whoever wrote the note is never pinged about it, whether or not they are a
+     * handler themselves. Private notes never reach here (see the caller) — a
+     * private note is a recruiter thinking aloud, and pinging someone about text
+     * they may not be able to read is worse than silence.
      *
-     * @param array<int> $handlerUserIds  every handler on the application
-     * @param int        $authorUserId    who wrote it — excluded from the ping
+     * The type's own switch decides whether a new note pings by itself. A ping
+     * somebody asked for goes out either way; the webhook category still says
+     * where to.
+     *
+     * @param ?int $askedBy  who pressed Ping handlers, left out like the author
+     * @return array{result:string, pinged:int}  result is sent, off, no_webhook, nobody or failed
      */
-    public function notifyHandlerNote(
-        Application $application,
-        array $handlerUserIds,
-        int $authorUserId,
-        string $noteExcerpt
-    ): void {
-        if (!$this->typeActive('handler_note')) {
-            return;
-        }
-
-        $recipients = array_values(array_filter(
-            array_unique(array_map('intval', $handlerUserIds)),
-            fn ($uid) => $uid > 0 && $uid !== $authorUserId
-        ));
-        if (empty($recipients)) {
-            return; // sole handler: nobody left to tell
+    public function notifyHandlerNote(Application $application, Note $note, ?int $askedBy = null): array
+    {
+        if ($askedBy === null && !$this->typeActive('handler_note')) {
+            return ['result' => 'off', 'pinged' => 0];
         }
 
         $corporationId = (int) $application->corporation_id;
@@ -295,7 +288,19 @@ class NotificationService
             ->where('notify_handler_note', true)
             ->get();
         if ($webhooks->isEmpty()) {
-            return;
+            return ['result' => 'no_webhook', 'pinged' => 0];
+        }
+
+        // Whoever wrote the note need not be a handler, so a single handler is
+        // still somebody to tell.
+        $authorUserId = (int) $note->author_id;
+        $recipients = ApplicationHandler::where('application_id', $application->id)
+            ->pluck('user_id')
+            ->map(fn ($uid) => (int) $uid)
+            ->filter(fn ($uid) => $uid > 0 && $uid !== $authorUserId && $uid !== $askedBy)
+            ->unique()->values()->all();
+        if (empty($recipients)) {
+            return ['result' => 'nobody', 'pinged' => 0];
         }
 
         // Resolve each handler to a Discord mention, degrading to their name so
@@ -324,8 +329,8 @@ class NotificationService
         // meant this always printed a bare character id.
         $applicant = $application->character->name
             ?? $this->characterName((int) $application->character_id);
-        $excerpt    = trim(mb_substr($noteExcerpt, 0, 500));
-        if (mb_strlen($noteExcerpt) > 500) {
+        $excerpt    = trim(mb_substr((string) $note->content, 0, 500));
+        if (mb_strlen((string) $note->content) > 500) {
             $excerpt .= '…';
         }
 
@@ -334,21 +339,26 @@ class NotificationService
             . '> ' . str_replace("\n", "\n> ", $excerpt) . "\n"
             . $this->applicationLink($application->id);
 
+        $delivered = false;
         foreach ($webhooks as $webhook) {
             try {
                 if ($webhook->type === 'discord') {
                     // Content-only post: a mention inside an embed renders but
                     // never pings, and the ping IS the feature here.
-                    app(WebhookService::class)->sendDiscordContent($webhook, $content);
+                    $delivered = app(WebhookService::class)->sendDiscordContent($webhook, $content) || $delivered;
                 } elseif ($webhook->type === 'slack') {
-                    app(WebhookService::class)->sendSlackWebhook($webhook, [
+                    $delivered = app(WebhookService::class)->sendSlackWebhook($webhook, [
                         'text' => preg_replace('/<@!?\d+>/', '', $content),
-                    ]);
+                    ]) || $delivered;
                 }
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('[HR Manager] handler-note notify failed: ' . $e->getMessage());
             }
         }
+
+        return $delivered
+            ? ['result' => 'sent', 'pinged' => count($recipients)]
+            : ['result' => 'failed', 'pinged' => 0];
     }
 
     /**
@@ -1011,6 +1021,57 @@ class NotificationService
                 'character_id' => $characterId,
                 'description'  => $description,
                 'fields'       => $fields,
+            ]);
+        }
+    }
+
+    /**
+     * Departures HR could only find out about afterwards, in one message.
+     *
+     * They turn up together when a corp's member list had stopped updating, and
+     * a message each would bury the channel under old news.
+     *
+     * @param array<int, array{character_id:int, left_at:?\Carbon\Carbon}> $departures
+     */
+    public function notifyMembersLeftEarlier(int $corporationId, array $departures): void
+    {
+        if ($departures === [] || !$this->typeActive('member_left')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($corporationId)
+            ->where('notify_member_left', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        $corpName = CorporationInfo::where('corporation_id', $corporationId)->value('name') ?? ('#' . $corporationId);
+        $names    = app(NameResolutionService::class)->getCharacterNames(array_column($departures, 'character_id'));
+
+        $lines = [];
+        foreach (array_slice($departures, 0, 25) as $departure) {
+            $name    = $names[$departure['character_id']] ?? ('#' . $departure['character_id']);
+            $lines[] = '• ' . $name . ($departure['left_at'] ? ', ' . $departure['left_at']->toDateString() : '');
+        }
+        if (count($departures) > count($lines)) {
+            $lines[] = '• and ' . (count($departures) - count($lines)) . ' more';
+        }
+
+        $count       = count($departures);
+        $description = "[MEMBER LEFT] **{$count}** " . ($count === 1 ? 'character' : 'characters')
+            . " left **{$corpName}** before HR could see it. Where there is a date, it comes from EVE's public records.\n\n"
+            . implode("\n", $lines);
+
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'member_left', [
+                'link'        => $this->corpHealthLink($corporationId),
+                'link_label'  => 'Open Corp Health',
+                'description' => $description,
+                'fields'      => [
+                    ['name' => 'Corp', 'value' => $corpName, 'inline' => true],
+                ],
             ]);
         }
     }

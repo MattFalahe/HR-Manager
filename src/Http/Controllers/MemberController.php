@@ -7,10 +7,12 @@ use HrManager\Models\MemberAssessment;
 use HrManager\Models\Note;
 use HrManager\Services\CharacterRoleClassifier;
 use HrManager\Services\CharacterTitleService;
+use HrManager\Services\CorpPresenceService;
 use HrManager\Services\CrossPluginDataService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\PlayerIdentityResolver;
 use HrManager\Services\SeatConnectorService;
+use HrManager\Services\RattingManagerService;
 use HrManager\Services\WalletAuditService;
 use HrManager\Services\ZkillService;
 use Illuminate\Http\Request;
@@ -66,10 +68,14 @@ class MemberController extends Controller
 
         $search = trim((string) $request->input('search', ''));
 
+        // Every one of those sources can go on listing people who have left.
+        $departed = app(CorpPresenceService::class)->departedIds($corporationId);
+
         $query = DB::table($rosterSource . ' as cm')
             ->leftJoin('character_infos as ci', 'ci.character_id', '=', 'cm.character_id')
             ->leftJoin('character_affiliations as ca', 'ca.character_id', '=', 'cm.character_id')
             ->where('cm.corporation_id', $corporationId)
+            ->whereNotIn('cm.character_id', $departed)
             ->select([
                 'cm.character_id',
                 'ci.name as info_name',
@@ -256,10 +262,12 @@ class MemberController extends Controller
         // Headline counts based on the same authoritative roster source.
         $totalMembers = (int) DB::table($rosterSource)
             ->where('corporation_id', $corporationId)
+            ->whereNotIn('character_id', $departed)
             ->count();
         $registeredCount = (int) DB::table($rosterSource . ' as r')
             ->join('refresh_tokens', 'refresh_tokens.character_id', '=', 'r.character_id')
             ->where('r.corporation_id', $corporationId)
+            ->whereNotIn('r.character_id', $departed)
             ->whereNull('refresh_tokens.deleted_at')
             ->distinct('r.character_id')
             ->count('r.character_id');
@@ -432,9 +440,22 @@ class MemberController extends Controller
         $characterActivity = app(\HrManager\Services\PlayerActivityService::class)
             ->forCharacters([$characterId], $corporationId);
 
+        // Read rather than taken off the assessment, which has no way to say
+        // that nothing has come due yet and stores it as 100%.
+        $taxTotals = $cross->getTaxTotals([$characterId])[$characterId] ?? ['owed' => 0.0, 'paid' => 0.0];
+        $compliancePct = CrossPluginDataService::compliancePct($taxTotals['owed'], $taxTotals['paid']);
+
+        // Read now as well: the assessment's is from the night before, and the
+        // Activity breakdown and Wallet Audit on the same page are not.
+        $corpCut = $corporationId
+            ? app(RattingManagerService::class)->paidToCorp([$characterId], $corporationId)[$characterId]['total']
+            : 0.0;
+
         return view('hr-manager::members.show', compact(
             'affiliation',
             'assessment',
+            'compliancePct',
+            'corpCut',
             'notes',
             'walletActivity',
             'discord',
@@ -572,7 +593,7 @@ class MemberController extends Controller
     }
 
     // v2: shape gained breakdown / entries / percentile sub-blocks.
-    private const WALLET_ACTIVITY_CACHE_PREFIX = 'hr-wallet-activity-v2-';
+    private const WALLET_ACTIVITY_CACHE_PREFIX = 'hr-wallet-activity-v3-';
     private const WALLET_ACTIVITY_CACHE_TTL    = 600; // 10 minutes
 
     /**
@@ -606,7 +627,7 @@ class MemberController extends Controller
                 // but never rendered in HR.
                 $breakdown   = $cross->getCharacterCategoryBreakdown($characterId, $corporationId, 6);
                 $entries     = $cross->getCharacterRecentEntries($characterId, $corporationId, 5);
-                $percentile  = $cross->getCharacterContributionPercentile($characterId, $corporationId, 'last_3_months');
+                $percentile  = $cross->getCharacterContributionPercentile($characterId, $corporationId, 3);
 
                 $anyAvailable = ($lifetime['available'] ?? false)
                     || ($trend['available'] ?? false)

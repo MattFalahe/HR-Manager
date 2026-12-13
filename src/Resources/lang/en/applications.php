@@ -157,6 +157,27 @@ return [
     'outcome_late'     => 'Not joined (3+ days)',
     'outcome_ghosted'  => 'Ghosted (14+ days)',
 
+    // Welcome message (sidebar card, for an accepted applicant or one already in the corp)
+    'welcome_heading'      => 'Welcome message',
+    'welcome_none'         => 'No welcome has been sent.',
+    'welcome_sent_auto'    => 'Sent automatically on',
+    'welcome_sent_by'      => 'Sent by :name on',
+    'welcome_queued'       => 'Queued. It goes out on its own once SeAT shows them in the corp and their Discord is linked.',
+    'welcome_queued_off'   => 'Queued, but automatic welcomes are switched off for this corporation.',
+    'welcome_unconfirmed'  => 'An older version marked this one as done, which it also did when it skipped somebody. It may never have arrived.',
+    'welcome_not_linked'   => 'They have not linked Discord, so the message will name them without pinging them.',
+    'welcome_not_in_corp'  => 'SeAT does not show them in the corp yet, so they may not be able to see the channel.',
+    'welcome_send'         => 'Send welcome',
+    'welcome_send_again'   => 'Send again',
+    'welcome_modal_intro'  => 'This goes to your welcome channel now. If an automatic one was due, it is skipped.',
+    'welcome_modal_again'  => 'They already had this one. Send it to your welcome channel again?',
+    'welcome_result_sent'       => 'Welcome message sent.',
+    'welcome_result_no_account' => 'No SeAT account is linked to this character, so there is nobody to welcome.',
+    'welcome_result_no_webhook' => 'No webhook takes the welcome message. Tick "New-member onboarding welcome" on one under Settings → Webhooks.',
+    'welcome_result_busy'       => 'The welcome is already being sent.',
+    'welcome_result_failed'     => 'The webhook did not accept the welcome message. Check it under Settings → Webhooks and try again.',
+    'welcome_result_not_joined' => 'A welcome can be sent once the application is accepted or they are in the corp.',
+
     // Public tracking link (sidebar card on the admin detail view)
     'public_tracking_link'      => 'Public tracking link',
     'public_tracking_link_help' => 'Share with the applicant. They can check their status without logging in. Notes and recruiter comments are never shown.',
@@ -171,7 +192,7 @@ return [
     'view_application'           => 'View application',
     'prior_contribution_label'   => 'Prior contribution',
     'lifetime_contributed'       => 'lifetime contributed',
-    'percentile_last_3_months'   => 'rank in corp (last 3 months)',
+    'percentile_last_3_months'   => 'of contributors paid in less (last 3 months)',
 
     // Form
     'apply_title'         => 'Apply to Corporation',

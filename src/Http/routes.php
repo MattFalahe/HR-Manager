@@ -148,6 +148,7 @@ Route::group([
         // the current viewer (a handler) — no leave/re-join needed.
         Route::post('/{id}/grant-access',    ['as' => 'hr-manager.applications.grant-access',    'uses' => 'ApplicationController@grantAccess']);
         Route::post('/{id}/refresh-assessment', ['as' => 'hr-manager.applications.refresh-assessment', 'uses' => 'ApplicationController@refreshAssessment']);
+        Route::post('/{id}/welcome',         ['as' => 'hr-manager.applications.send-welcome',    'uses' => 'ApplicationController@sendWelcome']);
     });
 
     // --- DIRECTOR-ONLY: member + player profiles ---
@@ -167,6 +168,16 @@ Route::group([
     // live here too — the Player Identity surface was folded in. Director-
     // gated (raised from recruiter 2026-06-18) for the same sensitivity
     // reason as the member profiles above.
+    // Former members. Director-gated like Players, but access to an individual
+    // record comes from the archived stint's own corporation_id rather than
+    // from where the person currently works -- which is the whole point, since
+    // that is the check that stops being answerable once they leave.
+    Route::group(['prefix' => 'former-members', 'middleware' => 'can:hr-manager.director'], function () {
+        Route::get('/',      ['as' => 'hr-manager.former-members.index', 'uses' => 'FormerMemberController@index']);
+        Route::get('/{key}', ['as' => 'hr-manager.former-members.show',  'uses' => 'FormerMemberController@show'])
+            ->where('key', '[a-z]+:[0-9]+');
+    });
+
     Route::group(['prefix' => 'players', 'middleware' => 'can:hr-manager.director'], function () {
         Route::get('/',                          ['as' => 'hr-manager.players.index', 'uses' => 'PlayerController@index']);
         Route::get('/{id}',                      ['as' => 'hr-manager.players.show',  'uses' => 'PlayerController@show']);
@@ -201,6 +212,7 @@ Route::group([
 
     Route::group(['prefix' => 'notes', 'middleware' => 'can:hr-manager.recruiter'], function () {
         Route::post('/',     ['as' => 'hr-manager.notes.store',  'uses' => 'NoteController@store']);
+        Route::post('/{id}/ping', ['as' => 'hr-manager.notes.ping', 'uses' => 'NoteController@ping']);
         Route::put('/{id}',  ['as' => 'hr-manager.notes.update', 'uses' => 'NoteController@update']);
         Route::delete('/{id}', ['as' => 'hr-manager.notes.destroy', 'uses' => 'NoteController@destroy']);
     });
@@ -288,6 +300,13 @@ Route::group([
         Route::put('/tiers/{id}',      ['as' => 'hr-manager.settings.tiers.update',    'uses' => 'SettingsController@updateTierMapping']);
         Route::delete('/tiers/{id}',   ['as' => 'hr-manager.settings.tiers.destroy',   'uses' => 'SettingsController@deleteTierMapping']);
         Route::post('/tiers/defaults', ['as' => 'hr-manager.settings.tiers.defaults',  'uses' => 'SettingsController@updateTierDefaults']);
+
+        // Standings list (HR's own entries; the source mode itself saves
+        // through the main settings form like every other tab)
+        Route::post('/standings',        ['as' => 'hr-manager.settings.standings.store',    'uses' => 'SettingsController@storeStandings']);
+        Route::post('/standings/bulk',   ['as' => 'hr-manager.settings.standings.bulk',     'uses' => 'SettingsController@bulkStandings']);
+        Route::post('/standings/resolve', ['as' => 'hr-manager.settings.standings.resolve', 'uses' => 'SettingsController@resolveStandingNames']);
+        Route::post('/standings/rescan-donations', ['as' => 'hr-manager.settings.donations.rescan', 'uses' => 'SettingsController@rescanDonations']);
 
         // Buyback contribution per-corp policy
         Route::post('/buyback-policy', ['as' => 'hr-manager.settings.buyback.policy', 'uses' => 'SettingsController@updateBuybackPolicy']);

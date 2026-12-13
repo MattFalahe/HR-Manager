@@ -6,10 +6,11 @@
 
     Shape expected:
       $walletAudit['available']         bool
-      $walletAudit['income_profile']    lifetime_contributed, ratting_income_6mo,
-                                        mining_value_6mo, combined_income,
-                                        categories[], ratting_available,
-                                        mining_available
+      $walletAudit['income_profile']    ratting_received_6mo (null = not known),
+                                        missions_6mo, mining_value_6mo,
+                                        mining_available, combined_income,
+                                        corp_cut_6mo, lifetime_contributed,
+                                        categories[]
       $walletAudit['expense_profile']   lifetime_withdrawn, net_position_6mo,
                                         is_net_positive, recent_withdrawals[]
       $walletAudit['audit_signals']     compliance_pct + severity, tax_owed,
@@ -60,9 +61,13 @@
 
         // Suspicious flags subset for visual emphasis at the top
         $criticalFlagSet = ['negative_contribution', 'compliance_very_low', 'silent_wallet_director'];
-        $warningFlagSet  = ['stalled', 'compliance_low', 'loyalty_hold'];
+        $warningFlagSet  = ['stalled', 'compliance_low'];
         $criticalFlags = array_values(array_intersect($criticalFlagSet, $signals['wallet_flags'] ?? []));
         $warningFlags  = array_values(array_intersect($warningFlagSet, $signals['wallet_flags'] ?? []));
+        // Under 30% carries the under-50% flag as well. One unpaid tax is one finding.
+        if (in_array('compliance_very_low', $criticalFlags, true)) {
+            $warningFlags = array_values(array_diff($warningFlags, ['compliance_low']));
+        }
     @endphp
 
     <div class="card card-dark mb-3" style="border-left: 4px solid var(--hr-primary-start);">
@@ -90,8 +95,15 @@
                         {{ $signals['compliance_pct'] !== null ? number_format($signals['compliance_pct'], 1) . '%' : '-' }}
                     </div>
                     <small style="color: var(--hr-text-muted);">
-                        {{ $iskFormatAudit($signals['tax_paid'] ?? null) }} / {{ $iskFormatAudit($signals['tax_owed'] ?? null) }} ISK
+                        @if($signals['compliance_pct'] !== null)
+                            {{ $iskFormatAudit($signals['tax_paid'] ?? null) }} / {{ $iskFormatAudit($signals['tax_owed'] ?? null) }} ISK
+                        @else
+                            {{ trans('hr-manager::members.tax_nothing_due') }}
+                        @endif
                     </small>
+                    @if(($signals['tax_not_due'] ?? 0) > 0)
+                        <small class="d-block" style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.tax_not_due_yet', ['isk' => $iskFormatAudit($signals['tax_not_due'])]) }}</small>
+                    @endif
                 </div>
 
                 {{-- Income-to-tax ratio (key fraud metric) --}}
@@ -120,8 +132,8 @@
                     </div>
                     @if(!empty($criticalFlags) || !empty($warningFlags))
                         <small style="color: var(--hr-text-muted);">
-                            @foreach($criticalFlags as $f)<span class="badge badge-danger mr-1">{{ strtoupper(substr($f, 0, 3)) }}</span>@endforeach
-                            @foreach($warningFlags as $f)<span class="badge badge-warning mr-1">{{ strtoupper(substr($f, 0, 3)) }}</span>@endforeach
+                            @foreach($criticalFlags as $f)<span class="badge badge-danger mr-1" title="{{ trans('hr-manager::corp-health.wf_' . $f) }}">{{ trans('hr-manager::corp-health.wf_short_' . $f) }}</span>@endforeach
+                            @foreach($warningFlags as $f)<span class="badge badge-warning mr-1" title="{{ trans('hr-manager::corp-health.wf_' . $f) }}">{{ trans('hr-manager::corp-health.wf_short_' . $f) }}</span>@endforeach
                         </small>
                     @else
                         <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.audit_no_flags') }}</small>
@@ -142,13 +154,13 @@
                     <table class="table table-sm table-dark mb-2">
                         <tbody>
                             <tr>
-                                <td>{{ trans('hr-manager::members.audit_contributed_lifetime') }}</td>
-                                <td class="text-right"><strong>{{ $iskFormatAudit($income['lifetime_contributed'] ?? null) }}</strong></td>
+                                <td>{{ trans('hr-manager::members.audit_ratting_received_6mo') }}</td>
+                                <td class="text-right"><strong>{{ $iskFormatAudit($income['ratting_received_6mo'] ?? null) }}</strong></td>
                             </tr>
-                            @if(!empty($income['ratting_available']))
+                            @if(($income['missions_6mo'] ?? 0) > 0)
                                 <tr>
-                                    <td>{{ trans('hr-manager::members.audit_ratting_6mo') }}</td>
-                                    <td class="text-right"><strong>{{ $iskFormatAudit($income['ratting_income_6mo'] ?? null) }}</strong></td>
+                                    <td>{{ trans('hr-manager::members.audit_missions_6mo') }}</td>
+                                    <td class="text-right"><strong>{{ $iskFormatAudit($income['missions_6mo']) }}</strong></td>
                                 </tr>
                             @endif
                             @if(!empty($income['mining_available']))
@@ -163,13 +175,30 @@
                             </tr>
                         </tbody>
                     </table>
+                    @if(($income['ratting_received_6mo'] ?? null) === null)
+                        <small class="d-block mb-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.audit_ratting_unknown') }}</small>
+                    @endif
+
+                    <small style="color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.5px;">{{ trans('hr-manager::members.audit_paid_to_corp') }}</small>
+                    <table class="table table-sm table-dark mb-2">
+                        <tbody>
+                            <tr>
+                                <td>{{ trans('hr-manager::members.audit_ratting_6mo') }}</td>
+                                <td class="text-right"><strong>{{ $iskFormatAudit($income['corp_cut_6mo'] ?? null) }}</strong></td>
+                            </tr>
+                            <tr>
+                                <td>{{ trans('hr-manager::members.audit_contributed_lifetime') }}</td>
+                                <td class="text-right"><strong>{{ $iskFormatAudit($income['lifetime_contributed'] ?? null) }}</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
 
                     @if(!empty($income['categories']))
                         <small style="color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.5px;">{{ trans('hr-manager::members.audit_top_sources') }}</small>
                         @foreach(array_slice($income['categories'], 0, 5) as $cat)
                             <div class="mb-1" style="font-size: 0.9rem;">
                                 <div style="display: flex; justify-content: space-between;">
-                                    <span style="color: var(--hr-text-light);">{{ $cat['name'] }}</span>
+                                    <span style="color: var(--hr-text-light);">{{ trans('hr-manager::members.wallet_cat_' . $cat['category']) }}</span>
                                     <span style="color: var(--hr-text-white);">{{ $iskFormatAudit($cat['amount']) }}</span>
                                 </div>
                                 <div style="background-color: rgba(255,255,255,0.05); height: 4px; border-radius: 2px; overflow: hidden; margin-top: 2px;">
@@ -205,12 +234,10 @@
                         @foreach($expense['recent_withdrawals'] as $w)
                             <div class="mb-1" style="font-size: 0.85rem; padding: 6px 10px; background: rgba(220, 53, 69, 0.08); border-left: 2px solid var(--hr-danger); border-radius: 3px;">
                                 <div style="display: flex; justify-content: space-between;">
-                                    <span style="color: var(--hr-text-light);">{{ $w['period'] ?? '-' }}</span>
+                                    <span style="color: var(--hr-text-light);">{{ substr($w['date'], 0, 16) }}</span>
                                     <strong style="color: var(--hr-danger);">{{ $iskFormatAudit($w['amount']) }}</strong>
                                 </div>
-                                @if(!empty($w['category']) || !empty($w['note']))
-                                    <small style="color: var(--hr-text-muted);">{{ $w['category'] ?? '' }}@if(!empty($w['note'])) — {{ $w['note'] }}@endif</small>
-                                @endif
+                                <small style="color: var(--hr-text-muted);">{{ $w['description'] ?: ucfirst(str_replace('_', ' ', $w['ref_type'])) }}</small>
                             </div>
                         @endforeach
                     @endif
@@ -218,13 +245,13 @@
             </div>
 
             {{-- ============================================================
-                 (3.5) Ratting detail — income source + monthly trend.
-                 Honest framing: "source" = bounties vs missions (the
-                 wallet ref_type split). NOT site type — CCP doesn't
-                 expose Sanctum-vs-Haven anywhere in the journal.
+                 (3.5) Ratting detail — what they got by source, and the
+                 corp's cut by month. "Source" = bounties, ESS or missions,
+                 NOT site type — CCP doesn't expose Sanctum-vs-Haven
+                 anywhere in the journal.
                  ============================================================ --}}
             @php $rd = $walletAudit['ratting_detail'] ?? null; @endphp
-            @if(!empty($rd['available']) && (!empty($rd['sources']) || !empty($rd['series'])))
+            @if(!empty($rd['sources']) || !empty($rd['series']))
                 @php
                     $iskRd = function ($v) {
                         $abs = abs((float) $v);
@@ -248,13 +275,13 @@
                                     <div class="mt-1">
                                         <div class="d-flex justify-content-between" style="font-size: 0.85rem;">
                                             <span style="color: var(--hr-text-white);">
-                                                @if($src['key'] === 'bounties')<i class="fas fa-crosshairs text-danger"></i>@else<i class="fas fa-scroll text-info"></i>@endif
-                                                {{ $src['label'] }}
+                                                <i class="fas {{ $src['key'] === 'missions' ? 'fa-scroll text-info' : 'fa-crosshairs text-danger' }}"></i>
+                                                {{ trans('hr-manager::members.audit_source_' . $src['key']) }}
                                             </span>
                                             <span style="color: var(--hr-text-light);">{{ $iskRd($src['amount']) }} · {{ number_format($src['pct'], 0) }}%</span>
                                         </div>
                                         <div style="height: 5px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; margin-top: 2px;">
-                                            <div style="height: 100%; width: {{ min(100, $src['pct']) }}%; background: {{ $src['key'] === 'bounties' ? 'var(--hr-danger, #dc3545)' : 'var(--hr-info, #17a2b8)' }};"></div>
+                                            <div style="height: 100%; width: {{ min(100, $src['pct']) }}%; background: {{ $src['key'] === 'missions' ? 'var(--hr-info, #17a2b8)' : 'var(--hr-danger, #dc3545)' }};"></div>
                                         </div>
                                     </div>
                                 @endforeach

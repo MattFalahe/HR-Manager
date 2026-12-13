@@ -10,13 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="success-box mb-3"><i class="fas fa-check-circle"></i><div>{{ session('success') }}</div></div>
-    @endif
-    @if(session('error'))
-        <div class="warning-box mb-3"><i class="fas fa-exclamation-triangle"></i><div>{{ session('error') }}</div></div>
-    @endif
-
     {{-- Header: character portrait + name + applied-to + status badge --}}
     <div class="card card-dark mb-3">
         <div class="card-body">

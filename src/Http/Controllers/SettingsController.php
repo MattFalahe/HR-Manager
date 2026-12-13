@@ -242,18 +242,48 @@ class SettingsController extends Controller
 
         // Standings reference (the "who is hostile / friendly" source the
         // assessment's standings signal compares an applicant's contacts to).
-        $standingsSvc = app(\HrManager\Services\StandingsReferenceService::class);
+        $standingsSvc   = app(\HrManager\Services\StandingsReferenceService::class);
+        $standingsAdmin = app(\HrManager\Services\StandingsAdminService::class);
         $standingsSettings = [
-            'source'             => $standingsSvc->source(),
-            'precedence'         => $standingsSvc->precedence(),
-            'seat_available'     => $standingsSvc->seatStandingsAvailable(),
-            'seat_profiles'      => $standingsSvc->seatProfiles(),
-            'seat_profile'       => (int) Setting::getValue(\HrManager\Services\StandingsReferenceService::SETTING_SEAT_PROFILE, 0),
-            'hostile_alliances'  => $this->idListText(\HrManager\Services\StandingsReferenceService::SETTING_HOSTILE_ALLIANCES),
-            'hostile_corps'      => $this->idListText(\HrManager\Services\StandingsReferenceService::SETTING_HOSTILE_CORPS),
-            'friendly_alliances' => $this->idListText(\HrManager\Services\StandingsReferenceService::SETTING_FRIENDLY_ALLIANCES),
-            'friendly_corps'     => $this->idListText(\HrManager\Services\StandingsReferenceService::SETTING_FRIENDLY_CORPS),
+            'source'          => $standingsSvc->source(),
+            'precedence'      => $standingsSvc->precedence(),
+            'seat_available'  => $standingsSvc->seatStandingsAvailable(),
+            'seat_profiles'   => $standingsSvc->seatProfiles(),
+            'seat_profile'    => (int) Setting::getValue(\HrManager\Services\StandingsReferenceService::SETTING_SEAT_PROFILE, 0),
+            'hybrid_no_base'  => $standingsSvc->hybridBaselineMissing(),
+            'rows'            => $standingsAdmin->rows(),
+            'summary'         => $standingsAdmin->summary(),
         ];
+
+        // Donation flags: member ISK transfers to entities the standings rate
+        // badly. Counts read from the flags table rather than recomputed.
+        $donationSvc = app(\HrManager\Services\DonationScanService::class);
+        $donationSettings = [
+            'enabled'      => $donationSvc->isEnabled(),
+            'floor_neutral' => $donationSvc->floorNeutral(),
+            'floor_suspect' => $donationSvc->floorSuspect(),
+            'max_standing' => $donationSvc->maxStanding(),
+            'suspect'      => 0,
+            'neutral'      => 0,
+            'last_scan'    => null,
+            'pending'      => 0,
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_donation_flags')) {
+            $tierCounts = \HrManager\Models\DonationFlag::selectRaw('tier, COUNT(*) as c')
+                ->groupBy('tier')->pluck('c', 'tier')->toArray();
+            $donationSettings['suspect'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_SUSPECT] ?? 0);
+            $donationSettings['neutral'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_NEUTRAL] ?? 0);
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_donation_scan_state')) {
+            $donationSettings['last_scan'] = \Illuminate\Support\Facades\DB::table('hr_manager_donation_scan_state')
+                ->max('scanned_at');
+            // Characters whose first full pass has not finished yet, so a
+            // half-populated list does not read as a complete one.
+            $donationSettings['pending'] = (int) \Illuminate\Support\Facades\DB::table('hr_manager_donation_scan_state')
+                ->where('backfilled', false)->count();
+        }
 
         $ssoService         = app(\HrManager\Services\RecruitmentSsoService::class);
         $ssoProfiles        = $ssoService->availableProfiles();
@@ -304,7 +334,30 @@ class SettingsController extends Controller
             $notifStates[$notifKey] = \HrManager\Services\NotificationCatalog::isEnabled($notifKey);
         }
 
+        // Activity Tracking tab. Reads only: the linked-member count is one
+        // query, and the sizing is arithmetic on it plus the last run's
+        // figures. The bot token never leaves the service.
+        $activityTracking = [];
+        try {
+            $trackingSvc = app(\HrManager\Services\ActivityTrackingService::class);
+            $activityTracking = [
+                'eve_enabled'        => app(\HrManager\Services\EveSessionService::class)->isEnabled(),
+                'eve_available'      => \Illuminate\Support\Facades\Schema::hasTable('character_onlines'),
+                'voice_enabled'      => $trackingSvc->voiceEnabled(),
+                'voice_classifier'   => $trackingSvc->voiceClassifierEnabled(),
+                'interval'           => $trackingSvc->interval(),
+                'retention'          => $trackingSvc->retentionDays(),
+                'connector'          => $trackingSvc->connectorInstalled(),
+                'driver_configured'  => $trackingSvc->discordConfig() !== null,
+                'sizing'             => $trackingSvc->currentSizing(),
+                'last_run'           => $trackingSvc->lastRun(),
+            ];
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[HR Manager] activity tracking settings could not load: ' . $e->getMessage());
+        }
+
         return view('hr-manager::settings.index', compact(
+            'activityTracking',
             'settings', 'webhooks', 'corporations',
             'discordRoles', 'discordRolesProvider', 'discordRoleMap',
             'tierMappings', 'tierAuto', 'tierLevels', 'tierDefaults',
@@ -312,7 +365,7 @@ class SettingsController extends Controller
             'accessSettings', 'connectorAccessSettings',
             'ssoProfiles', 'ssoSelectedProfile', 'ssoAnalysis', 'ssoScopesLost',
             'allianceTaxExemptText', 'allianceTaxExemptNames',
-            'assessmentCriteria', 'assessmentDefaults', 'standingsSettings', 'purgeSquads',
+            'assessmentCriteria', 'assessmentDefaults', 'standingsSettings', 'donationSettings', 'purgeSquads',
             'tokenRequiredProfile', 'tokenReqStale', 'tokenRequiredScopes',
             'buybackProgrammes', 'buybackTiers', 'walletAlertRepeatHours', 'inactiveDirectorRepeatDays',
             'notifStates', 'connectorAvailable',
@@ -375,6 +428,9 @@ class SettingsController extends Controller
 
     public function update(Request $request)
     {
+        // Set when a save invalidates already-scanned donation results.
+        $rebuilt = false;
+
         $request->validate([
             'stale_days'              => 'nullable|integer|min:1|max:365',
             'max_pending'             => 'nullable|integer|min:1|max:10',
@@ -421,13 +477,14 @@ class SettingsController extends Controller
             'assess_min_sp'              => 'nullable|integer|min:0|max:1000000000',
             'assess_sec_floor'           => 'nullable|numeric|min:-10|max:5',
             // Standings reference
-            'assess_standings_source'        => 'nullable|in:off,seat,own',
+            'assess_standings_source'        => 'nullable|in:off,seat,own,hybrid',
             'assess_standings_precedence'    => 'nullable|in:corp,alliance',
             'assess_standings_seat_profile'  => 'nullable|integer|min:0',
-            'assess_hostile_alliances'       => 'nullable|string|max:20000',
-            'assess_hostile_corps'           => 'nullable|string|max:20000',
-            'assess_friendly_alliances'      => 'nullable|string|max:20000',
-            'assess_friendly_corps'          => 'nullable|string|max:20000',
+
+            // Donation flags
+            'donation_flags_max_standing'    => 'nullable|integer|in:-10,-5',
+            'donation_flags_floor_neutral'   => 'nullable|numeric|min:0',
+            'donation_flags_floor_suspect'   => 'nullable|numeric|min:0',
             // Purge squad cleanup
             'purge_auto_squad_removal'       => 'nullable|boolean',
             'purge_auto_squad_removal_hours' => 'nullable|integer|in:12,24',
@@ -583,13 +640,14 @@ class SettingsController extends Controller
             }
         }
 
-        // Standings reference (id=assessment, second form). Source + precedence
-        // + the SeAT profile pick + the four own-list ID textareas.
-        if ($request->has('assessment_standings_form')) {
+        // Standings source (id=standings). The list itself is edited through
+        // its own routes; this form is only which source feeds it and how a
+        // corp-level entry argues with its alliance's.
+        if ($request->has('standings_form')) {
             $svc = \HrManager\Services\StandingsReferenceService::class;
 
             $src = (string) $request->input('assess_standings_source', $svc::SOURCE_OFF);
-            if (!in_array($src, [$svc::SOURCE_SEAT, $svc::SOURCE_OWN], true)) {
+            if (!in_array($src, [$svc::SOURCE_SEAT, $svc::SOURCE_OWN, $svc::SOURCE_HYBRID], true)) {
                 $src = $svc::SOURCE_OFF;
             }
             Setting::setValue($svc::SETTING_SOURCE, $src, 'string');
@@ -598,15 +656,39 @@ class SettingsController extends Controller
             Setting::setValue($svc::SETTING_PRECEDENCE, $prec === $svc::PRECEDENCE_ALLIANCE ? $svc::PRECEDENCE_ALLIANCE : $svc::PRECEDENCE_CORP, 'string');
 
             Setting::setValue($svc::SETTING_SEAT_PROFILE, (int) $request->input('assess_standings_seat_profile', 0), 'integer');
+        }
 
-            $lists = [
-                'assess_hostile_alliances'  => $svc::SETTING_HOSTILE_ALLIANCES,
-                'assess_hostile_corps'      => $svc::SETTING_HOSTILE_CORPS,
-                'assess_friendly_alliances' => $svc::SETTING_FRIENDLY_ALLIANCES,
-                'assess_friendly_corps'     => $svc::SETTING_FRIENDLY_CORPS,
-            ];
-            foreach ($lists as $field => $key) {
-                Setting::setValue($key, $this->parseIdList((string) $request->input($field, '')), 'json');
+        // Donation flags (id=standings, second form).
+        if ($request->has('donation_flags_form')) {
+            $donSvc = app(\HrManager\Services\DonationScanService::class);
+            $don    = \HrManager\Services\DonationScanService::class;
+
+            // What the results were produced under, before this save.
+            $before = [$donSvc->maxStanding(), $donSvc->floorNeutral(), $donSvc->floorSuspect()];
+
+            Setting::setValue($don::SETTING_ENABLED, $request->boolean('donation_flags_enabled') ? '1' : '0', 'boolean');
+
+            // Only the two hostile steps make sense: flagging transfers to
+            // entities you rate neutral or better would flag ordinary trade.
+            $max = (int) $request->input('donation_flags_max_standing', $don::DEFAULT_MAX_STANDING);
+            Setting::setValue($don::SETTING_MAX_STANDING, in_array($max, [-10, -5], true) ? $max : $don::DEFAULT_MAX_STANDING, 'integer');
+
+            foreach ([
+                'donation_flags_floor_neutral' => [$don::SETTING_FLOOR_NEUTRAL, $don::DEFAULT_FLOOR_NEUTRAL],
+                'donation_flags_floor_suspect' => [$don::SETTING_FLOOR_SUSPECT, $don::DEFAULT_FLOOR_SUSPECT],
+            ] as $field => [$key, $default]) {
+                $val = $request->filled($field) ? max(0, (float) $request->input($field)) : (float) $default;
+                Setting::setValue($key, (string) $val, 'string');
+            }
+
+            // Changing what counts invalidates what has already been counted.
+            // The scan never revisits a row it declined to flag, so without
+            // this the list would mix findings from the old criteria with
+            // findings from the new and give no way to tell them apart.
+            $after = [$donSvc->maxStanding(), $donSvc->floorNeutral(), $donSvc->floorSuspect()];
+            if ($before !== $after && $donSvc->hasScanned()) {
+                $donSvc->rebuild();
+                $rebuilt = true;
             }
         }
 
@@ -820,7 +902,27 @@ class SettingsController extends Controller
         // Keep the operator on the tab they saved from (the hash drives the
         // tab-restore JS). Every form maps to its pane, so saving never dumps
         // you back on General and makes you navigate to where you were.
+        // Activity Tracking tab (id=activity-tracking). Interval and retention
+        // only ever take a value from their fixed lists, so a tampered form
+        // cannot set a poll rate the sizing advice was never worked out for.
+        if ($request->has('activity_tracking_form')) {
+            Setting::setValue(\HrManager\Services\EveSessionService::SETTING_ENABLED, $request->boolean('activity_eve_sessions_enabled') ? '1' : '0', 'boolean');
+            Setting::setValue(\HrManager\Services\ActivityTrackingService::SETTING_VOICE_ENABLED, $request->boolean('activity_voice_enabled') ? '1' : '0', 'boolean');
+            Setting::setValue(\HrManager\Services\ActivityTrackingService::SETTING_VOICE_CLASSIFIER, $request->boolean('activity_voice_classifier') ? '1' : '0', 'boolean');
+
+            $interval = (int) $request->input('activity_voice_interval', \HrManager\Services\ActivityTrackingService::DEFAULT_INTERVAL);
+            if (in_array($interval, \HrManager\Services\ActivityTrackingService::INTERVALS, true)) {
+                Setting::setValue(\HrManager\Services\ActivityTrackingService::SETTING_VOICE_INTERVAL, (string) $interval, 'integer');
+            }
+
+            $retention = (int) $request->input('activity_retention_days', \HrManager\Services\ActivityTrackingService::DEFAULT_RETENTION);
+            if (in_array($retention, \HrManager\Services\ActivityTrackingService::RETENTION_OPTIONS, true)) {
+                Setting::setValue(\HrManager\Services\ActivityTrackingService::SETTING_RETENTION_DAYS, (string) $retention, 'integer');
+            }
+        }
+
         $tab = match (true) {
+            $request->has('activity_tracking_form')    => 'activity-tracking',
             $request->has('general_form')              => 'general',
             $request->has('features_form')             => 'features',
             $request->has('purge_squads_form')         => 'purge-squads',
@@ -828,8 +930,9 @@ class SettingsController extends Controller
             $request->has('connector_access_form')     => 'recruiter-access',
             $request->has('sso_settings_form'),
             $request->has('token_req_form')            => 'sso',
-            $request->has('assessment_criteria_form'),
-            $request->has('assessment_standings_form') => 'assessment',
+            $request->has('assessment_criteria_form')   => 'assessment',
+            $request->has('standings_form'),
+            $request->has('donation_flags_form')       => 'standings',
             $request->has('wallet_alerts_form')        => 'webhooks',
             $request->has('notifications_form')        => 'notifications',
             $request->has('onboarding_form')           => 'onboarding',
@@ -837,7 +940,8 @@ class SettingsController extends Controller
         };
 
         return $this->backToSettingsTab($tab)
-            ->with('success', trans('hr-manager::settings.settings_saved'));
+            ->with('success', trans('hr-manager::settings.settings_saved')
+                . ($rebuilt ? ' ' . trans('hr-manager::settings.don_rebuilt') : ''));
     }
 
     /**
@@ -1130,30 +1234,112 @@ class SettingsController extends Controller
     }
 
     /**
-     * Render a stored JSON id-list setting as newline-separated text for a
-     * <textarea> (one id per line).
+     * Add entries to HR's own standings list: a paste of IDs and/or names,
+     * one per line, all taking the same value.
      */
-    private function idListText(string $settingKey): string
+    public function storeStandings(Request $request)
     {
-        $ids = (array) (Setting::getValue($settingKey, []) ?: []);
-        return implode("\n", array_map('intval', array_filter($ids, fn ($v) => (int) $v > 0)));
+        $request->validate([
+            'standings_entities' => 'required|string|max:60000',
+            'standings_type'     => 'required|in:auto,alliance,corporation,character',
+            'standings_value'    => 'required|integer|in:' . implode(',', \HrManager\Models\StandingEntry::VALUES),
+            'standings_notes'    => 'nullable|string|max:500',
+        ]);
+
+        $result = app(\HrManager\Services\StandingsAdminService::class)->addBulk(
+            (string) $request->input('standings_entities'),
+            (string) $request->input('standings_type'),
+            (int) $request->input('standings_value'),
+            auth()->id(),
+            $request->filled('standings_notes') ? (string) $request->input('standings_notes') : null
+        );
+
+        $redirect = $this->backToSettingsTab('standings');
+
+        if ($result['added'] === 0 && $result['updated'] === 0 && $result['unchanged'] === 0) {
+            return $redirect->with('error', trans('hr-manager::settings.std_none_resolved'));
+        }
+
+        $msg = trans('hr-manager::settings.std_added', [
+            'added'   => $result['added'],
+            'updated' => $result['updated'],
+        ]);
+
+        // Both of these are things the operator would otherwise only discover
+        // by scanning the table afterwards and noticing something is off.
+        if (!empty($result['retyped'])) {
+            $msg .= ' ' . trans('hr-manager::settings.std_retyped', [
+                'list' => implode(', ', array_slice($result['retyped'], 0, 5)),
+            ]);
+        }
+        if (!empty($result['unresolved'])) {
+            $msg .= ' ' . trans_choice('hr-manager::settings.std_unresolved', count($result['unresolved']), [
+                'count' => count($result['unresolved']),
+                'list'  => implode(', ', array_slice($result['unresolved'], 0, 5)),
+            ]);
+        }
+
+        return $redirect->with('success', $msg);
     }
 
     /**
-     * Parse a free-text id list (newlines / commas / spaces) into a clean,
-     * unique, positive-int array for storage.
-     *
-     * @return array<int>
+     * Revalue or remove checked rows in one go.
      */
-    private function parseIdList(string $raw): array
+    public function bulkStandings(Request $request)
     {
-        $ids = [];
-        foreach (preg_split('/[\s,]+/', $raw) as $tok) {
-            $tok = trim($tok);
-            if ($tok !== '' && ctype_digit($tok)) {
-                $ids[] = (int) $tok;
-            }
+        $request->validate([
+            'standing_ids'   => 'required|array|min:1',
+            'standing_ids.*' => 'integer',
+            'bulk_action'    => 'required|in:set,delete',
+            'bulk_value'     => 'nullable|integer|in:' . implode(',', \HrManager\Models\StandingEntry::VALUES),
+        ]);
+
+        $svc  = app(\HrManager\Services\StandingsAdminService::class);
+        $ids  = (array) $request->input('standing_ids', []);
+        $back = $this->backToSettingsTab('standings');
+
+        if ((string) $request->input('bulk_action') === 'delete') {
+            $n = $svc->delete($ids);
+            return $back->with('success', trans_choice('hr-manager::settings.std_deleted', $n, ['count' => $n]));
         }
-        return array_values(array_unique($ids));
+
+        if (!$request->filled('bulk_value')) {
+            return $back->with('error', trans('hr-manager::settings.std_bulk_no_value'));
+        }
+
+        $n = $svc->setValue($ids, (int) $request->input('bulk_value'), auth()->id());
+
+        return $back->with('success', trans_choice('hr-manager::settings.std_revalued', $n, ['count' => $n]));
+    }
+
+    /**
+     * Throw away every donation flag and every scan watermark so the next pass
+     * re-reads all history.
+     *
+     * Editing the standings list changes which transfers should have been
+     * flagged, but the scan cannot know that: it has already moved past those
+     * journal rows. Settings changes rebuild on their own; a standings edit
+     * happens on a different form and needs asking for.
+     */
+    public function rescanDonations()
+    {
+        $ok = app(\HrManager\Services\DonationScanService::class)->rebuild();
+
+        return $this->backToSettingsTab('standings')->with(
+            $ok ? 'success' : 'error',
+            trans($ok ? 'hr-manager::settings.don_rebuilt' : 'hr-manager::settings.don_rebuild_failed')
+        );
+    }
+
+    /**
+     * Fill in the names of entries that only have an ID — the legacy imports,
+     * and anything added while ESI was unreachable.
+     */
+    public function resolveStandingNames()
+    {
+        $n = app(\HrManager\Services\StandingsAdminService::class)->backfillNames();
+
+        return $this->backToSettingsTab('standings')
+            ->with('success', trans_choice('hr-manager::settings.std_names_resolved', $n, ['count' => $n]));
     }
 }

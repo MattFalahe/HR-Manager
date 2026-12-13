@@ -10,13 +10,16 @@ use Illuminate\Support\Facades\Schema;
 /**
  * One-time seed of historical Buyback Manager activity into HR's buyback
  * activity table. Live data flows via the EventBus going forward; this command
- * backfills offers + completed contracts that predate the subscription so the
+ * fills in offers + completed contracts that predate the subscription so the
  * profile / Corp Health panels have history immediately.
  *
- * Read-only on Buyback Manager's tables, guarded with hasTable / hasColumn so
- * it degrades cleanly across BB versions and when BB is absent. Idempotent:
- * offers dedup on offer_public_id, completions on contract_id, so re-running is
- * safe.
+ * Reads Buyback Manager's buyback_manager_contracts only, guarded with
+ * hasTable / hasColumn so it degrades cleanly when BB is absent. Never the old
+ * `buyback_contracts` name: no released Buyback Manager used it, and on a
+ * server that ran seat-buyback that table is seat-buyback's.
+ *
+ * Insert-only: a row the live events already recorded is left exactly as it
+ * is, so re-running is safe and never re-values anything.
  */
 class BackfillBuybackCommand extends Command
 {
@@ -24,13 +27,10 @@ class BackfillBuybackCommand extends Command
 
     protected $description = 'Seed historical Buyback Manager offers + completed contracts into HR buyback activity';
 
-    /**
-     * Contract states Buyback Manager treats as completed. BB's own status enum
-     * is `completed` (see BuybackContract::completed scope); the ESI-style
-     * `finished*` values are kept as a defensive superset in case a BB variant
-     * stores the raw ESI contract status. Matching neither is harmless (seeds 0).
-     */
-    private const COMPLETED_STATES = ['completed', 'finished', 'finished_issuer', 'finished_contractor'];
+    private const CONTRACTS = 'buyback_manager_contracts';
+
+    /** Buyback Manager's own completed states (BuybackContract::COMPLETED_STATES). */
+    private const COMPLETED_STATES = ['finished', 'finished_issuer', 'finished_contractor'];
 
     public function handle(): int
     {
@@ -39,10 +39,22 @@ class BackfillBuybackCommand extends Command
             return 0;
         }
 
+        if (!Schema::hasTable(self::CONTRACTS)) {
+            $this->warn(self::CONTRACTS . ' absent — Buyback Manager 1.0.0 or newer is not installed. Nothing to seed.');
+            return 0;
+        }
+
+        foreach (['contract_id', 'corporation_id', 'issuer_id', 'appraisal_id', 'appraisal_public_id', 'status'] as $column) {
+            if (!Schema::hasColumn(self::CONTRACTS, $column)) {
+                $this->warn(self::CONTRACTS . " has no {$column} column (incompatible Buyback Manager version). Nothing to seed.");
+                return 0;
+            }
+        }
+
         $dry = (bool) $this->option('dry-run');
 
-        $offers     = $this->backfillOffers($dry);
-        $completed  = $this->backfillCompletions($dry);
+        $offers    = $this->backfillOffers($dry);
+        $completed = $this->backfillCompletions($dry);
 
         $verb = $dry ? 'would seed' : 'seeded';
         $this->info("Done. {$verb} {$offers} offer(s) + {$completed} completed contract(s).");
@@ -50,101 +62,98 @@ class BackfillBuybackCommand extends Command
         return 0;
     }
 
+    /**
+     * A contract that found its quote is the offer, one per quote, the same
+     * rule the live buyback.contract.matched / .flagged handler keeps. Oldest
+     * first, so a key reused on a later contract stays with its first seller.
+     */
     private function backfillOffers(bool $dry): int
     {
-        if (!Schema::hasTable('buyback_offers')) {
-            $this->warn('buyback_offers absent — skipping offer backfill.');
-            return 0;
-        }
-
-        $hasTargetType = Schema::hasColumn('buyback_offers', 'target_type');
-        $hasTargetCorp = Schema::hasColumn('buyback_offers', 'target_corporation_id');
-
         $count = 0;
-        DB::table('buyback_offers')->orderBy('id')->chunk(500, function ($rows) use (&$count, $dry, $hasTargetType, $hasTargetCorp) {
-            foreach ($rows as $o) {
-                if ($dry) {
-                    $count++;
-                    continue;
-                }
+        // A dry run writes nothing, so a reused key has to be remembered here
+        // or it would be counted once per contract.
+        $seen = [];
+        DB::table(self::CONTRACTS)
+            ->whereNotNull('appraisal_id')
+            ->whereNotNull('appraisal_public_id')
+            ->orderBy('id')
+            ->chunk(500, function ($rows) use (&$count, &$seen, $dry) {
+                foreach ($rows as $c) {
+                    if (isset($seen[$c->appraisal_public_id])) {
+                        continue;
+                    }
+                    $seen[$c->appraisal_public_id] = true;
 
-                BuybackActivity::updateOrCreate(
-                    ['stage' => BuybackActivity::STAGE_OFFER, 'offer_public_id' => $o->public_id],
-                    [
-                        'character_id'          => (int) $o->issuer_character_id,
-                        'corporation_id'        => (int) $o->corporation_id,
-                        'target_type'           => $hasTargetType ? ($o->target_type ?? null) : null,
-                        'target_corporation_id' => $hasTargetCorp ? ($o->target_corporation_id ?? null) : null,
-                        'target_character_id'   => $o->target_character_id ?? null,
-                        'mode'                  => $o->mode ?? null,
-                        'total_value'           => (float) ($o->total_buyback_value ?? 0),
+                    $exists = BuybackActivity::where('stage', BuybackActivity::STAGE_OFFER)
+                        ->where('offer_public_id', $c->appraisal_public_id)
+                        ->exists();
+                    if ($exists) {
+                        continue;
+                    }
+
+                    $count++;
+                    if ($dry) {
+                        continue;
+                    }
+
+                    BuybackActivity::create([
+                        'stage'                 => BuybackActivity::STAGE_OFFER,
+                        'character_id'          => (int) $c->issuer_id,
+                        'corporation_id'        => (int) $c->corporation_id,
+                        'target_type'           => $c->target_type ?? null,
+                        'target_corporation_id' => $c->target_corporation_id ?? null,
+                        'target_character_id'   => $c->target_character_id ?? null,
+                        'offer_public_id'       => $c->appraisal_public_id,
+                        'total_value'           => (float) ($c->total_value ?? 0),
                         'items_count'           => 0,
-                        'occurred_at'           => $o->created_at ?? now(),
-                    ]
-                );
-                $count++;
-            }
-        });
+                        'occurred_at'           => $c->issued_date ?? $c->created_at ?? now(),
+                    ]);
+                }
+            });
 
         return $count;
     }
 
+    /**
+     * A contract whose key matched no quote is left out, as Buyback Manager
+     * leaves it out of its own totals: there was nothing agreed to buy.
+     */
     private function backfillCompletions(bool $dry): int
     {
-        if (!Schema::hasTable('buyback_contracts')) {
-            $this->warn('buyback_contracts absent — skipping completion backfill.');
-            return 0;
-        }
-        // An older / different Buyback Manager schema may not carry the status
-        // column this filter needs. Skip cleanly instead of erroring the run —
-        // live completions still flow via the buyback.contract.completed event.
-        if (!Schema::hasColumn('buyback_contracts', 'status')) {
-            $this->warn('buyback_contracts has no status column (incompatible Buyback Manager version) — skipping completion backfill.');
-            return 0;
-        }
-
-        $hasOfferPid = Schema::hasColumn('buyback_contracts', 'offer_public_id');
-
         $count = 0;
-        try {
-            DB::table('buyback_contracts')
-                ->whereIn('status', self::COMPLETED_STATES)
-                ->orderBy('id')
-                ->chunk(500, function ($rows) use (&$count, $dry, $hasOfferPid) {
-                    foreach ($rows as $c) {
-                        if ($dry) {
-                            $count++;
-                            continue;
-                        }
-
-                        $publicId = $hasOfferPid ? ($c->offer_public_id ?? null) : null;
-                        $offerRow = $publicId
-                            ? BuybackActivity::where('stage', BuybackActivity::STAGE_OFFER)
-                                ->where('offer_public_id', $publicId)->first()
-                            : null;
-
-                        BuybackActivity::updateOrCreate(
-                            ['contract_id' => (int) $c->contract_id],
-                            [
-                                'stage'                 => BuybackActivity::STAGE_COMPLETED,
-                                'character_id'          => (int) $c->issuer_id,
-                                'corporation_id'        => (int) $c->corporation_id,
-                                'target_type'           => $offerRow->target_type ?? null,
-                                'target_corporation_id' => $offerRow->target_corporation_id ?? null,
-                                'target_character_id'   => $offerRow->target_character_id ?? null,
-                                'mode'                  => null,
-                                'offer_public_id'       => $publicId,
-                                'total_value'           => (float) ($c->total_value ?? 0),
-                                'items_count'           => (int) ($c->items_count ?? 0),
-                                'occurred_at'           => $c->completed_date ?? now(),
-                            ]
-                        );
-                        $count++;
+        DB::table(self::CONTRACTS)
+            ->whereIn('status', self::COMPLETED_STATES)
+            ->whereNotNull('appraisal_id')
+            ->orderBy('id')
+            ->chunk(500, function ($rows) use (&$count, $dry) {
+                foreach ($rows as $c) {
+                    if (BuybackActivity::where('contract_id', (int) $c->contract_id)->exists()) {
+                        continue;
                     }
-                });
-        } catch (\Throwable $e) {
-            $this->warn('Completion backfill skipped — Buyback Manager schema not readable: ' . $e->getMessage());
-        }
+
+                    $count++;
+                    if ($dry) {
+                        continue;
+                    }
+
+                    $offerRow = BuybackActivity::where('stage', BuybackActivity::STAGE_OFFER)
+                        ->where('offer_public_id', $c->appraisal_public_id)->first();
+
+                    BuybackActivity::create([
+                        'contract_id'           => (int) $c->contract_id,
+                        'stage'                 => BuybackActivity::STAGE_COMPLETED,
+                        'character_id'          => (int) $c->issuer_id,
+                        'corporation_id'        => (int) $c->corporation_id,
+                        'target_type'           => $offerRow->target_type ?? $c->target_type ?? null,
+                        'target_corporation_id' => $offerRow->target_corporation_id ?? $c->target_corporation_id ?? null,
+                        'target_character_id'   => $offerRow->target_character_id ?? $c->target_character_id ?? null,
+                        'offer_public_id'       => $c->appraisal_public_id,
+                        'total_value'           => (float) ($c->total_value ?? 0),
+                        'items_count'           => (int) ($c->items_count ?? 0),
+                        'occurred_at'           => $c->completed_date ?? now(),
+                    ]);
+                }
+            });
 
         return $count;
     }

@@ -3,6 +3,7 @@
 namespace HrManager\Console\Commands;
 
 use HrManager\Services\MembershipChangeService;
+use HrManager\Services\PurgeBoardService;
 use Illuminate\Console\Command;
 
 /**
@@ -26,6 +27,11 @@ class DetectMembershipChangesCommand extends Command
         $dry = (bool) $this->option('dry-run');
 
         $summary = app(MembershipChangeService::class)->detect($dry);
+
+        // Purges in corps whose membership HR does not follow end the same way.
+        if (!$dry) {
+            app(PurgeBoardService::class)->detectAllRemovals();
+        }
 
         $prefix = $dry ? '[dry-run] ' : '';
         $this->info(sprintf(

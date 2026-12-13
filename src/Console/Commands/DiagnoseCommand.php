@@ -21,15 +21,12 @@ class DiagnoseCommand extends Command
     private const CONSUMED_CAPABILITIES = [
         // --- Corp Wallet Manager ---
         // Ratting
-        'corp-wallet-manager:ratting.getCharacterIncome',
-        'corp-wallet-manager:ratting.getCharacterMonthly',
-        'corp-wallet-manager:ratting.getCharacterBreakdown',
+        'corp-wallet-manager:ratting.getCorpMonthly',
         // Contribution / wallet signals
         'corp-wallet-manager:contribution.getCharacterTrend',
         'corp-wallet-manager:contribution.getActivityGaps',
         'corp-wallet-manager:contribution.getNetPosition',
         'corp-wallet-manager:contribution.getLifetimeSummary',
-        'corp-wallet-manager:contribution.getCharacterPercentile',
         'corp-wallet-manager:contribution.getCharacterTaxCompliance',
         'corp-wallet-manager:contribution.getCharacterByCategory',
         'corp-wallet-manager:contribution.getCharacterEntries',
@@ -45,6 +42,9 @@ class DiagnoseCommand extends Command
         'blueprint-manager:blueprint.getCorpSummary',
         // --- Structure Manager (Corp Health Structure Compliance tab) ---
         'structure-manager:compliance.getForCorporation',
+        // --- Ratting Manager 1.0.1 and newer (Activity breakdown, Ratters count) ---
+        'ratting-manager:ratting.getCharacterSummaries',
+        'ratting-manager:ratting.getCorpRatters',
     ];
 
     /**
@@ -69,8 +69,12 @@ class DiagnoseCommand extends Command
         // Structure Manager alerts (Structure Health incident counting)
         'structure.alert.*',
         // Buyback Manager offers + completed contracts (contribution)
-        'buyback.offer.published',
+        'buyback.contract.matched',
+        'buyback.contract.flagged',
         'buyback.contract.completed',
+        // Ratting Manager: a regular ratter who stops or leaves
+        'ratting.gone_quiet',
+        'ratting.departed',
     ];
 
     /**
@@ -169,6 +173,9 @@ class DiagnoseCommand extends Command
             'hr_manager_wallet_alert_state',
             'hr_manager_fc_activity',
             'hr_manager_audit_log',
+            'hr_manager_standings',
+            'hr_manager_donation_flags',
+            'hr_manager_donation_scan_state',
         ];
 
         foreach ($tables as $table) {
@@ -198,6 +205,7 @@ class DiagnoseCommand extends Command
             'mattfalahe/blueprint-manager'   => 'Blueprint Manager',
             'mattfalahe/structure-manager'   => 'Structure Manager',
             'mattfalahe/buyback-manager'     => 'Buyback Manager',
+            'mattfalahe/ratting-manager'     => 'Ratting Manager',
             'mattfalahe/seat-discord-pings'  => 'SeAT Broadcast',
         ];
         $hasApi = class_exists('\\Composer\\InstalledVersions');

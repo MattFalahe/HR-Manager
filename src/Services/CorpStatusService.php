@@ -54,8 +54,15 @@ class CorpStatusService
     // v4: tabbed + lazy-loaded. Cache key now includes the tab so each
     // tab builds + caches independently — opening the Economy tab no
     // longer pays for building Overview's sections and vice-versa.
-    private const STATUS_CACHE_PREFIX = 'hr-corp-status-v4-';
+    // v5: untaxed earners carry one earned figure.
+    private const STATUS_CACHE_PREFIX = 'hr-corp-status-v5-';
     private const STATUS_CACHE_TTL    = 300; // 5 minutes
+
+    // NEG is only meaningful when the member took corp ISK AND gave little
+    // back. Net-negative alone catches every director who moves corp ISK and
+    // every SRP recipient, so an account that has paid in this much over its
+    // time here is never one. The classifier's NEG flag uses it too.
+    public const TAKER_CONTRIBUTION_FLOOR = 1_000_000_000;
 
     // Director-health analysis (page-level, used by the Overview CRITICAL +
     // unauthed-director cards). Cached on its own key so it's available on
@@ -83,6 +90,9 @@ class CorpStatusService
     /** Per-request memo of unified member-financial rows — the 5 Wallet
      *  Insights cards share one fetch (corp-wide CWM, else registered cache). */
     private array $memberRowsMemo = [];
+
+    /** Current-member character ids per corp, for the length of one request. */
+    private array $currentCharsMemo = [];
 
     // Section → tab assignment. The controller passes the active tab;
     // only its sections build. Keeping this as a map (not hardcoded per
@@ -351,16 +361,33 @@ class CorpStatusService
         $floor = 100_000_000; // same ISK floor the classifier uses
         $since = now()->subMonths(6);
 
-        // --- Ratters from SeAT wallet journals (bounty income across the whole
+        // --- Ratters from SeAT wallet journals (bounties and ESS across the whole
         // roster). Direct roster scan — like PI / industry / trading below —
         // rather than HR's assessment cache, which only covers members someone
         // has opened, so this reflects the whole corp instead of a sparse subset.
+        // Where Ratting Manager tracks the corp, its figure is used instead:
+        // it adds members with no wallet token, and counts only ratting done
+        // for this corp.
         $ratterIds = [];
-        if (Schema::hasTable('character_wallet_journals')) {
+        $rmRatters = null;
+        try {
+            $rmRatters = app(RattingManagerService::class)->corpRatters($corpId, 6);
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] Ratting Manager ratters failed: ' . $e->getMessage());
+        }
+        if ($rmRatters !== null) {
+            $onRoster = array_flip($rosterIds);
+            foreach ($rmRatters as $id => $row) {
+                if (isset($onRoster[$id]) && (float) ($row['received'] ?? 0) >= $floor) {
+                    $ratterIds[] = (int) $id;
+                }
+            }
+        } elseif (Schema::hasTable('character_wallet_journals')) {
             $ratterIds = DB::table('character_wallet_journals')
                 ->whereIn('character_id', $rosterIds)
                 ->where('date', '>=', $since)
-                ->where('ref_type', 'like', 'bounty%')
+                ->whereIn('ref_type', RattingManagerService::WALLET_TYPES)
+                ->where('amount', '>', 0)
                 ->groupBy('character_id')
                 ->havingRaw('SUM(amount) >= ?', [$floor])
                 ->pluck('character_id')->map(fn($id) => (int) $id)->all();
@@ -373,6 +400,7 @@ class CorpStatusService
         if (Schema::hasTable('mining_ledger')) {
             $minerIds = DB::table('mining_ledger')
                 ->whereIn('character_id', $rosterIds)
+                ->whereNull('deleted_at')
                 ->where('date', '>=', $since)
                 ->distinct()
                 ->pluck('character_id')->map(fn($id) => (int) $id)->all();
@@ -450,9 +478,14 @@ class CorpStatusService
      * shape so both sources feed the same card logic. Memoized per request so
      * the five cards share a single fetch.
      *
+     * CWM answers for everybody its wallet has ever named, which includes
+     * people who left and corporations it paid. Both paths are narrowed to the
+     * members the corp has now.
+     *
      * Returns ['source' => 'corp-wide'|'registered'|'none', 'rows' => Collection].
-     * Each row: {character_id, contribution, net, compliance(?float|null),
-     * earned, active_months, is_registered}.
+     * Each row: {character_id, contribution (ever), net, earned, tax_owed,
+     * tax_paid, compliance (?float, null when nothing has come due),
+     * active_months, is_registered}. net, earned and tax cover six months.
      */
     private function memberFinancialRows(int $corpId): array
     {
@@ -460,48 +493,106 @@ class CorpStatusService
             return $this->memberRowsMemo[$corpId];
         }
 
+        $cross = app(CrossPluginDataService::class);
+
         // 1. Corp-wide via CWM (covers unregistered members).
-        $wrapper = app(CrossPluginDataService::class)->getCorpMemberFinancials($corpId);
+        $wrapper = $cross->getCorpMemberFinancials($corpId);
         $payload = ($wrapper['available'] ?? false) ? ($wrapper['data'] ?? null) : null;
         if (is_array($payload) && !empty($payload['available']) && !empty($payload['members'])) {
-            $members = $payload['members'];
-            $charIds = array_map(fn ($m) => (int) ($m['character_id'] ?? 0), $members);
+            $ever = collect($payload['members'])->keyBy('character_id');
+            // Net and income over the six months the classifier looks at, so a
+            // NEG here and a NEG on the player are the same finding.
+            $recent = collect($cross->getCorpMemberFinancials($corpId, 6)['data']['members'] ?? [])->keyBy('character_id');
+
+            // Somebody who mines and has never paid the corp anything has no
+            // wallet row at all, and is the first one these cards should show.
+            $ids = $this->keepCurrentMembers($corpId, $ever->keys()->all());
+            $silent = array_diff($this->currentMemberCharacterIds($corpId) ?? [], $ids);
+            $unpaid = array_filter($cross->getTaxTotals($silent) ?? [], fn ($bills) => $bills['owed'] > 0);
+            $ids = array_merge($ids, array_keys($unpaid + $cross->getMiningValueTotals($silent)));
+
             $registered = DB::table('refresh_tokens')
-                ->whereIn('character_id', $charIds)
+                ->whereIn('character_id', $ids)
                 ->whereNull('deleted_at')
                 ->pluck('character_id')
                 ->map(fn ($id) => (int) $id)
                 ->flip()
                 ->toArray();
-            $rows = collect($members)->map(fn ($m) => (object) [
-                'character_id'  => (int) ($m['character_id'] ?? 0),
-                'contribution'  => (float) ($m['lifetime_contribution'] ?? 0),
-                'net'           => (float) ($m['net_position'] ?? 0),
-                'compliance'    => $m['tax_compliance_pct'] ?? null,
-                'earned'        => (float) ($m['ratting_income'] ?? 0),
-                'active_months' => (int) ($m['active_months'] ?? 0),
-                'is_registered' => isset($registered[(int) ($m['character_id'] ?? 0)]),
+            $rows = collect($ids)->map(fn ($id) => (object) [
+                'character_id'  => (int) $id,
+                'contribution'  => (float) ($ever[$id]['lifetime_contribution'] ?? 0),
+                'net'           => (float) ($recent[$id]['net_position'] ?? 0),
+                'earned'        => (float) ($recent[$id]['ratting_income'] ?? 0),
+                'active_months' => (int) ($ever[$id]['active_months'] ?? 0),
+                'is_registered' => isset($registered[(int) $id]),
             ]);
-            return $this->memberRowsMemo[$corpId] = ['source' => 'corp-wide', 'rows' => $this->aggregateByPlayer($rows)];
+            return $this->memberRowsMemo[$corpId] = ['source' => 'corp-wide', 'rows' => $this->aggregateByPlayer($this->withMiningFigures($rows))];
         }
 
         // 2. Fallback: registered-only assessment cache.
         if (Schema::hasColumn('hr_manager_member_assessments', 'lifetime_contribution')) {
+            // Assessment rows are written while somebody is a member and never
+            // removed when they leave, so reading by corporation alone folds
+            // departed members into the corp's contribution figures. Narrowed
+            // to the current roster; a roster we cannot read leaves the old
+            // behaviour rather than emptying the page.
+            $currentChars = $this->currentMemberCharacterIds($corpId);
+
             $rows = MemberAssessment::where('corporation_id', $corpId)
-                ->get(['character_id', 'lifetime_contribution', 'net_position_6mo', 'tax_compliance_pct', 'total_ratting_income', 'total_mining_value', 'active_months'])
+                ->when($currentChars !== null, fn ($q) => $q->whereIn('character_id', $currentChars))
+                ->get(['character_id', 'lifetime_contribution', 'net_position_6mo', 'total_ratting_income', 'active_months'])
                 ->map(fn ($a) => (object) [
                     'character_id'  => (int) $a->character_id,
                     'contribution'  => (float) ($a->lifetime_contribution ?? 0),
                     'net'           => $a->net_position_6mo !== null ? (float) $a->net_position_6mo : 0.0,
-                    'compliance'    => $a->tax_compliance_pct !== null ? (float) $a->tax_compliance_pct : null,
-                    'earned'        => (float) ($a->total_ratting_income ?? 0) + (float) ($a->total_mining_value ?? 0),
+                    'earned'        => (float) ($a->total_ratting_income ?? 0),
                     'active_months' => (int) ($a->active_months ?? 0),
                     'is_registered' => true,
                 ]);
-            return $this->memberRowsMemo[$corpId] = ['source' => 'registered', 'rows' => $this->aggregateByPlayer($rows)];
+            return $this->memberRowsMemo[$corpId] = ['source' => 'registered', 'rows' => $this->aggregateByPlayer($this->withMiningFigures($rows))];
         }
 
         return $this->memberRowsMemo[$corpId] = ['source' => 'none', 'rows' => collect()];
+    }
+
+    /**
+     * Drop the ids that are not in the corp now. With no member list to go by,
+     * only the people HR saw leave are dropped: the affiliation table names
+     * just the characters SeAT has come across, so anybody unregistered would
+     * go with them.
+     *
+     * @param  array<int>  $ids
+     * @return array<int>
+     */
+    private function keepCurrentMembers(int $corpId, array $ids): array
+    {
+        $members = $this->resolveRosterSource($corpId) === 'character_affiliations'
+            ? null
+            : $this->currentMemberCharacterIds($corpId);
+
+        return array_values($members !== null
+            ? array_intersect($ids, $members)
+            : array_diff($ids, $this->departedIds($corpId)));
+    }
+
+    /**
+     * Put what each character owed, paid and mined on its row. Read from Mining
+     * Manager for both sources: the assessment cache holds 0% for everybody
+     * when there are no bills to read, which is nobody's tax record.
+     */
+    private function withMiningFigures($rows)
+    {
+        $cross = app(CrossPluginDataService::class);
+        $ids   = $rows->pluck('character_id')->all();
+        $tax   = $cross->getTaxTotals($ids) ?? [];
+        $mined = $cross->getMiningValueTotals($ids);
+
+        return $rows->each(function ($row) use ($tax, $mined) {
+            $row->tax_owed   = $tax[$row->character_id]['owed'] ?? 0.0;
+            $row->tax_paid   = $tax[$row->character_id]['paid'] ?? 0.0;
+            $row->compliance = CrossPluginDataService::compliancePct($row->tax_owed, $row->tax_paid);
+            $row->earned    += $mined[$row->character_id] ?? 0.0;
+        });
     }
 
     /**
@@ -514,11 +605,11 @@ class CorpStatusService
      * or corp / holding-corp entities that aren't a person) pass through as
      * their own single-entry row.
      *
-     * Sums contribution / net / earned across the account's characters, takes
-     * the best active-months, ORs is_registered, and rolls compliance up
-     * WEIGHTED by each character's income (so a player's tax % reflects tax paid
-     * on their total earnings; null when the account earned nothing). Carries an
-     * `alts` breakdown for the expandable per-character view.
+     * Sums contribution / net / earned and the tax owed and paid across the
+     * account's characters, takes the best active-months and ORs is_registered.
+     * Compliance is paid against owed for the whole account, as the classifier
+     * works it out. Carries an `alts` breakdown for the expandable
+     * per-character view.
      *
      * @param \Illuminate\Support\Collection $charRows
      * @return \Illuminate\Support\Collection
@@ -563,7 +654,7 @@ class CorpStatusService
             }
 
             $contribution = 0.0; $net = 0.0; $earned = 0.0; $activeMonths = 0;
-            $complianceNum = 0.0; $complianceDen = 0.0; $anyCompliance = false;
+            $taxOwed = 0.0; $taxPaid = 0.0;
             $isRegistered = false;
             $alts = [];
             foreach ($rows as $r) {
@@ -572,12 +663,8 @@ class CorpStatusService
                 $earned       += (float) $r->earned;
                 $activeMonths  = max($activeMonths, (int) $r->active_months);
                 $isRegistered  = $isRegistered || (bool) $r->is_registered;
-                if ($r->compliance !== null) {
-                    $anyCompliance = true;
-                    $w = max(0.0, (float) $r->earned);
-                    $complianceNum += (float) $r->compliance * $w;
-                    $complianceDen += $w;
-                }
+                $taxOwed      += (float) $r->tax_owed;
+                $taxPaid      += (float) $r->tax_paid;
                 $alts[] = [
                     'character_id' => (int) $r->character_id,
                     'contribution' => (float) $r->contribution,
@@ -587,23 +674,13 @@ class CorpStatusService
                 ];
             }
 
-            // Income-weighted compliance; if nobody earned, a simple mean of the
-            // present readings still conveys the account's tax posture.
-            $compliance = null;
-            if ($anyCompliance) {
-                if ($complianceDen > 0) {
-                    $compliance = $complianceNum / $complianceDen;
-                } else {
-                    $present = array_values(array_filter(array_map(fn ($a) => $a['compliance'], $alts), fn ($c) => $c !== null));
-                    $compliance = !empty($present) ? array_sum($present) / count($present) : null;
-                }
-            }
-
             $out->push((object) [
                 'character_id'  => (int) $mainId,
                 'contribution'  => $contribution,
                 'net'           => $net,
-                'compliance'    => $compliance,
+                'tax_owed'      => $taxOwed,
+                'tax_paid'      => $taxPaid,
+                'compliance'    => CrossPluginDataService::compliancePct($taxOwed, $taxPaid),
                 'earned'        => $earned,
                 'active_months' => $activeMonths,
                 'is_registered' => $isRegistered,
@@ -665,7 +742,7 @@ class CorpStatusService
      * O(1) isset() lookups. Global (a character pays the alliance regardless
      * of which corp's board you're viewing).
      */
-    private function allianceTaxExemptChars(): array
+    public function allianceTaxExemptChars(): array
     {
         $raw = \HrManager\Models\Setting::getValue('alliance_tax_exempt_chars', []);
         if (is_string($raw)) {
@@ -675,6 +752,13 @@ class CorpStatusService
         if (!is_array($raw)) return [];
         $ids = array_filter(array_map('intval', $raw), fn ($id) => $id > 0);
         return array_fill_keys($ids, true);
+    }
+
+    /** A whole account is let off when its main OR any alt is on the list. */
+    private function paysAlliance($row, array $listed): bool
+    {
+        return isset($listed[$row->character_id])
+            || collect($row->alts ?? [])->contains(fn ($alt) => isset($listed[(int) $alt['character_id']]));
     }
 
     /**
@@ -692,25 +776,17 @@ class CorpStatusService
         }
 
         $exempt = $this->allianceTaxExemptChars();
+        $exemptFor = fn ($r) => $this->paysAlliance($r, $exempt);
+        $isTaker = fn ($r) => $r->net < 0 && $r->contribution < self::TAKER_CONTRIBUTION_FLOOR;
 
-        // A whole account is alliance-tax-exempt if its main OR any alt is listed.
-        $exemptFor = fn ($r) => isset($exempt[$r->character_id])
-            || collect($r->alts ?? [])->contains(fn ($a) => isset($exempt[(int) $a['character_id']]));
-
-        // NEG is only meaningful when the member took corp ISK AND gave little
-        // back. Net-negative alone catches every director who moves corp ISK and
-        // every SRP recipient — legitimate, not anomalies — so we require the
-        // account's total contribution to be below a floor. That keeps real
-        // contributors (and you) off the board and surfaces the actual takers.
-        $contribFloor = 1_000_000_000; // 1B ISK
-        $isTaker = fn ($r) => $r->net < 0 && $r->contribution < $contribFloor;
-
-        $rows = $data['rows']
+        // Whoever took the most first, then whoever leaves the most tax unpaid.
+        // By net alone a corp with many unpaid bills filled the list with
+        // people who owe next to nothing.
+        $flagged = $data['rows']
             ->filter(fn ($r) => $isTaker($r)
                 || ($r->compliance !== null && $r->compliance < 50 && !$exemptFor($r)))
-            ->sortBy('net')
-            ->take(15)
-            ->values();
+            ->sortBy(fn ($r) => [$isTaker($r) ? $r->net : 0.0, $r->tax_paid - $r->tax_owed]);
+        $rows = $flagged->take(15)->values();
 
         $names = $this->namesFor($this->allCardCharIds($rows));
         $nonChar = $this->nonCharacterEntities($rows->pluck('character_id')->all());
@@ -735,7 +811,7 @@ class CorpStatusService
             ];
         })->all();
 
-        return ['available' => true, 'list' => $list, 'total' => count($list), 'source' => $data['source']];
+        return ['available' => true, 'list' => $list, 'total' => $flagged->count(), 'source' => $data['source']];
     }
 
     /**
@@ -759,11 +835,10 @@ class CorpStatusService
         // Alliance-tax-exempt members are excluded too — they ARE paying,
         // just to the alliance, so they're not dodging.
         $exempt = $this->allianceTaxExemptChars();
-        $rows = $data['rows']
-            ->filter(fn ($r) => $r->compliance !== null && $r->compliance < $complianceCeil && $r->earned >= $earnedFloor && !isset($exempt[$r->character_id]))
-            ->sortBy('compliance')
-            ->take(15)
-            ->values();
+        $flagged = $data['rows']
+            ->filter(fn ($r) => $r->compliance !== null && $r->compliance < $complianceCeil && $r->earned >= $earnedFloor && !$this->paysAlliance($r, $exempt))
+            ->sortBy(fn ($r) => [$r->compliance, -$r->earned]);
+        $rows = $flagged->take(15)->values();
 
         $names = $this->namesFor($rows->pluck('character_id')->all());
 
@@ -772,13 +847,12 @@ class CorpStatusService
                 'character_id'   => $r->character_id,
                 'name'           => $names[$r->character_id] ?? ('#' . $r->character_id),
                 'compliance_pct' => (float) $r->compliance,
-                'ratting_income' => $r->earned,
-                'mining_value'   => 0.0,
+                'earned'         => $r->earned,
                 'is_registered'  => $r->is_registered,
             ];
         })->all();
 
-        return ['available' => true, 'list' => $list, 'total' => count($list), 'source' => $data['source']];
+        return ['available' => true, 'list' => $list, 'total' => $flagged->count(), 'source' => $data['source']];
     }
 
     /**
@@ -1221,6 +1295,7 @@ class CorpStatusService
                   ->whereNull('refresh_tokens.deleted_at');
             })
             ->where('cm.corporation_id', $corpId)
+            ->whereNotIn('cm.character_id', $this->departedIds($corpId))
             ->selectRaw('
                 COUNT(DISTINCT cm.character_id)                                                      as char_count,
                 COUNT(DISTINCT CASE WHEN refresh_tokens.character_id IS NOT NULL
@@ -1242,11 +1317,14 @@ class CorpStatusService
             ->whereNull('deleted_at')
             ->count();
 
-        // Active vs inactive counts from the classifier (Phase 3 cache)
-        $activeCount = PlayerClassification::forCorporation($corpId)
+        // Active vs inactive counts from the classifier, for the people in
+        // the corp now. Someone who left keeps their row until the nightly
+        // prune, and a corp the prune never reaches keeps it for good.
+        $members = app(CurrentMemberService::class)->userIds($corpId);
+        $activeCount = PlayerClassification::onRoster($corpId, $members)
             ->where('category', PlayerClassification::CATEGORY_ACTIVE)
             ->count();
-        $concernCount = PlayerClassification::forCorporation($corpId)
+        $concernCount = PlayerClassification::onRoster($corpId, $members)
             ->whereIn('category', [
                 PlayerClassification::CATEGORY_AT_RISK,
                 PlayerClassification::CATEGORY_INACTIVE,
@@ -1287,6 +1365,86 @@ class CorpStatusService
     }
 
     /**
+     * Character ids currently in this corp.
+     *
+     * Cached tables keyed by (character, corporation) are written when somebody
+     * IS a member and never cleaned up when they stop being one, so reading
+     * them by corporation alone counts people who left. Every aggregate that
+     * describes the CURRENT roster has to intersect with this.
+     *
+     * Returns null when the roster cannot be established. That is deliberately
+     * distinct from an empty array: callers must fall back to their old
+     * behaviour rather than filter everything out, because a failed roster read
+     * would otherwise show a healthy corp as having no members at all.
+     *
+     * @return array<int>|null
+     */
+    private function currentMemberCharacterIds(int $corporationId): ?array
+    {
+        if (array_key_exists($corporationId, $this->currentCharsMemo)) {
+            return $this->currentCharsMemo[$corporationId];
+        }
+
+        $departed = $this->departedIds($corporationId);
+
+        foreach (['corporation_members', 'corporation_member_trackings'] as $table) {
+            if (!Schema::hasTable($table)) {
+                continue;
+            }
+            try {
+                $ids = DB::table($table)
+                    ->where('corporation_id', $corporationId)
+                    ->whereNotIn('character_id', $departed)
+                    ->pluck('character_id')
+                    ->map(fn ($c) => (int) $c)
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+                if (!empty($ids)) {
+                    return $this->currentCharsMemo[$corporationId] = $ids;
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+
+        // Sparse fallback: only characters SeAT has resolved, but better than
+        // counting departed members.
+        if (Schema::hasTable('character_affiliations')) {
+            try {
+                $ids = DB::table('character_affiliations')
+                    ->where('corporation_id', $corporationId)
+                    ->whereNotIn('character_id', $departed)
+                    ->pluck('character_id')
+                    ->map(fn ($c) => (int) $c)
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+                if (!empty($ids)) {
+                    return $this->currentCharsMemo[$corporationId] = $ids;
+                }
+            } catch (\Throwable $e) {
+                // fall through
+            }
+        }
+
+        return $this->currentCharsMemo[$corporationId] = null;
+    }
+
+    /**
+     * People HR knows have left but SeAT's tables can go on naming. Those lag
+     * by hours, and stop changing altogether once no Director token is left.
+     *
+     * @return array<int>
+     */
+    private function departedIds(int $corporationId): array
+    {
+        return app(CorpPresenceService::class)->departedIds($corporationId);
+    }
+
+    /**
      * Probe roster tables in priority order. Same chain as
      * MemberController::resolveRosterSource — corporation_members first
      * (full ESI roster), then corporation_member_trackings, then
@@ -1309,14 +1467,15 @@ class CorpStatusService
 
     private function tierDistribution(int $corpId): array
     {
-        $rows = PlayerClassification::forCorporation($corpId)
+        $members = app(CurrentMemberService::class)->userIds($corpId);
+        $rows = PlayerClassification::onRoster($corpId, $members)
             ->whereNotNull('tier_level')
             ->selectRaw('tier_level, COUNT(*) as c')
             ->groupBy('tier_level')
             ->pluck('c', 'tier_level')
             ->toArray();
 
-        $unmappedCount = PlayerClassification::forCorporation($corpId)
+        $unmappedCount = PlayerClassification::onRoster($corpId, $members)
             ->whereNull('tier_level')
             ->count();
 
@@ -1355,6 +1514,7 @@ class CorpStatusService
 
         $rows = DB::table('corporation_member_trackings')
             ->where('corporation_id', $corpId)
+            ->whereNotIn('character_id', $this->departedIds($corpId))
             ->whereNotNull('logon_date')
             ->pluck('logon_date');
 
@@ -1465,6 +1625,7 @@ class CorpStatusService
         $rows = DB::table('corporation_roles')
             ->leftJoin('character_infos', 'corporation_roles.character_id', '=', 'character_infos.character_id')
             ->where('corporation_roles.corporation_id', $corpId)
+            ->whereNotIn('corporation_roles.character_id', $this->departedIds($corpId))
             ->where('corporation_roles.type', 'roles')
             ->where('corporation_roles.role', $role)
             ->select([
@@ -1672,6 +1833,7 @@ class CorpStatusService
         // Every director (corp-wide grant), from the director-token table.
         $directorIds = DB::table('corporation_roles')
             ->where('corporation_id', $corpId)
+            ->whereNotIn('character_id', $this->departedIds($corpId))
             ->where('type', 'roles')
             ->where('role', 'Director')
             ->distinct()
@@ -1889,6 +2051,7 @@ class CorpStatusService
 
         $memberIds = DB::table($rosterSource)
             ->where('corporation_id', $corpId)
+            ->whereNotIn('character_id', $this->departedIds($corpId))
             ->pluck('character_id')
             ->map(fn ($id) => (int) $id)
             ->filter()
@@ -2311,40 +2474,29 @@ class CorpStatusService
     }
 
     // -----------------------------------------------------------------
-    // Wallet corp aggregates (sum of per-character CWM lifetime totals
-    // already cached on member assessments)
+    // Wallet corp aggregates (the rows of the Wallet Insights cards, added up)
     // -----------------------------------------------------------------
 
     private function walletCorpTotals(int $corpId): array
     {
-        // Defensive guard: CWM Round-2 aggregate columns landed in commit
-        // 40ce808, but installs that ran the original v1.0.0 migration
-        // before that commit lack the columns on disk. The forward-only
-        // 2026_06_01_000002 migration adds them, but until it runs we
-        // must not query columns that don't exist.
-        if (!Schema::hasColumn('hr_manager_member_assessments', 'lifetime_contribution')) {
-            return ['available' => false, 'reason' => 'cwm_columns_missing'];
-        }
+        $rows = $this->memberFinancialRows($corpId)['rows'];
 
-        $rows = MemberAssessment::where('corporation_id', $corpId)
-            ->whereNotNull('lifetime_contribution')
-            ->get([
-                'lifetime_contribution',
-                'net_position_6mo',
-                'wallet_compliance_pct_6mo',
-            ]);
-
-        if ($rows->isEmpty()) {
+        if ($rows->every(fn ($r) => $r->contribution == 0 && $r->net == 0)) {
             return ['available' => false, 'reason' => 'no_wallet_aggregates'];
         }
 
-        $compliances = $rows->pluck('wallet_compliance_pct_6mo')->filter(fn($v) => $v !== null)->map(fn($v) => (float) $v);
+        // Nobody counts as paying in full because nothing has come due yet, or
+        // as behind for a tax that goes to the alliance.
+        $exempt = $this->allianceTaxExemptChars();
+        $compliances = $rows
+            ->filter(fn ($r) => $r->compliance !== null && !$this->paysAlliance($r, $exempt))
+            ->pluck('compliance');
 
         return [
             'available'              => true,
             'sample_size'            => $rows->count(),
-            'lifetime_contribution'  => (float) $rows->sum('lifetime_contribution'),
-            'net_position_6mo'       => (float) $rows->sum('net_position_6mo'),
+            'lifetime_contribution'  => (float) $rows->sum('contribution'),
+            'net_position_6mo'       => (float) $rows->sum('net'),
             'avg_compliance_pct'     => $compliances->isNotEmpty() ? round($compliances->avg(), 1) : null,
             'low_compliance_count'   => $compliances->filter(fn($v) => $v < 50)->count(),
         ];

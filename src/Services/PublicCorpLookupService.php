@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -19,9 +20,8 @@ use Illuminate\Support\Facades\Log;
  * throwing). Never touches refresh_tokens or ESI scopes, so it can't affect
  * SeAT auth or anyone's keys.
  *
- * evewho (https://evewho.com/api/character/{id}) and zKill are equivalent
- * public sources; ESI affiliation is preferred because it's official, batched
- * and returns the current corp directly.
+ * Not EveWho, which works its lists out from this same data: those are partial
+ * and go on naming people who have left.
  */
 class PublicCorpLookupService
 {
@@ -29,6 +29,12 @@ class PublicCorpLookupService
     private const FETCH_TIMEOUT = 4;
     private const USER_AGENT   = 'SeAT HR Manager Plugin (https://github.com/MattFalahe/hr-manager)';
     private const ESI_ENDPOINT = 'https://esi.evetech.net/latest/characters/affiliation/';
+    private const ESI_HISTORY  = 'https://esi.evetech.net/latest/characters/%d/corporationhistory/';
+
+    /** ESI blocks a client that collects too many refusals within a minute. */
+    private const MAX_REFUSALS = 40;
+
+    private int $refusals = 0;
 
     /**
      * Resolve current corporation_id for each character. Returns
@@ -41,6 +47,8 @@ class PublicCorpLookupService
      */
     public function currentCorps(array $characterIds): array
     {
+        $this->refusals = 0;
+
         $characterIds = array_values(array_unique(array_filter(
             array_map('intval', $characterIds),
             fn ($id) => $id > 0
@@ -80,6 +88,79 @@ class PublicCorpLookupService
     }
 
     /**
+     * When a character joined and left this corp, from their public history.
+     *
+     * The last stint only. left_at and next_corp are null while they are still
+     * in, or when CCP's copy, which is up to a day old, does not show them
+     * leaving yet. Everything is null when the history could not be read.
+     *
+     * @return array{joined_at:?Carbon, left_at:?Carbon, next_corp:?int}
+     */
+    public function lastStint(int $characterId, int $corporationId): array
+    {
+        $stint = ['joined_at' => null, 'left_at' => null, 'next_corp' => null];
+
+        foreach ($this->corporationHistory($characterId) as $record) {
+            if ($record['corporation_id'] === $corporationId) {
+                // Being in the corp twice in a row (it changed alliance, or the
+                // record was split) is still one stint.
+                if ($stint['joined_at'] === null || $stint['left_at'] !== null) {
+                    $stint = ['joined_at' => $record['start'], 'left_at' => null, 'next_corp' => null];
+                }
+            } elseif ($stint['joined_at'] !== null && $stint['left_at'] === null) {
+                $stint['left_at']   = $record['start'];
+                $stint['next_corp'] = $record['corporation_id'];
+            }
+        }
+
+        return $stint;
+    }
+
+    /**
+     * A character's public corp history, oldest first. Empty when it could not
+     * be read. Public like the affiliation lookup above, so it works for people
+     * who never registered and for those who took their token back, and for both
+     * SeAT has no history of its own.
+     *
+     * @return array<int, array{corporation_id:int, start:Carbon}>
+     */
+    private function corporationHistory(int $characterId): array
+    {
+        try {
+            $response = Http::withHeaders([
+                    'User-Agent' => self::USER_AGENT,
+                    'Accept'     => 'application/json',
+                ])
+                ->timeout(self::FETCH_TIMEOUT)
+                ->get(sprintf(self::ESI_HISTORY, $characterId));
+
+            if (!$response->successful()) {
+                return [];
+            }
+
+            $records = [];
+            foreach ((array) $response->json() as $row) {
+                if (isset($row['corporation_id'], $row['start_date'])) {
+                    $records[] = [
+                        'corporation_id' => (int) $row['corporation_id'],
+                        'start'          => Carbon::parse($row['start_date']),
+                        'record'         => (int) ($row['record_id'] ?? 0),
+                    ];
+                }
+            }
+
+            usort($records, fn (array $a, array $b) => [$a['start']->getTimestamp(), $a['record']]
+                <=> [$b['start']->getTimestamp(), $b['record']]);
+
+            return $records;
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] public corp history lookup failed: ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
      * @param array<int> $characterIds
      * @return array<int,int>
      */
@@ -92,6 +173,16 @@ class PublicCorpLookupService
                 ])
                 ->timeout(self::FETCH_TIMEOUT)
                 ->post(self::ESI_ENDPOINT, array_values($characterIds));
+
+            // One id ESI does not know refuses the whole batch, so the good
+            // ones are found by halving it.
+            if ($response->status() === 400 && count($characterIds) > 1 && $this->refusals < self::MAX_REFUSALS) {
+                $this->refusals++;
+                $half = intdiv(count($characterIds), 2);
+
+                return $this->fetchAffiliations(array_slice($characterIds, 0, $half))
+                    + $this->fetchAffiliations(array_slice($characterIds, $half));
+            }
 
             if (!$response->successful()) {
                 Log::warning('[HR Manager] public affiliation lookup http ' . $response->status());

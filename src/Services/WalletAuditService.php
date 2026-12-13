@@ -2,7 +2,8 @@
 
 namespace HrManager\Services;
 
-use HrManager\Models\MemberAssessment;
+use HrManager\Models\PlayerClassification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -10,10 +11,10 @@ use Illuminate\Support\Facades\Log;
  * for the member profile. Surfaces fraud-relevant signals:
  *
  *   Income profile
- *     - Total contributed (lifetime + last 90 days)
- *     - Breakdown by category (mining tax / donations / etc.)
- *     - Total ratting income (when CWM ratting capability registered)
- *     - Total mining value (when MM is installed)
+ *     - What they made in six months: ratting, missions and mining
+ *     - What of it reached the corp: its cut of the ratting and missions,
+ *       and everything they ever paid in
+ *     - Breakdown of what they paid in (mining tax / donations / etc.)
  *
  *   Expense profile
  *     - Total withdrawn (lifetime + last 90 days)
@@ -37,7 +38,8 @@ use Illuminate\Support\Facades\Log;
 class WalletAuditService
 {
     public function __construct(
-        private CrossPluginDataService $cross
+        private CrossPluginDataService $cross,
+        private RattingManagerService $ratting
     ) {}
 
     /**
@@ -52,26 +54,19 @@ class WalletAuditService
         try {
             $lifetime    = $this->cross->getCharacterLifetimeSummary($characterId, $corporationId);
             $netPosition = $this->cross->getCharacterNetPosition($characterId, $corporationId, 6);
-            $tax         = $this->cross->getCharacterTaxCompliance($characterId, $corporationId, 6);
             $breakdown   = $this->cross->getCharacterCategoryBreakdown($characterId, $corporationId, 6);
-            $entries     = $this->cross->getCharacterRecentEntries($characterId, $corporationId, 10);
-            $ratting     = $this->cross->getRattingIncome($characterId, $corporationId, 6);
-            $rattingBd   = $this->cross->getRattingBreakdown($characterId, $corporationId, 6);
-            $rattingMon  = $this->cross->getRattingMonthly($characterId, $corporationId, 6);
+            $withdrawals = $this->cross->getCharacterRecentEntries($characterId, $corporationId, 5, true);
+            $received    = $this->ratting->received([$characterId], $corporationId, 6)[$characterId];
+            $cut         = $this->ratting->paidToCorp([$characterId], $corporationId, 6)[$characterId];
             $miningHist  = $this->cross->getMiningHistory($characterId, 6);
             $taxHist     = $this->cross->getTaxHistory($characterId, 6);
 
-            // Pull the assessment row for HR's cached signals (wallet
-            // flags from the classifier, lifetime totals snapshotted
-            // by AssessmentService).
-            $assessment = MemberAssessment::forCharacter($characterId)
-                ->where('corporation_id', $corporationId)
-                ->first();
-
             $anyAvailable = ($lifetime['available'] ?? false)
                 || ($netPosition['available'] ?? false)
-                || ($ratting['available'] ?? false)
-                || ($miningHist['available'] ?? false);
+                || ($miningHist['available'] ?? false)
+                || $cut['total'] > 0
+                || $received['ratting'] > 0
+                || $received['missions'] > 0;
 
             if (!$anyAvailable) {
                 return [
@@ -80,14 +75,13 @@ class WalletAuditService
                 ];
             }
 
-            $income = $this->buildIncomeProfile($lifetime, $breakdown, $ratting, $miningHist);
-            $expense = $this->buildExpenseProfile($lifetime, $netPosition, $entries);
+            $income = $this->buildIncomeProfile($lifetime, $breakdown, $received, $cut, $miningHist);
+            $expense = $this->buildExpenseProfile($lifetime, $netPosition, $withdrawals);
             $signals = $this->buildAuditSignals(
                 $income,
                 $expense,
-                $tax,
                 $taxHist,
-                $assessment
+                $this->accountFlags($characterId, $corporationId)
             );
 
             return [
@@ -95,7 +89,7 @@ class WalletAuditService
                 'income_profile'  => $income,
                 'expense_profile' => $expense,
                 'audit_signals'   => $signals,
-                'ratting_detail'  => $this->buildRattingDetail($rattingBd, $rattingMon),
+                'ratting_detail'  => $this->buildRattingDetail($characterId, $corporationId, $received),
             ];
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] WalletAuditService failed: ' . $e->getMessage());
@@ -108,69 +102,74 @@ class WalletAuditService
 
     // -----------------------------------------------------------------
 
-    private function buildIncomeProfile(array $lifetime, array $breakdown, array $ratting, array $miningHist): array
+    /**
+     * combined_income is what they made in the six months. What reached the
+     * corp stays out of it: the cut never got to them, and what they paid in
+     * came out of this same income. Null when what they ratted is not known.
+     */
+    private function buildIncomeProfile(array $lifetime, array $breakdown, array $received, array $cut, array $miningHist): array
     {
-        $lifetimeData = $lifetime['data'] ?? null;
-        $rattingData  = $ratting['data'] ?? null;
-
-        $contributedLifetime = $this->fieldValue($lifetimeData, 'lifetime_total_contributed');
-        $rattingTotal        = (float) ($ratting['total_income'] ?? 0);
-        $miningTotal         = (float) ($miningHist['total_value'] ?? 0);
-
-        $breakdownRows = $this->normalizeCategoryRows($breakdown['data'] ?? null);
-
-        $combinedTotal = (float) ($contributedLifetime ?? 0) + $rattingTotal + $miningTotal;
+        $mined = (float) ($miningHist['total_value'] ?? 0);
 
         return [
-            'lifetime_contributed' => $contributedLifetime,
-            'ratting_income_6mo'   => $rattingTotal,
-            'mining_value_6mo'     => $miningTotal,
-            'combined_income'      => $combinedTotal,
-            'categories'           => $breakdownRows,
-            'ratting_available'    => (bool) ($ratting['available'] ?? false),
+            'ratting_received_6mo' => $received['ratting'],
+            'missions_6mo'         => $received['missions'],
+            'mining_value_6mo'     => $mined,
             'mining_available'     => (bool) ($miningHist['available'] ?? false),
+            'combined_income'      => $received['ratting'] === null ? null : $received['ratting'] + $received['missions'] + $mined,
+            'corp_cut_6mo'         => $cut['total'],
+            'lifetime_contributed' => $this->fieldValue($lifetime['data'] ?? null, 'lifetime_total_contributed'),
+            'categories'           => $breakdown['data']['categories'] ?? [],
         ];
     }
 
-    private function buildExpenseProfile(array $lifetime, array $netPosition, array $entries): array
+    private function buildExpenseProfile(array $lifetime, array $netPosition, array $withdrawals): array
     {
         $lifetimeData = $lifetime['data'] ?? null;
         $netData      = $netPosition['data'] ?? null;
 
         $withdrawnLifetime = $this->fieldValue($lifetimeData, 'lifetime_total_withdrawn');
-        $netAmount         = $this->fieldValue($netData, 'net_amount');
-        $isNetPositive     = isset($netData?->is_net_positive)
-            ? (bool) $netData->is_net_positive
-            : (is_array($netData) ? (bool) ($netData['is_net_positive'] ?? false) : null);
-
-        // Latest entries with negative amounts (withdrawals).
-        $entriesRows = $this->normalizeEntryRows($entries['data'] ?? null);
-        $withdrawalEntries = array_values(array_filter(
-            $entriesRows,
-            fn($r) => ($r['amount'] ?? 0) < 0
-        ));
+        $netAmount         = $this->fieldValue($netData, 'net_position');
 
         return [
             'lifetime_withdrawn'  => $withdrawnLifetime,
             'net_position_6mo'    => $netAmount,
-            'is_net_positive'     => $isNetPositive,
-            'recent_withdrawals'  => array_slice($withdrawalEntries, 0, 5),
+            'is_net_positive'     => $netAmount === null ? null : $netAmount >= 0,
+            'recent_withdrawals'  => $withdrawals['data']['entries'] ?? [],
         ];
     }
 
-    private function buildAuditSignals(array $income, array $expense, array $tax, array $taxHist, ?MemberAssessment $assessment): array
+    /**
+     * The flags the last classifier pass left on the player this character
+     * belongs to. They are the account's, so every character of it shows the
+     * same ones. Empty for somebody who is not registered.
+     *
+     * @return array<string>
+     */
+    private function accountFlags(int $characterId, int $corporationId): array
     {
-        $taxData = $tax['data'] ?? null;
-        $compliancePct = $this->fieldValue($taxData, 'compliance_pct');
-        if ($compliancePct === null && !empty($taxHist['compliance_pct'])) {
-            $compliancePct = $taxHist['compliance_pct'];
+        $userId = DB::table('refresh_tokens')->where('character_id', $characterId)->value('user_id');
+        if (!$userId) {
+            return [];
         }
-        $totalOwed = $this->fieldValue($taxData, 'total_owed') ?? (float) ($taxHist['total_owed'] ?? 0);
-        $totalPaid = $this->fieldValue($taxData, 'total_paid') ?? (float) ($taxHist['total_paid'] ?? 0);
 
-        $combinedIncome = (float) ($income['combined_income'] ?? 0);
-        $taxRatio = ($combinedIncome > 0 && $totalPaid !== null)
-            ? round(($totalPaid / $combinedIncome) * 100, 2)
+        $player = PlayerClassification::where('user_id', $userId)
+            ->where('corporation_id', $corporationId)
+            ->first();
+
+        return array_values((array) ($player->wallet_flags ?? []));
+    }
+
+    private function buildAuditSignals(array $income, array $expense, array $taxHist, array $walletFlags): array
+    {
+        $compliancePct = $taxHist['compliance_pct'] ?? null;
+
+        // Mining tax against what it is charged on, over the same six months.
+        // Set against everything the member ever paid in, a ratter who does not
+        // mine read 0% and a generous donor read lower for every donation.
+        $mined = (float) ($income['mining_value_6mo'] ?? 0);
+        $taxRatio = ($taxHist['available'] ?? false) && $mined > 0
+            ? round(((float) $taxHist['total_paid'] / $mined) * 100, 2)
             : null;
 
         // Severity from compliance % — same buckets the classifier uses.
@@ -180,25 +179,14 @@ class WalletAuditService
                 : ($compliancePct >= 50 ? 'warning'
                     : 'critical'));
 
-        // Wallet flags persisted on the assessment row by the
-        // classifier round-3 work. Surface them inline.
-        $walletFlags = [];
-        if ($assessment !== null) {
-            $cached = $assessment->wallet_flags ?? null;
-            if (is_string($cached)) {
-                $decoded = json_decode($cached, true);
-                if (is_array($decoded)) $cached = $decoded;
-            }
-            if (is_array($cached)) {
-                $walletFlags = array_values(array_filter($cached, 'is_string'));
-            }
-        }
-
         return [
             'compliance_pct'      => $compliancePct,
             'compliance_severity' => $complianceSeverity,
-            'tax_owed'            => $totalOwed,
-            'tax_paid'            => $totalPaid,
+            // The two sides of compliance_pct, so the ISK under the percentage
+            // is what it was worked out from.
+            'tax_owed'            => $taxHist['owed'] ?? null,
+            'tax_paid'            => $taxHist['paid'] ?? null,
+            'tax_not_due'         => $taxHist['not_due'] ?? null,
             'income_to_tax_ratio' => $taxRatio,
             'is_net_negative'     => isset($expense['is_net_positive']) ? !$expense['is_net_positive'] : null,
             'wallet_flags'        => $walletFlags,
@@ -208,80 +196,30 @@ class WalletAuditService
     // -----------------------------------------------------------------
 
     /**
-     * Build the ratting-detail subsection: income SOURCE breakdown
-     * (bounties vs mission rewards — NOT site type, CCP doesn't expose
-     * that) + a monthly income series for the sparkline.
-     *
-     * The breakdown payload is rows of {ref_type, total, count}. We
-     * fold the raw EVE ref_types into two human buckets:
-     *   - Bounties  (bounty_prizes / bounty_prize)
-     *   - Missions  (agent_mission_reward / *_time_bonus_reward)
-     * so the operator sees "70% bounties, 30% missions" not raw
-     * snake_case ref_type strings.
+     * What they got from bounties, ESS and missions, and the corp's cut of it
+     * by month. Not site type: the wallet does not say what was shot.
      */
-    private function buildRattingDetail(array $breakdown, array $monthly): array
+    private function buildRattingDetail(int $characterId, int $corporationId, array $received): array
     {
-        $available = (bool) ($breakdown['available'] ?? false) || (bool) ($monthly['available'] ?? false);
-        if (!$available) {
-            return ['available' => false];
-        }
-
-        // --- Source breakdown ---
-        $rawRows = $breakdown['data'] ?? $breakdown['breakdown'] ?? [];
-        if (is_object($rawRows)) $rawRows = (array) $rawRows;
-        $buckets = ['bounties' => 0.0, 'missions' => 0.0];
-        if (is_array($rawRows)) {
-            foreach ($rawRows as $row) {
-                $r = is_array($row) || is_object($row) ? (array) $row : [];
-                $refType = (string) ($r['ref_type'] ?? '');
-                $total   = (float) ($r['total'] ?? 0);
-                if ($total <= 0) continue;
-                if (str_starts_with($refType, 'bounty')) {
-                    $buckets['bounties'] += $total;
-                } elseif (str_starts_with($refType, 'agent_mission')) {
-                    $buckets['missions'] += $total;
-                }
-            }
-        }
-        $sourceTotal = $buckets['bounties'] + $buckets['missions'];
         $sources = [];
-        if ($sourceTotal > 0) {
-            foreach (['bounties' => 'Bounties', 'missions' => 'Mission rewards'] as $key => $label) {
-                if ($buckets[$key] > 0) {
-                    $sources[] = [
-                        'key'    => $key,
-                        'label'  => $label,
-                        'amount' => $buckets[$key],
-                        'pct'    => ($buckets[$key] / $sourceTotal) * 100,
-                    ];
-                }
+        foreach (['bounty' => 'bounties', 'ess' => 'ess', 'missions' => 'missions'] as $figure => $key) {
+            if ($received[$figure] > 0) {
+                $sources[] = ['key' => $key, 'amount' => $received[$figure]];
             }
-            usort($sources, fn($a, $b) => $b['amount'] <=> $a['amount']);
+        }
+        usort($sources, fn ($a, $b) => $b['amount'] <=> $a['amount']);
+        $total = array_sum(array_column($sources, 'amount'));
+        foreach ($sources as $i => $source) {
+            $sources[$i]['pct'] = $source['amount'] / $total * 100;
         }
 
-        // --- Monthly series (oldest → newest for sparkline) ---
-        $rawMonths = $monthly['data'] ?? $monthly['months'] ?? [];
-        if (is_object($rawMonths)) $rawMonths = (array) $rawMonths;
-        $series = [];
-        if (is_array($rawMonths)) {
-            foreach ($rawMonths as $m) {
-                $r = is_array($m) || is_object($m) ? (array) $m : [];
-                $month = $r['month'] ?? null;
-                $val   = (float) ($r['total_income'] ?? $r['total'] ?? 0);
-                if ($month !== null) {
-                    $series[] = ['month' => (string) $month, 'amount' => $val];
-                }
-            }
-            // CWM returns DESC; flip to ASC for left-to-right sparkline.
-            usort($series, fn($a, $b) => strcmp($a['month'], $b['month']));
-        }
+        $paid = $this->cross->getCorpRattingPaid($corporationId)[$characterId]['months'] ?? [];
+        $series = $paid === [] ? [] : array_map(
+            fn ($month) => ['month' => $month, 'amount' => array_sum($paid[$month] ?? [])],
+            array_reverse(CrossPluginDataService::lastMonths(6))
+        );
 
-        return [
-            'available'    => true,
-            'sources'      => $sources,
-            'source_total' => $sourceTotal,
-            'series'       => $series,
-        ];
+        return ['sources' => $sources, 'series' => $series];
     }
 
     private function fieldValue($data, string $key): mixed
@@ -290,99 +228,5 @@ class WalletAuditService
         if (is_array($data)) return $data[$key] ?? null;
         if (is_object($data)) return $data->{$key} ?? null;
         return null;
-    }
-
-    /**
-     * @param mixed $data
-     * @return array<int, array{name:string, amount:float, pct:?float}>
-     */
-    private function normalizeCategoryRows($data): array
-    {
-        // Try every key CWM versions have used for the breakdown
-        // payload. NEVER fall back to $data itself — when CWM returns
-        // a wrapper with no categories array, $data's top-level fields
-        // (character_id, corporation_id, months, mm_available) would
-        // get iterated AS IF they were income categories. That's the
-        // bug that rendered "character_id: 2.12 B" (the character ID
-        // formatted as ISK) on member profiles with zero wallet
-        // activity.
-        $categories = $this->fieldValue($data, 'categories')
-            ?? $this->fieldValue($data, 'breakdown')
-            ?? $this->fieldValue($data, 'rows')
-            ?? $this->fieldValue($data, 'top_categories');
-        if ($categories === null) return [];
-        if (is_object($categories)) $categories = (array) $categories;
-        if (!is_array($categories)) return [];
-
-        // Wrapper field names CWM bridge responses tend to include at
-        // the top level. If any of these slip through alongside real
-        // categories, skip them — they're metadata, not income.
-        $wrapperFields = [
-            'character_id', 'corporation_id', 'months', 'days',
-            'available', 'mm_available', 'cwm_available',
-            'limit', 'offset', 'total_pages', 'page',
-        ];
-
-        $rows = [];
-        foreach ($categories as $key => $row) {
-            if (is_string($key) && in_array($key, $wrapperFields, true)) {
-                continue;
-            }
-            if (is_array($row) || is_object($row)) {
-                $r = (array) $row;
-                // Only count if the row genuinely looks like a
-                // category entry. Without an amount-like field it's
-                // probably metadata pretending to be a row.
-                $hasAmount = isset($r['amount']) || isset($r['total']) || isset($r['value']);
-                if (!$hasAmount) continue;
-                $name = $r['category'] ?? $r['name'] ?? $r['label'] ?? (is_string($key) ? $key : '?');
-                $amount = (float) ($r['amount'] ?? $r['total'] ?? $r['value'] ?? 0);
-                $pct = isset($r['pct']) ? (float) $r['pct'] : null;
-            } elseif (is_numeric($row) && is_string($key)) {
-                // Flat map shape: { "Donations": 1500000, "Mining tax": ... }
-                $name = $key;
-                $amount = (float) $row;
-                $pct = null;
-            } else {
-                continue;
-            }
-            if ($amount > 0) {
-                $rows[] = ['name' => (string) $name, 'amount' => $amount, 'pct' => $pct];
-            }
-        }
-        usort($rows, fn($a, $b) => $b['amount'] <=> $a['amount']);
-
-        // Backfill share-of-shown pct when CWM doesn't include one.
-        $totalShown = array_sum(array_column($rows, 'amount'));
-        foreach ($rows as &$r) {
-            if ($r['pct'] === null && $totalShown > 0) {
-                $r['pct'] = ($r['amount'] / $totalShown) * 100;
-            }
-        }
-        unset($r);
-        return $rows;
-    }
-
-    /**
-     * @param mixed $data
-     * @return array<int, array{period:?string, amount:?float, category:?string, note:?string}>
-     */
-    private function normalizeEntryRows($data): array
-    {
-        $entries = $this->fieldValue($data, 'entries') ?? $data;
-        if (is_object($entries)) $entries = (array) $entries;
-        if (!is_array($entries)) return [];
-
-        $out = [];
-        foreach ($entries as $row) {
-            $r = is_array($row) || is_object($row) ? (array) $row : [];
-            $out[] = [
-                'period'   => $r['period'] ?? $r['date'] ?? null,
-                'amount'   => isset($r['amount']) ? (float) $r['amount'] : null,
-                'category' => $r['category'] ?? $r['type'] ?? null,
-                'note'     => $r['note'] ?? $r['memo'] ?? null,
-            ];
-        }
-        return $out;
     }
 }

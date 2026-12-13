@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use Carbon\Carbon;
 use HrManager\Models\PlayerStatus;
 use HrManager\Models\PurgeReminder;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +16,10 @@ use Illuminate\Support\Facades\Schema;
  * roles / removed from corp), and automatic corp-removal detection so
  * the list self-cleans as members actually leave.
  *
- * Removal detection cascade (no plugin-owned ESI tokens involved):
- *   1. corporation_members   — the director-token roster (authoritative when present)
- *   2. character_affiliations — SeAT's per-character current corp
- *   3. public ESI affiliation (PublicCorpLookupService) — tokenless fallback
- *      to tell "actually left" apart from "SeAT lost track" when 1+2 can't.
+ * Removal detection goes through CorpPresenceService, over every character the
+ * account has linked whether its token still works or not. People under a purge
+ * are the likeliest of all to have revoked, so a check that needed their token
+ * would miss exactly the ones the board is about.
  *
  * Reads SeAT-synced tables + a best-effort public lookup; writes only HR's own
  * player_status purge columns. Standalone-safe: the board reports unavailable
@@ -27,11 +27,11 @@ use Illuminate\Support\Facades\Schema;
  */
 class PurgeBoardService
 {
-    private PublicCorpLookupService $publicLookup;
+    private CorpPresenceService $presence;
 
-    public function __construct(PublicCorpLookupService $publicLookup)
+    public function __construct(CorpPresenceService $presence)
     {
-        $this->publicLookup = $publicLookup;
+        $this->presence = $presence;
     }
 
     /**
@@ -114,10 +114,51 @@ class PurgeBoardService
     }
 
     /**
+     * Every corp with an open purge, whether or not HR follows its membership:
+     * the token watchdog can open one in any corp. Run from the crons, so a
+     * purge closes without somebody having to open the board.
+     */
+    public function detectAllRemovals(): void
+    {
+        if (!Schema::hasTable('hr_manager_player_status')
+            || !Schema::hasColumn('hr_manager_player_status', 'purge_left_corp_at')) {
+            return;
+        }
+
+        $corporationIds = PlayerStatus::where('status', PlayerStatus::STATUS_MARKED_FOR_PURGE)
+            ->whereNull('purge_left_corp_at')
+            ->distinct()
+            ->pluck('corporation_id');
+        foreach ($corporationIds as $corporationId) {
+            $this->detectRemovals((int) $corporationId);
+        }
+    }
+
+    /**
+     * Close the purge of somebody whose last character just left. A no-op when
+     * there is none open, or the board got there first.
+     */
+    public function closeForDeparture(int $userId, int $corporationId, ?int $destinationCorp, Carbon $leftAt): void
+    {
+        if (!Schema::hasTable('hr_manager_player_status')
+            || !Schema::hasColumn('hr_manager_player_status', 'purge_left_corp_at')) {
+            return;
+        }
+
+        $status = PlayerStatus::where('user_id', $userId)
+            ->where('corporation_id', $corporationId)
+            ->where('status', PlayerStatus::STATUS_MARKED_FOR_PURGE)
+            ->whereNull('purge_left_corp_at')
+            ->first();
+        if ($status !== null) {
+            $this->recordLeft($status, $destinationCorp, $leftAt);
+        }
+    }
+
+    /**
      * For every still-active purge in the corp, work out whether the player
      * has actually left and stamp purge_left_corp_at (+ destination corp) when
-     * confirmed. Cheap: the public fallback only fires for the few players
-     * SeAT can't place locally.
+     * confirmed. Anyone who cannot be placed is left for the next run.
      */
     public function detectRemovals(int $corporationId): void
     {
@@ -131,52 +172,20 @@ class PurgeBoardService
 
         foreach ($rows as $s) {
             try {
-                $charIds = $this->userCharacterIds($s->user_id);
-                if (empty($charIds)) {
-                    continue; // unregistered player; nothing to place
+                $found = $this->presence->whereabouts((int) $s->user_id, $corporationId);
+                if ($found['state'] === 'out') {
+                    $this->recordLeft($s, $found['destination']);
                 }
-
-                $placement = $this->corpPlacement($charIds, $corporationId);
-                if ($placement === 'in') {
-                    continue;
-                }
-
-                // 'out' (roster confirms absence) or 'unknown' (no roster): use
-                // the public fallback to avoid a false positive when SeAT only
-                // lost the token, and to capture where they went.
-                $publicCorps = $this->publicLookup->currentCorps($charIds);
-                if (!empty($publicCorps)) {
-                    $stillHere = false;
-                    $destination = null;
-                    foreach ($publicCorps as $corp) {
-                        if ((int) $corp === $corporationId) {
-                            $stillHere = true;
-                            break;
-                        }
-                        $destination = (int) $corp;
-                    }
-                    if ($stillHere) {
-                        continue;
-                    }
-                    $this->recordLeft($s, $destination);
-                    continue;
-                }
-
-                // No public answer: trust an authoritative SeAT 'out' only.
-                if ($placement === 'out') {
-                    $this->recordLeft($s, null);
-                }
-                // 'unknown' + no public answer => leave for the next run.
             } catch (\Throwable $e) {
                 Log::warning('[HR Manager] PurgeBoardService detect failed for status ' . $s->id . ': ' . $e->getMessage());
             }
         }
     }
 
-    private function recordLeft(PlayerStatus $s, ?int $destinationCorp): void
+    private function recordLeft(PlayerStatus $s, ?int $destinationCorp, ?Carbon $leftAt = null): void
     {
         $s->update([
-            'purge_left_corp_at' => now(),
+            'purge_left_corp_at' => $leftAt ?? now(),
             'purge_left_corp_to' => $destinationCorp,
         ]);
 
@@ -200,46 +209,12 @@ class PurgeBoardService
         }
     }
 
-    /** @return string 'in' | 'out' | 'unknown' */
-    private function corpPlacement(array $charIds, int $corpId): string
-    {
-        $hasRoster = Schema::hasTable('corporation_members')
-            && DB::table('corporation_members')->where('corporation_id', $corpId)->limit(1)->exists();
-
-        if ($hasRoster) {
-            $inRoster = DB::table('corporation_members')
-                ->where('corporation_id', $corpId)
-                ->whereIn('character_id', $charIds)
-                ->exists();
-            return $inRoster ? 'in' : 'out';
-        }
-
-        if (Schema::hasTable('character_affiliations')) {
-            $affil = DB::table('character_affiliations')
-                ->whereIn('character_id', $charIds)
-                ->pluck('corporation_id', 'character_id');
-            if ($affil->isEmpty()) {
-                return 'unknown';
-            }
-            foreach ($affil as $corp) {
-                if ((int) $corp === $corpId) {
-                    return 'in';
-                }
-            }
-            // Every known affiliation points elsewhere; only call it 'out' if we
-            // actually have an affiliation row for every character.
-            return $affil->count() === count($charIds) ? 'out' : 'unknown';
-        }
-
-        return 'unknown';
-    }
-
     private function buildEntry(PlayerStatus $s): array
     {
         $fired = PurgeReminder::where('player_status_id', $s->id)
             ->pluck('milestone')->map(fn ($m) => (string) $m)->all();
         $deadline = $s->purge_scheduled_for;
-        $chars = $this->charactersInCorp($s->user_id, $s->corporation_id);
+        $chars = $this->presence->namedCharactersInCorp((int) $s->user_id, (int) $s->corporation_id);
         $charIds = array_map(fn ($c) => $c['character_id'], $chars);
         // Per-character in-game roles + titles: the kick list. EVE kicks and
         // strips roles ONE CHARACTER at a time, so the operator needs each
@@ -303,36 +278,6 @@ class PurgeBoardService
             }
         }
         return false;
-    }
-
-    /** @return array<int> */
-    private function userCharacterIds(int $userId): array
-    {
-        if (!Schema::hasTable('refresh_tokens')) {
-            return [];
-        }
-        return DB::table('refresh_tokens')
-            ->where('user_id', $userId)
-            ->whereNull('deleted_at')
-            ->pluck('character_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-    }
-
-    private function charactersInCorp(int $userId, int $corporationId): array
-    {
-        if (!Schema::hasTable('refresh_tokens') || !Schema::hasTable('character_affiliations')) {
-            return [];
-        }
-        return DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->leftJoin('character_infos', 'character_infos.character_id', '=', 'character_affiliations.character_id')
-            ->where('refresh_tokens.user_id', $userId)
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->get(['character_affiliations.character_id', 'character_infos.name'])
-            ->map(fn ($r) => ['character_id' => (int) $r->character_id, 'name' => $r->name ?: ('#' . $r->character_id)])
-            ->all();
     }
 
     private function playerName(int $userId, array $chars): string

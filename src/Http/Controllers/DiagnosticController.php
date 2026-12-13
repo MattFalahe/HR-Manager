@@ -46,18 +46,16 @@ class DiagnosticController extends Controller
         'hr_manager_audit_log', 'hr_manager_onboarding_welcomes',
         'hr_manager_onboarding_templates',
         'hr_manager_suspected_alt_links',
+        'hr_manager_eve_sessions', 'hr_manager_voice_sessions',
     ];
 
     /** Manager Core capabilities HR consumes (plugin:capability). */
     private const CONSUMED_CAPABILITIES = [
-        'corp-wallet-manager:ratting.getCharacterIncome',
-        'corp-wallet-manager:ratting.getCharacterMonthly',
-        'corp-wallet-manager:ratting.getCharacterBreakdown',
+        'corp-wallet-manager:ratting.getCorpMonthly',
         'corp-wallet-manager:contribution.getCharacterTrend',
         'corp-wallet-manager:contribution.getActivityGaps',
         'corp-wallet-manager:contribution.getNetPosition',
         'corp-wallet-manager:contribution.getLifetimeSummary',
-        'corp-wallet-manager:contribution.getCharacterPercentile',
         'corp-wallet-manager:contribution.getCharacterTaxCompliance',
         'corp-wallet-manager:contribution.getCharacterByCategory',
         'corp-wallet-manager:contribution.getCharacterEntries',
@@ -74,6 +72,10 @@ class DiagnosticController extends Controller
         // SM's doctrine-compliance report (SM owns the feature; HR retired its
         // local copy).
         'structure-manager:compliance.getForCorporation',
+        // Ratting Manager 1.0.1 and newer: the Activity breakdown, the Ratter
+        // badge and the Corp Health Ratters count.
+        'ratting-manager:ratting.getCharacterSummaries',
+        'ratting-manager:ratting.getCorpRatters',
     ];
 
     /** EventBus subscriptions HR owns. Mirror HrManagerServiceProvider::subscribe. */
@@ -85,7 +87,8 @@ class DiagnosticController extends Controller
         'pings.formup.scheduled',
         // Blueprint / Structure / Buyback (added after the initial list was written)
         'blueprint.request.*', 'structure.alert.*',
-        'buyback.offer.published', 'buyback.contract.completed',
+        'buyback.contract.matched', 'buyback.contract.flagged', 'buyback.contract.completed',
+        'ratting.gone_quiet', 'ratting.departed',
     ];
 
     // TODO (HR-side subscription-receipt panel): MC v1.0.1 added a Topic Matrix
@@ -130,7 +133,9 @@ class DiagnosticController extends Controller
         'hr-manager:detect-token-loss', 'hr-manager:scan-watchlist',
         'hr-manager:sweep-access-grants', 'hr-manager:token-coverage-digest',
         'hr-manager:prune-audit-log', 'hr-manager:send-onboarding-welcomes',
-        'hr-manager:reconcile-suspected-alts',
+        'hr-manager:reconcile-suspected-alts', 'hr-manager:warm-player-profiles',
+        'hr-manager:sync-external-rosters', 'hr-manager:scan-donations',
+        'hr-manager:record-eve-sessions', 'hr-manager:poll-voice',
     ];
 
     private const VALID_TABS = ['health', 'master', 'validation', 'ecosystem', 'settings', 'integrity', 'notifications', 'trace'];
@@ -246,7 +251,10 @@ class DiagnosticController extends Controller
         // EventBus subscriptions persisted
         if ($mcPresent && Schema::hasTable('manager_core_event_subscriptions')) {
             $subCount = DB::table('manager_core_event_subscriptions')
-                ->where('subscriber_plugin', 'hr-manager')->count();
+                ->where('subscriber_plugin', 'hr-manager')
+                // One HR no longer listens to keeps its row, and must not
+                // stand in for one that is missing.
+                ->whereIn('event_pattern', self::OWNED_SUBSCRIPTIONS)->count();
             $checks[] = $this->result(
                 'EventBus subscriptions',
                 $subCount >= count(self::OWNED_SUBSCRIPTIONS) ? 'ok' : 'warn',
@@ -491,6 +499,14 @@ class DiagnosticController extends Controller
             }
         }
 
+        try {
+            foreach (app(\HrManager\Services\ActivityTrackingService::class)->diagnosticChecks() as $check) {
+                $out[] = $this->result($check['label'], $check['status'], $check['message']);
+            }
+        } catch (\Throwable $e) {
+            $out[] = $this->result('Activity tracking', 'warn', 'Could not read the tracker state: ' . $e->getMessage());
+        }
+
         return $out;
     }
 
@@ -511,6 +527,23 @@ class DiagnosticController extends Controller
                 'Classifier freshness',
                 !$latest ? 'warn' : ($stale ? 'warn' : 'ok'),
                 !$latest ? 'never run — run hr-manager:classify-players' : ($total . ' players, last run ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans())
+            );
+        }
+
+        // Which corps' member lists SeAT has stopped updating. Nobody is told
+        // when that happens, and the page still looks complete.
+        if (Schema::hasTable('corporation_members')) {
+            $listed = DB::table('corporation_members')->distinct()->pluck('corporation_id')->map(fn ($id) => (int) $id)->all();
+            $presence = app(\HrManager\Services\CorpPresenceService::class);
+            $frozen = array_values(array_filter($listed, fn (int $id) => !$presence->rosterIsLive($id)));
+            $names = $frozen === [] ? [] : DB::table('corporation_infos')->whereIn('corporation_id', $frozen)->pluck('name')->all();
+            $out[] = $this->result(
+                'Corp member lists',
+                $frozen === [] ? 'ok' : 'warn',
+                $frozen === []
+                    ? (count($listed) . ' corp(s), each with a Director token that keeps the list up to date')
+                    : ('no Director token with the corp membership scope for ' . (implode(', ', $names) ?: count($frozen) . ' corp(s)')
+                        . ', so SeAT no longer updates the list. HR finds who left through EVE\'s public records, but only sees new members who register.')
             );
         }
 
@@ -737,19 +770,24 @@ class DiagnosticController extends Controller
 
         $map = [
             'manager-core' => [
-                'receives' => ['The hub itself: EventBus + PluginBridge route every cross-plugin exchange below', 'Pricing, SDE lookups, ESI fast-poll notifications, the capability registry'],
+                'receives' => ['The hub itself: EventBus + PluginBridge route every cross-plugin exchange below', 'ESI fast-poll notifications for joins and leaves, the capability registry'],
                 'sends'    => ['hr.application.* (submitted / accepted / rejected / withdrawn / status_changed / joined_corp)', 'hr.player.* (flagged / recovered / milestone ladder), hr.purge.* (reminders + executed)'],
                 'surfaces' => ['Everything cross-plugin — without MC, all rows below drop to local-only'],
             ],
             'corp-wallet-manager' => [
-                'receives' => ['EventBus: member.contribution.{stalled,milestone,drop_detected}, member.tax.compliance_dropped, wallet.unusual_recipient_detected', 'Bridge: wallet.getCorpSummary + per-character lifetime / net-position / tax-compliance'],
+                'receives' => ['EventBus: member.contribution.{stalled,milestone,drop_detected}, member.tax.compliance_dropped, wallet.unusual_recipient_detected', 'Bridge: wallet.getCorpSummary + per-character lifetime / net-position / tax-compliance + what every pilot\'s ratting paid the corp'],
                 'sends'    => [],
                 'surfaces' => ['Classifier wallet-signal layer, member Wallet Activity + Audit panels, 5 Corp Health wallet-insight cards, the Economy Financial Pulse'],
             ],
             'mining-manager' => [
-                'receives' => ['EventBus: mining.* (tax + activity)', 'Bridge: mining history / tax / ore breakdown'],
+                'receives' => ['EventBus: mining.* (bills, payments, theft incidents, mining events)', 'Read directly, without Manager Core: the mining ledger, monthly summaries and tax bills'],
                 'sends'    => [],
-                'surfaces' => ['Member assessment mining columns: favourite ores + systems, corp ore-op attendance'],
+                'surfaces' => ['Mining and tax compliance on member and player pages, last activity, corp ore-op attendance, bills and incidents on the player History'],
+            ],
+            'ratting-manager' => [
+                'receives' => ['EventBus: ratting.gone_quiet + ratting.departed', 'Bridge: ratting.getCharacterSummaries / getCorpRatters'],
+                'sends'    => [],
+                'surfaces' => ['Activity breakdown on member and player pages, Ratter badge, Corp Health Ratters count, player History'],
             ],
             'blueprint-manager' => [
                 'receives' => ['EventBus: blueprint.request.* (created / approved / rejected / fulfilled)', 'Bridge: blueprint.getCharacterStats / getCorpSummary'],
@@ -762,7 +800,7 @@ class DiagnosticController extends Controller
                 'surfaces' => ['Corp Health Structure Compliance tab — SM owns the doctrines, HR renders the verdict + Copy / Appraise'],
             ],
             'buyback-manager' => [
-                'receives' => ['EventBus: buyback.offer.published + buyback.contract.completed'],
+                'receives' => ['EventBus: buyback.contract.matched, .flagged + .completed'],
                 'sends'    => ['Doctrine-fit hand-off to the buyback appraiser (Structure Compliance tab)'],
                 'surfaces' => ['Player Buyback panel, Corp Health Economy buyback card, per-corp contribution policy, the buyback_hold classifier modifier'],
             ],
@@ -831,6 +869,7 @@ class DiagnosticController extends Controller
             'buyback-manager'     => ['mattfalahe/buyback-manager', 'Buyback Manager'],
             'seat-discord-pings'  => ['mattfalahe/seat-discord-pings', 'SeAT Broadcast'],
             'blueprint-manager'   => ['mattfalahe/blueprint-manager', 'Blueprint Manager'],
+            'ratting-manager'     => ['mattfalahe/ratting-manager', 'Ratting Manager'],
         ];
 
         $hasApi = class_exists('\\Composer\\InstalledVersions');

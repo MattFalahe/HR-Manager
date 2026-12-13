@@ -17,8 +17,10 @@ use Illuminate\Support\Facades\Schema;
  * demonstrably did in the window.
  *
  * Signal sources (all gracefully degrade when absent):
- *   - Ratter / Mission Runner : CWM ratting.getCharacterBreakdown
- *                               (bounty ref_types vs agent_mission ref_types)
+ *   - Ratter                  : Ratting Manager where it tracks the
+ *                               corporation, else bounties and ESS in the
+ *                               character's wallet journal
+ *   - Mission Runner          : agent rewards in the wallet journal
  *   - Miner                   : Mining Manager monthly summaries
  *   - Trader                  : SeAT character_wallet_transactions
  *                               (high txn count over window WITH sells —
@@ -116,41 +118,25 @@ class CharacterRoleClassifier
         // signal is present.
         $weights = [];
 
-        // --- Ratting / missions (SeAT core wallet journals, direct) ---
-        // Computed locally from character_wallet_journals rather than via CWM's
-        // ratting.getCharacterBreakdown: that capability is ~1s PER CHARACTER
-        // (it scans the journal in a heavy way), which on a 30-alt account was
-        // ~30s of the profile-build cost. A plain indexed sum over the same
-        // journal is a few ms per character and needs no CWM — bounty_prizes for
-        // the Ratter badge, agent-mission rewards for the Mission Runner badge.
+        // --- Ratting / missions ---
+        $ratted = $mission = 0.0;
         try {
-            if (Schema::hasTable('character_wallet_journals')) {
-                $row = DB::table('character_wallet_journals')
-                    ->where('character_id', $characterId)
-                    ->where('date', '>=', now()->subMonths($months))
-                    ->where('amount', '>', 0)
-                    ->selectRaw("
-                        SUM(CASE WHEN ref_type LIKE 'bounty%' THEN amount ELSE 0 END) AS bounty,
-                        SUM(CASE WHEN ref_type IN ('agent_mission_reward', 'agent_mission_time_bonus_reward') THEN amount ELSE 0 END) AS mission
-                    ")
-                    ->first();
-
-                $bounty  = (float) ($row->bounty ?? 0);
-                $mission = (float) ($row->mission ?? 0);
-
-                if ($bounty >= self::ISK_FLOOR) {
-                    $roles['ratter'] = $this->role('ratter', 'Ratter', 'fa-crosshairs',
-                        $this->iskShort($bounty) . ' bounties');
-                    $weights['ratter'] = $bounty;
-                }
-                if ($mission >= self::ISK_FLOOR) {
-                    $roles['mission'] = $this->role('mission', 'Mission Runner', 'fa-scroll',
-                        $this->iskShort($mission) . ' agent rewards');
-                    $weights['mission'] = $mission;
-                }
-            }
+            $received = app(RattingManagerService::class)->received([$characterId], $corporationId, $months)[$characterId];
+            $ratted = (float) $received['ratting'];
+            $mission = $received['missions'];
         } catch (\Throwable $e) {
             Log::info('[HR Manager] role classifier ratting failed: ' . $e->getMessage());
+        }
+
+        if ($ratted >= self::ISK_FLOOR) {
+            $roles['ratter'] = $this->role('ratter', 'Ratter', 'fa-crosshairs',
+                $this->iskShort($ratted) . ' from ratting');
+            $weights['ratter'] = $ratted;
+        }
+        if ($mission >= self::ISK_FLOOR) {
+            $roles['mission'] = $this->role('mission', 'Mission Runner', 'fa-scroll',
+                $this->iskShort($mission) . ' agent rewards');
+            $weights['mission'] = $mission;
         }
 
         // --- Mining (MM) ---

@@ -70,10 +70,10 @@ class AssessmentService
         $taxes = $miningEnabled ? $this->crossPlugin->getTaxHistory($characterId, $months) : ['available' => false];
         $oreBreakdown = $miningEnabled ? $this->crossPlugin->getOreBreakdown($characterId, $months) : ['available' => false];
 
-        // Gather ratting data (Corp Wallet Manager integration)
+        // The corp's cut of their ratting and missions
         $ratting = ($rattingEnabled && $corporationId)
-            ? $this->crossPlugin->getRattingIncome($characterId, $corporationId, $months)
-            : ['available' => false];
+            ? (new RattingManagerService($this->crossPlugin))->paidToCorp([$characterId], $corporationId, $months)[$characterId]
+            : ['total' => 0.0, 'last' => null];
 
         // CWM wallet aggregates folded into the cache row so the player
         // detail view + assessment exports don't have to re-fetch on every
@@ -113,7 +113,7 @@ class AssessmentService
         // demonstrably active, so they should never read 0 active months (e.g.
         // a ratter in a corp that doesn't tax ratting into the wallet).
         if ($activeMonths === 0
-            && ((($ratting['available'] ?? false) && (float) ($ratting['total_income'] ?? 0) > 0)
+            && ($ratting['total'] > 0
                 || (float) ($this->fieldFromBridge($walletLifetime, 'lifetime_total_contributed') ?? 0) > 0)) {
             $activeMonths = 1;
         }
@@ -132,21 +132,21 @@ class AssessmentService
             'corporation_id'     => $corporationId,
             'total_mining_value' => $mining['available'] ? ($mining['total_value'] ?? 0) : 0,
             'total_mining_tax'   => $taxes['available'] ? ($taxes['total_paid'] ?? 0) : 0,
-            'tax_compliance_pct' => $taxes['available'] ? ($taxes['compliance_pct'] ?? 0) : 0,
-            'total_ratting_income' => $ratting['available'] ? ($ratting['total_income'] ?? 0) : 0,
+            'tax_compliance_pct' => $taxes['available'] ? ($taxes['compliance_pct'] ?? 100) : 0,
+            'total_ratting_income' => $ratting['total'],
             'ore_preferences'    => $oreBreakdown['available'] ? ($oreBreakdown['breakdown'] ?? null) : null,
             'active_months'      => $activeMonths,
             'last_mining_date'   => $mining['available'] && isset($mining['monthly_summaries']) && $mining['monthly_summaries']->isNotEmpty()
                 ? $mining['monthly_summaries']->first()->month ?? null
                 : null,
-            'last_ratting_date'  => $ratting['available'] ? ($ratting['last_activity'] ?? null) : null,
+            'last_ratting_date'  => $ratting['last'],
             'security_status'    => $characterSummary['security_status'],
             'total_sp'           => $characterSummary['skill_points'],
             'employment_count'   => $employmentHistory->count(),
             'member_since'       => $memberSince,
             // CWM wallet aggregates — null when MC/CWM absent or call failed
             'lifetime_contribution'     => $this->fieldFromBridge($walletLifetime, 'lifetime_total_contributed'),
-            'net_position_6mo'          => $this->fieldFromBridge($walletNet, 'net_amount'),
+            'net_position_6mo'          => $this->fieldFromBridge($walletNet, 'net_position'),
             'wallet_compliance_pct_6mo' => $this->fieldFromBridge($walletTax, 'compliance_pct'),
             'last_contribution_at'      => $this->fieldFromBridge($walletLifetime, 'last_contribution_period'),
             'cached_at'          => now(),

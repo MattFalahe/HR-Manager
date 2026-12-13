@@ -57,13 +57,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.corp_health_intro') }}</p>
 
     @if($corporations->count() > 1)
@@ -875,12 +868,12 @@
                         $wfStyle = function ($flag) {
                             return match ($flag) {
                                 'silent_wallet_director', 'compliance_very_low' => 'background:#dc3545;color:#fff;',
-                                'loyalty_hold', 'blueprint_hold', 'buyback_hold' => 'background:#2fa84f;color:#fff;',
-                                'dormant_alts'                                   => 'background:#5a6472;color:#fff;',
+                                'loyalty_hold', 'blueprint_hold', 'buyback_hold', 'voice_hold' => 'background:#2fa84f;color:#fff;',
+                                'dormant_alts', 'on_comms'                       => 'background:#5a6472;color:#fff;',
                                 default                                          => 'background:#e6a700;color:#1a1d21;',
                             };
                         };
-                        $wfAll = ['stalled','negative_contribution','compliance_low','compliance_very_low','silent_wallet_director','loyalty_hold','blueprint_hold','buyback_hold','dormant_alts'];
+                        $wfAll = ['stalled','negative_contribution','compliance_low','compliance_very_low','silent_wallet_director','loyalty_hold','blueprint_hold','buyback_hold','voice_hold','dormant_alts','on_comms'];
                     @endphp
                     {{-- Legend for the Wallet flags column. --}}
                     <div class="px-3 py-2" style="border-bottom:1px solid var(--hr-border, rgba(255,255,255,0.08)); display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center;">
@@ -1118,6 +1111,9 @@
                 </div>
             </div>
         @endif
+
+        {{-- Game and comms presence --}}
+        @include('hr-manager::corp-health.partials._comms_presence', ['presence' => $commsPresence ?? ['available' => false]])
 
         {{-- Character quality --}}
         <div class="card card-dark mb-3">
@@ -1554,7 +1550,7 @@
                             <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.wc_low_compliance') }}</small>
                         </div>
                     </div>
-                    <small class="d-block mt-2 text-center" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.sample_n', ['n' => $wc['sample_size']]) }}</small>
+                    <small class="d-block mt-2 text-center" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.wallet_corp_sample', ['n' => $wc['sample_size']]) }}</small>
                 @endif
             </div>
         </div>
@@ -1634,11 +1630,14 @@
                                         <img src="https://images.evetech.net/characters/{{ $row['character_id'] }}/portrait?size=32" style="width: 28px; height: 28px; border-radius: 50%;" onerror="this.style.display='none'">
                                         <a href="{{ route('hr-manager.members.show', $row['character_id']) }}" style="flex: 1; color: var(--hr-text-white); text-decoration: none; font-size: 0.9rem;">{{ $row['name'] }}</a>
                                         <span class="badge" style="background: rgba(220,53,69,0.2); color: #fca5a5;">{{ number_format($row['compliance_pct'], 0) }}%</span>
-                                        <small style="color: var(--hr-text-muted); min-width: 70px; text-align: right;">{{ $iskFmt(max($row['ratting_income'], $row['mining_value'])) }} earned</small>
+                                        <small style="color: var(--hr-text-muted); min-width: 70px; text-align: right;">{{ $iskFmt($row['earned']) }} earned</small>
                                     </div>
                                 @empty
                                     <p class="text-muted mb-0">{{ trans('hr-manager::corp-health.wallet_insights_clean') }}</p>
                                 @endforelse
+                                @if($wi_untaxed['total'] > count($wi_untaxed['list']))
+                                    <small class="d-block mt-2 text-center" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.wallet_insights_top', ['shown' => count($wi_untaxed['list']), 'total' => $wi_untaxed['total']]) }}</small>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -1677,6 +1676,9 @@
                                 @empty
                                     <p class="text-muted mb-0">{{ trans('hr-manager::corp-health.wallet_insights_clean') }}</p>
                                 @endforelse
+                                @if($wi_anom['total'] > count($wi_anom['list']))
+                                    <small class="d-block mt-2 text-center" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.wallet_insights_top', ['shown' => count($wi_anom['list']), 'total' => $wi_anom['total']]) }}</small>
+                                @endif
                             </div>
                         </div>
                     </div>

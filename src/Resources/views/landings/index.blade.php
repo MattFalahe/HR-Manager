@@ -10,13 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">{{ session('success') }}<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>
-    @endif
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">{{ session('error') }}<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>
-    @endif
-
     {{-- Page-level warning: count of published landings with no usable
          template bound. Each such landing routes applicants to the
          "not accepting applications" error after they auth — silent

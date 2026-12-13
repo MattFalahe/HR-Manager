@@ -48,8 +48,10 @@ class AuditService
         'hr-manager.applications.handlers.leave'     => ['decision',   'Left an application handler list'],
         'hr-manager.applications.handlers.role'      => ['decision',   'Changed a handler role'],
         'hr-manager.applications.refresh-assessment' => ['management', 'Refreshed an applicant assessment'],
+        'hr-manager.applications.send-welcome'       => ['notification', 'Sent the welcome message'],
 
         'hr-manager.notes.store'   => ['management', 'Added a note'],
+        'hr-manager.notes.ping'    => ['notification', 'Pinged the handlers about a note'],
         'hr-manager.notes.update'  => ['management', 'Edited a note'],
         'hr-manager.notes.destroy' => ['management', 'Deleted a note'],
 

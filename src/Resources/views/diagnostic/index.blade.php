@@ -18,6 +18,7 @@
         'ok'   => ['#28a745', 'fa-check-circle', 'OK'],
         'warn' => ['#ffc107', 'fa-exclamation-triangle', 'WARN'],
         'fail' => ['#dc3545', 'fa-times-circle', 'FAIL'],
+        'info' => ['#17a2b8', 'fa-info-circle', 'INFO'],
     ];
 @endphp
 
@@ -88,9 +89,6 @@
         @endforeach
     </div>
     <div class="diag-body">
-
-        @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
-        @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
 
         <p class="text-muted" style="font-size: 0.85rem;">
             Admin-only health, integration and data checks for HR Manager. Read-only (except the notification test). Reach this page directly at <code>/hr-manager/diagnostic</code> — it is deliberately not in the sidebar.
@@ -247,9 +245,9 @@
         {{-- ========================== INTEGRITY ========================== --}}
         @elseif($activeTab === 'integrity')
             <div class="diag-tab-intro">
-                <strong>What this tab does:</strong> data-consistency checks — classifier freshness, assessment cache, CWM signal traffic, orphan rows, FC accumulation.
+                <strong>What this tab does:</strong> data-consistency checks — classifier freshness, corp member lists, assessment cache, CWM signal traffic, orphan rows, FC accumulation.
                <br><strong>When to use:</strong> when the dashboard looks stale or empty, to tell "no data yet" from "a job hasn't run."
-               <br><strong>Heads up:</strong> a stale classifier WARN usually means the nightly cron hasn't run.
+               <br><strong>Heads up:</strong> a stale classifier WARN usually means the nightly cron hasn't run. A member-list WARN means no working Director token reads that corp's members.
             </div>
             <div class="card card-dark mb-0">
                 @foreach($integrity as $c)

@@ -24,7 +24,10 @@ class PlayerActivityService
 {
     /**
      * @param  array<int>  $characterIds
-     * @return array{bounty_isk:float,mission_isk:float,ore_value_isk:float,trade_volume_isk:float,trade_txns:int,industry_jobs:int,pi_colonies:int,pvp_kills:int,fc_broadcasts:int,months:int,has_data:bool}
+     * ratting_isk is what they got from ratting, bounties and ESS, and
+     * ratting_corp_tax_isk what the corporation took of it.
+     *
+     * @return array{ratting_isk:float,mission_isk:float,ore_value_isk:float,trade_volume_isk:float,trade_txns:int,industry_jobs:int,pi_colonies:int,pvp_kills:int,fc_broadcasts:int,ratting_corp_tax_isk:float,months:int,has_data:bool}
      */
     public function forCharacters(array $characterIds, int $corporationId, ?int $months = null, ?int $userId = null): array
     {
@@ -33,32 +36,28 @@ class PlayerActivityService
         $since  = now()->subMonths($months);
 
         $m = [
-            'bounty_isk' => 0.0, 'mission_isk' => 0.0, 'ore_value_isk' => 0.0,
+            'ratting_isk' => 0.0, 'mission_isk' => 0.0, 'ore_value_isk' => 0.0,
             'trade_volume_isk' => 0.0, 'trade_txns' => 0,
             'industry_jobs' => 0, 'pi_colonies' => 0, 'pvp_kills' => 0, 'fc_broadcasts' => 0,
+            'ratting_corp_tax_isk' => 0.0,
             'months' => $months, 'has_data' => false,
         ];
         if (empty($characterIds)) {
             return $m;
         }
 
-        // Bounties + agent missions (SeAT core wallet journals).
+        // Ratting and agent missions, from where every other panel has them.
         try {
-            if (Schema::hasTable('character_wallet_journals')) {
-                $r = DB::table('character_wallet_journals')
-                    ->whereIn('character_id', $characterIds)
-                    ->where('date', '>=', $since)
-                    ->where('amount', '>', 0)
-                    ->selectRaw("
-                        SUM(CASE WHEN ref_type LIKE 'bounty%' THEN amount ELSE 0 END) AS bounty,
-                        SUM(CASE WHEN ref_type IN ('agent_mission_reward', 'agent_mission_time_bonus_reward') THEN amount ELSE 0 END) AS mission
-                    ")
-                    ->first();
-                $m['bounty_isk']  = (float) ($r->bounty ?? 0);
-                $m['mission_isk'] = (float) ($r->mission ?? 0);
+            $figures = app(RattingManagerService::class);
+            foreach ($figures->received($characterIds, $corporationId, $months) as $row) {
+                $m['ratting_isk'] += (float) $row['ratting'];
+                $m['mission_isk'] += $row['missions'];
+            }
+            foreach ($figures->paidToCorp($characterIds, $corporationId, $months) as $row) {
+                $m['ratting_corp_tax_isk'] += $row['ratting'];
             }
         } catch (\Throwable $e) {
-            Log::info('[HR Manager] activity bounty/mission failed: ' . $e->getMessage());
+            Log::info('[HR Manager] activity ratting/missions failed: ' . $e->getMessage());
         }
 
         // Market trading (SeAT core wallet transactions).
@@ -133,7 +132,7 @@ class PlayerActivityService
             }
         }
 
-        $m['has_data'] = ($m['bounty_isk'] > 0 || $m['mission_isk'] > 0 || $m['ore_value_isk'] > 0
+        $m['has_data'] = ($m['ratting_isk'] > 0 || $m['ratting_corp_tax_isk'] > 0 || $m['mission_isk'] > 0 || $m['ore_value_isk'] > 0
             || $m['trade_volume_isk'] > 0 || $m['industry_jobs'] > 0 || $m['pi_colonies'] > 0
             || $m['pvp_kills'] > 0 || $m['fc_broadcasts'] > 0);
 

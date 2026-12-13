@@ -15,6 +15,17 @@ return [
     'note_created' => 'Note created successfully.',
     'note_updated' => 'Note updated successfully.',
     'note_deleted' => 'Note deleted successfully.',
+    'ping_handlers' => 'Ping handlers',
+    'ping_title'    => 'Ping everyone else handling this application about this note',
+    // After saving a note, when new notes ping by themselves
+    'auto_ping_sent'   => 'Handlers pinged: :count.',
+    'auto_ping_nobody' => 'Nobody was pinged: nobody else is handling this application.',
+    'auto_ping_failed' => 'The handlers could not be pinged; check the webhook in Settings.',
+    // After pressing Ping handlers
+    'ping_sent'       => 'Handlers pinged: :count.',
+    'ping_nobody'     => 'Nobody else is handling this application.',
+    'ping_no_webhook' => 'No webhook takes these pings. Tick "Handler note on an application" on one under Settings → Webhooks.',
+    'ping_failed'     => 'The handlers could not be pinged. Check the webhook under Settings → Webhooks.',
     'author'       => 'Author',
     'created'      => 'Created',
     'admin_badge'  => 'ADMIN',

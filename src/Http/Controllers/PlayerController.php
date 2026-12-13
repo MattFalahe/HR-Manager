@@ -10,6 +10,7 @@ use HrManager\Models\PlayerStatus;
 use HrManager\Services\AssessmentService;
 use HrManager\Services\CharacterRoleClassifier;
 use HrManager\Services\CharacterTitleService;
+use HrManager\Services\CorpPresenceService;
 use HrManager\Services\HistoryEventService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\PlayerIdentityResolver;
@@ -82,9 +83,6 @@ class PlayerController extends Controller
     public function show(Request $request, int $id, PlayerIdentityResolver $resolver)
     {
         $allowedCorps = $this->getAllowedCorpIds();
-        $corporationId = $this->resolveCorporationContext($request, $allowedCorps);
-        $this->assertCanAccessCorp($corporationId);
-
         [$identity, $userId, $redirect] = $this->resolveIdentityOrRedirect(
             $request,
             $id,
@@ -92,6 +90,9 @@ class PlayerController extends Controller
             'hr-manager.players.show'
         );
         if ($redirect) return $redirect;
+
+        $corporationId = $this->resolveCorporationContext($request, $allowedCorps, $userId);
+        $this->assertCanAccessCorp($corporationId);
 
         $playerService = app(PlayerService::class);
 
@@ -114,7 +115,10 @@ class PlayerController extends Controller
         $buyback           = $bundle['buyback'];
         $roleAlignment     = $bundle['roleAlignment'];
 
-        $this->assertPlayerInAllowedCorp($characterIds, $allowedCorps);
+        if (!$this->playerInAllowedCorp($userId, $allowedCorps)) {
+            abort(403, 'No accessible character on this player.');
+        }
+        $playerInCorp = app(CorpPresenceService::class)->isInCorp($userId, $corporationId);
 
         $viewerId = auth()->user()->id;
         $notes = $playerService->notesForPlayer($userId, $characterIds, $viewerId);
@@ -210,6 +214,12 @@ class PlayerController extends Controller
         // when the corp actually runs ops), summed across alts.
         $miningEngagement = app(\HrManager\Services\CrossPluginDataService::class)
             ->getMiningEngagement($characterIds, $corporationId, (int) config('hr-manager.performance.activity_window_months', 6));
+
+        // Game and comms time: EVE sessions merged across alts, Discord voice
+        // for the account. Local reads only; nothing here calls Discord.
+        $commsActivity = ($userId !== null && $userId > 0)
+            ? app(\HrManager\Services\ActivityTrackingService::class)->playerSummary((int) $userId, $characterIds)
+            : null;
 
         // PvP activity — the account's most active PvP characters. Cache-peek
         // only (no cold zKill fetch on the page); characters warm as their own
@@ -361,8 +371,45 @@ class PlayerController extends Controller
                 ->getUserNames([(int) $identity->merged_by])[(int) $identity->merged_by] ?? null;
         }
 
+        // Direct ISK transfers between this human and entities the corp rates
+        // badly. Read straight from the flags table the nightly scan writes;
+        // nothing here touches the wallet journal.
+        $donationFlags = app(\HrManager\Services\DonationScanService::class)
+            ->flagsForCharacters($blCharIds, $allowedCorps);
+
+        // Intel on this human. Notes are filed per CHARACTER while a profile is
+        // a whole account, so a note written against an alt was invisible here
+        // even though it is about the same person. Read-only and loaded from
+        // the intel tables directly: no copy lives on the profile, so there is
+        // nothing that can drift out of step with the dossier.
+        $intelNotes      = collect();
+        $intelNoteNames  = [];
+        try {
+            $viewerTier = auth()->user()->can('hr-manager.admin') ? 'admin'
+                : (auth()->user()->can('hr-manager.director') ? 'director' : 'recruiter');
+
+            $intelNotes = app(\HrManager\Services\IntelService::class)->notesForCharacters(
+                $blCharIds,
+                (int) auth()->user()->id,
+                $allowedCorps,
+                $viewerTier
+            );
+
+            if ($intelNotes->isNotEmpty()) {
+                $intelNoteNames = app(\HrManager\Services\NameResolutionService::class)
+                    ->getCharacterNamesWithFallback(
+                        $intelNotes->pluck('character_id')->map(fn ($c) => (int) $c)->unique()->all()
+                    );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] player intel lookup failed: ' . $e->getMessage());
+        }
+
         return view('hr-manager::players.show', compact(
             'activeBlacklist',
+            'donationFlags',
+            'intelNotes',
+            'intelNoteNames',
             'altFlags',
             'identityOrphanHint',
             'identityMergedByName',
@@ -373,7 +420,8 @@ class PlayerController extends Controller
             'blueprintActivity', 'accessDepth', 'discord', 'squads',
             'noteAuthorNames', 'noteAuthorAdmins', 'historyActorNames',
             'historySubjectNames', 'buyback', 'roleAlignment', 'playerActivity',
-            'miningEngagement', 'topPvp', 'discordAccess', 'connectorInstalled'
+            'miningEngagement', 'topPvp', 'discordAccess', 'connectorInstalled',
+            'commsActivity', 'playerInCorp'
         ));
     }
 
@@ -617,7 +665,9 @@ class PlayerController extends Controller
 
         $corporationId = (int) $request->corporation_id;
         $this->assertCanAccessCorp($corporationId);
-        $this->assertPlayerExistsInCorp($userId, $corporationId);
+        if ($refused = $this->refuseUnlessInCorp($id, $userId, $corporationId)) {
+            return $refused;
+        }
 
         $status = PlayerStatus::updateOrCreate(
             ['user_id' => $userId, 'corporation_id' => $corporationId],
@@ -662,19 +712,19 @@ class PlayerController extends Controller
 
         $corporationId = (int) $request->corporation_id;
         $this->assertCanAccessCorp($corporationId);
-        $this->assertPlayerExistsInCorp($userId, $corporationId);
+        if ($refused = $this->refuseUnlessInCorp($id, $userId, $corporationId)) {
+            return $refused;
+        }
 
-        $status = PlayerStatus::updateOrCreate(
-            ['user_id' => $userId, 'corporation_id' => $corporationId],
-            [
-                'status'              => PlayerStatus::STATUS_MARKED_FOR_PURGE,
-                'loa_until'           => null,
-                'purge_scheduled_for' => $request->purge_scheduled_for,
-                'reason'              => $request->reason,
-                'status_set_by'       => auth()->user()->id,
-                'status_set_at'       => now(),
-            ]
-        );
+        // A director's own call from here on, even when the token watchdog had
+        // opened it: a restored token must not cancel it.
+        $status = app(PurgeService::class)->open($userId, $corporationId, [
+            'purge_scheduled_for' => $request->purge_scheduled_for,
+            'reason'              => $request->reason,
+            'purge_origin'        => PlayerStatus::ORIGIN_MANUAL,
+            'status_set_by'       => auth()->user()->id,
+            'status_set_at'       => now(),
+        ]);
 
         app(HistoryEventService::class)->record('hr.purge.scheduled', [
             'scheduled_for' => $request->purge_scheduled_for,
@@ -711,7 +761,10 @@ class PlayerController extends Controller
 
         $corporationId = (int) $request->corporation_id;
         $this->assertCanAccessCorp($corporationId);
-        $this->assertPlayerExistsInCorp($userId, $corporationId);
+        // Squads outlive the membership, so clearing them up afterwards counts.
+        if ($refused = $this->refuseUnlessInCorp($id, $userId, $corporationId, true)) {
+            return $refused;
+        }
 
         $removed = app(\HrManager\Services\SeatSquadService::class)->removeUserFromRemovableSquads($userId);
 
@@ -882,11 +935,28 @@ class PlayerController extends Controller
             'corporation_id' => 'required|integer',
             'content'        => 'required|string|max:5000',
             'is_private'     => 'nullable|boolean',
+            'as_intel'       => 'nullable|boolean',
         ]);
 
         $corporationId = (int) $request->corporation_id;
         $this->assertCanAccessCorp($corporationId);
-        $this->assertPlayerExistsInCorp($userId, $corporationId);
+        if ($refused = $this->refuseUnlessInCorp($id, $userId, $corporationId, true)) {
+            return $refused;
+        }
+
+        // Destination chosen when the note is written, rather than a copy made
+        // afterwards. A player note and an intel note answer different
+        // questions -- one is about managing this member, the other is about
+        // the character and outlives their membership -- and mirroring the text
+        // into both tables would leave two rows that drift apart the first time
+        // anyone edits one. So it goes to exactly one place.
+        if ($request->boolean('as_intel')) {
+            $result = $this->recordPlayerNoteAsIntel($userId, $corporationId, (string) $request->content, $request->boolean('is_private'));
+
+            return redirect()->route('hr-manager.players.show', [
+                'id' => $id, 'corporation_id' => $corporationId,
+            ])->with($result['ok'] ? 'success' : 'error', $result['message']);
+        }
 
         Note::create([
             'noteable_type' => 'player',
@@ -901,9 +971,93 @@ class PlayerController extends Controller
         ])->with('success', trans('hr-manager::notes.note_created'));
     }
 
+    /**
+     * Write a player note into the intel database instead of the notes table.
+     *
+     * Notes are keyed to a SeAT ACCOUNT and intel to a CHARACTER, so this has
+     * to pick one. It uses the account's main character: the alternative --
+     * filing against every character on the account -- is the duplication that
+     * turned six intended notes into eleven the last time intel spread itself
+     * across an account, and the dossier now shows the whole account anyway, so
+     * one row is read from every one of their characters regardless.
+     *
+     * Scoped to the corp whose page the director was on. A note written while
+     * looking at a specific corp is about that corp's business, and intel with
+     * no scope is visible to every corp on the install.
+     *
+     * @return array{ok:bool, message:string}
+     */
+    private function recordPlayerNoteAsIntel(int $userId, int $corporationId, string $body, bool $isPrivate): array
+    {
+        $mainId = $this->mainCharacterFor($userId);
+        if ($mainId === null) {
+            // Nothing to file against. Say so rather than silently dropping the
+            // note or quietly writing it somewhere the director did not choose.
+            return ['ok' => false, 'message' => trans('hr-manager::intel.as_intel_no_character')];
+        }
+
+        try {
+            $name = app(\HrManager\Services\NameResolutionService::class)->getCharacterName($mainId);
+
+            \HrManager\Models\IntelNote::create([
+                'character_id'         => $mainId,
+                'character_name'       => $name ?: ('Character #' . $mainId),
+                'scope_corporation_id' => $corporationId,
+                'body'                 => $body,
+                'tags'                 => [],
+                // A private note is the director thinking aloud, so it must not
+                // become recruiter-visible just by changing table.
+                'recruiter_visible'    => false,
+                'author_id'            => (int) auth()->user()->id,
+                'expires_at'           => null,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] player note-to-intel failed: ' . $e->getMessage());
+            return ['ok' => false, 'message' => trans('hr-manager::intel.as_intel_failed')];
+        }
+
+        return [
+            'ok'      => true,
+            'message' => trans('hr-manager::intel.as_intel_saved', [
+                'name' => $name ?: ('#' . $mainId),
+            ]),
+        ];
+    }
+
+    /**
+     * The account's main character, falling back to any character it holds.
+     *
+     * users.main_character_id is what SeAT itself calls the main, so it is the
+     * right answer when set. A fallback matters because an account can hold
+     * characters without ever nominating one, and refusing to record intel over
+     * a missing preference would be a poor trade.
+     */
+    private function mainCharacterFor(int $userId): ?int
+    {
+        try {
+            $main = DB::table('users')->where('id', $userId)->value('main_character_id');
+            if ($main) {
+                return (int) $main;
+            }
+
+            $any = DB::table('refresh_tokens')
+                ->where('user_id', $userId)
+                ->orderBy('character_id')
+                ->value('character_id');
+
+            return $any ? (int) $any : null;
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] main character lookup failed: ' . $e->getMessage());
+            return null;
+        }
+    }
+
     // -----------------------------------------------------------------
 
-    private function resolveCorporationContext(Request $request, ?array $allowedCorps): int
+    /**
+     * @param int|null $playerUserId the player whose page this is, when it is one
+     */
+    private function resolveCorporationContext(Request $request, ?array $allowedCorps, ?int $playerUserId = null): int
     {
         if ($request->filled('corporation_id')) {
             $requested = (int) $request->corporation_id;
@@ -916,6 +1070,23 @@ class PlayerController extends Controller
         // Land on the viewer's own corp first when they hit the page without
         // an explicit corporation_id — preferable to alphabetical-first.
         $ownCorp = $this->defaultCorporationId($allowedCorps);
+
+        // On somebody's page, only if they are in it too. Everything on the page
+        // acts on this corp, and the viewer's own one can be a corp the player
+        // has nothing to do with.
+        if ($playerUserId !== null) {
+            $corps = app(CorpPresenceService::class)->corporationsOf(
+                $playerUserId,
+                (int) DB::table('users')->where('id', $playerUserId)->value('main_character_id')
+            );
+            if ($allowedCorps !== null) {
+                $corps = array_values(array_intersect($corps, array_map('intval', $allowedCorps)));
+            }
+            if ($corps !== [] && !in_array($ownCorp, $corps, true)) {
+                return $corps[0];
+            }
+        }
+
         if ($ownCorp !== null) {
             return $ownCorp;
         }
@@ -943,28 +1114,49 @@ class PlayerController extends Controller
         return $query->get();
     }
 
-    private function assertPlayerInAllowedCorp(array $characterIds, ?array $allowedCorps): void
+    /** @param array<int>|null $allowedCorps null = admin (all corps) */
+    private function playerInAllowedCorp(int $userId, ?array $allowedCorps): bool
     {
-        if ($allowedCorps === null) return;
-        if (empty($characterIds)) abort(403, 'Player has no tracked characters.');
+        if ($allowedCorps === null) {
+            return true;
+        }
 
-        $matches = DB::table('character_affiliations')
-            ->whereIn('character_id', $characterIds)
-            ->whereIn('corporation_id', $allowedCorps)
-            ->exists();
+        // Revoked characters included. Somebody who took every token back is
+        // who a director needs to open, and the alert about it links here.
+        $presence = app(CorpPresenceService::class);
+        foreach ($allowedCorps as $corporationId) {
+            if ($presence->isInCorp($userId, (int) $corporationId)) {
+                return true;
+            }
+        }
 
-        if (!$matches) abort(403, 'No accessible character on this player.');
+        return false;
     }
 
-    private function assertPlayerExistsInCorp(int $userId, int $corporationId): void
+    /**
+     * Turn an action away when the player is not in the corp it is for.
+     *
+     * Back to a page with the reason on it. People leave between the page being
+     * opened and the button being pressed, and a 404 tells a director nothing.
+     *
+     * @param bool $formerToo also accept somebody HR recorded leaving this corp
+     */
+    private function refuseUnlessInCorp(int $id, int $userId, int $corporationId, bool $formerToo = false)
     {
-        $exists = DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->where('refresh_tokens.user_id', $userId)
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->exists();
+        $presence = app(CorpPresenceService::class);
+        if ($presence->isInCorp($userId, $corporationId)
+            || ($formerToo && $presence->hasLeft($userId, $corporationId))) {
+            return null;
+        }
 
-        if (!$exists) abort(404, 'Player has no character in this corporation.');
+        $message = trans('hr-manager::players.not_in_corp', [
+            'corp' => CorporationInfo::where('corporation_id', $corporationId)->value('name') ?? ('#' . $corporationId),
+        ]);
+
+        $to = $this->playerInAllowedCorp($userId, $this->getAllowedCorpIds())
+            ? redirect()->route('hr-manager.players.show', ['id' => $id, 'corporation_id' => $corporationId])
+            : redirect()->route('hr-manager.players.index', ['corporation_id' => $corporationId]);
+
+        return $to->with('error', $message);
     }
 }

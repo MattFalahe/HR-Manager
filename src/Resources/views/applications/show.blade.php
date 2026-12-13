@@ -10,20 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    {{-- Alert Messages --}}
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">
-            {{ session('error') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     {{-- Watchlist match banner — full-width above the columns so it's
          the FIRST thing a recruiter sees on this page. Blacklist gets
          a red gradient; whitelist gets a green gradient. --}}
@@ -168,7 +154,8 @@
                         @if($intelNotes->count() > 3)
                             <div>
                                 <a href="{{ route('hr-manager.intel.show', $application->character_id) }}" style="color: var(--hr-primary-start);">
-                                    <i class="fas fa-external-link-alt"></i> {{ trans('hr-manager::intel.back_to_index') }} — view all {{ $intelNotes->count() }}
+                                    <i class="fas fa-folder-open"></i>
+                                    {{ trans('hr-manager::intel.app_view_all', ['count' => $intelNotes->count()]) }}
                                 </a>
                             </div>
                         @endif
@@ -435,7 +422,8 @@
                     $lifetimeData = $priorHistory['lifetime']['data'] ?? null;
                     $lifetimeContributed = $lifetimeData->lifetime_total_contributed ?? ($lifetimeData['lifetime_total_contributed'] ?? null);
                     $pctData = $priorHistory['percentile']['data'] ?? null;
-                    $pctValue = $pctData->percentile ?? ($pctData['percentile'] ?? null);
+                    // Somebody who left has paid nothing lately, which is not a rank.
+                    $pctValue = ($pctData['character_amount'] ?? 0) > 0 ? $pctData['percentile'] : null;
 
                     $iskFormatPrior = function ($v) {
                         if ($v === null) return '-';
@@ -498,7 +486,7 @@
                                     @endif
                                     @if($pctValue !== null)
                                         <div>
-                                            <strong style="font-size: 1.3rem; color: var(--hr-text-white);">{{ (int) $pctValue }}th</strong>
+                                            <strong style="font-size: 1.3rem; color: var(--hr-text-white);">{{ (int) $pctValue }}%</strong>
                                             <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::applications.percentile_last_3_months') }}</small>
                                         </div>
                                     @endif
@@ -542,7 +530,7 @@
             @include('hr-manager::applications.partials.recruiter-access-panel')
 
             {{-- Notes Panel --}}
-            @include('hr-manager::applications.partials.notes-panel', ['notes' => $notes, 'noteableType' => 'application', 'noteableId' => $application->id])
+            @include('hr-manager::applications.partials.notes-panel', ['notes' => $notes, 'noteableType' => 'application', 'noteableId' => $application->id, 'noteHandlerIds' => $application->handlers->pluck('user_id')->all(), 'noteWebhook' => $noteWebhook])
 
             {{-- Status History --}}
             @include('hr-manager::applications.partials.status-history', ['history' => $application->statusHistory, 'userNames' => $userNames ?? []])
@@ -759,6 +747,10 @@
                     @endif
                 </div>
             </div>
+
+            @if($welcome)
+                @include('hr-manager::applications.partials.welcome-card', ['application' => $application, 'welcome' => $welcome, 'userNames' => $userNames ?? []])
+            @endif
 
             {{-- Application Info --}}
             <div class="card card-dark mb-3">

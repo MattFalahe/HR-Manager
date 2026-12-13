@@ -57,7 +57,7 @@ return [
     // the link manually.
     'link_discord_via_connector' => 'Link Discord via SeAT Connector',
     'link_discord_help'          => 'Opens in a new tab. After linking, return here and refresh to re-evaluate eligibility.',
-    'join_discord_invite'        => 'Join our Discord server',
+    'join_discord_server'        => 'Join our Discord server',
     'join_discord_invite_help'   => 'Opens in a new tab. A recruiter will help you link your identity once you join.',
     'already_pending'       => 'You already have a pending application. Wait for it to be reviewed.',
     'no_character_heading'  => 'Link an EVE character first',

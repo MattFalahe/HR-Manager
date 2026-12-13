@@ -24,19 +24,6 @@
 
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">
-            {{ session('error') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     {{-- ACTIVE blacklist standing, anywhere on this account. Sits above every
          other panel because it is the one status that should stop a director
          before they act on the rest. Blacklist only and active only: a cleared
@@ -116,6 +103,144 @@
                     @endif
                 </div>
             @endforeach
+        </div>
+    @endif
+
+    {{-- Direct ISK transfers to entities the corp rates badly. Deliberately
+         not a red banner: a flag is an observation, and people trade with
+         people their corp dislikes for ordinary reasons. Amber only when
+         something is dated after this human was already in the corp. --}}
+    @if(($donationFlags['available'] ?? false) && ($donationFlags['total'] ?? 0) > 0)
+        @php
+            $dfSuspect = (int) ($donationFlags['suspect'] ?? 0);
+            $dfTint    = $dfSuspect > 0 ? 'rgba(255,193,7,0.08)' : 'rgba(255,255,255,0.04)';
+            $dfBorder  = $dfSuspect > 0 ? 'rgba(255,193,7,0.40)' : 'var(--hr-border)';
+            $dfHead    = $dfSuspect > 0 ? '#ffe08a' : 'var(--hr-text-white)';
+        @endphp
+        <div class="alert mb-3" style="background: {{ $dfTint }}; border: 1px solid {{ $dfBorder }}; color: var(--hr-text-light);">
+            <div style="font-weight: 600; color: {{ $dfHead }};">
+                <i class="fas fa-user-secret"></i> {{ trans('hr-manager::players.donation_heading') }}
+                @if($dfSuspect > 0)
+                    <span class="badge ml-1" style="background: rgba(255,193,7,0.25); color: #ffe08a; font-size: 0.62rem;">
+                        {{ trans_choice('hr-manager::players.donation_suspect_badge', $dfSuspect, ['count' => $dfSuspect]) }}
+                    </span>
+                @endif
+            </div>
+            <small class="d-block mt-1 mb-2" style="color: var(--hr-text-muted);">
+                {{ $dfSuspect > 0
+                    ? trans('hr-manager::players.donation_intro_suspect')
+                    : trans('hr-manager::players.donation_intro_neutral') }}
+            </small>
+
+            @foreach($donationFlags['rows'] as $df)
+                @php
+                    $dfPal    = $df->palette();
+                    $isSusp   = $df->tier === \HrManager\Models\DonationFlag::TIER_SUSPECT;
+                    $viaLabel = $df->viaLabel();
+                @endphp
+                <div style="padding: 6px 10px; background: rgba(0,0,0,0.15); border-radius: 4px; margin-bottom: 6px;">
+                    <span style="color: {{ $isSusp ? '#ffe08a' : 'var(--hr-text-muted)' }};">
+                        <i class="fas {{ $df->direction === \HrManager\Models\DonationFlag::DIRECTION_OUT ? 'fa-arrow-right' : 'fa-arrow-left' }}"></i>
+                    </span>
+                    {{ $df->direction === \HrManager\Models\DonationFlag::DIRECTION_OUT
+                        ? trans('hr-manager::players.donation_sent')
+                        : trans('hr-manager::players.donation_received') }}
+                    <strong style="color: var(--hr-text-white);">{{ number_format((float) $df->amount) }} ISK</strong>
+                    {{ $df->direction === \HrManager\Models\DonationFlag::DIRECTION_OUT
+                        ? trans('hr-manager::players.donation_to')
+                        : trans('hr-manager::players.donation_from') }}
+                    <strong style="color: var(--hr-text-white);">{{ $df->counterparty_name ?: '#' . $df->counterparty_id }}</strong>
+
+                    <span class="badge ml-1" style="background: {{ $dfPal['bg'] }}; color: {{ $dfPal['fg'] }}; font-size: 0.62rem;">
+                        {{ $dfPal['label'] }}
+                    </span>
+
+                    {{-- A character is rarely rated by name; say when the
+                         rating was inherited, or the badge reads as a claim
+                         about the person rather than about their employer. --}}
+                    @if($viaLabel)
+                        <span class="badge ml-1" style="background: rgba(255,255,255,0.08); color: var(--hr-text-muted); font-size: 0.62rem;">
+                            {{ trans('hr-manager::players.donation_via_' . $viaLabel) }}
+                        </span>
+                    @endif
+
+                    @if($isSusp)
+                        <span class="badge ml-1" style="background: rgba(255,193,7,0.25); color: #ffe08a; font-size: 0.62rem;">
+                            {{ trans('hr-manager::players.donation_tier_suspect') }}
+                        </span>
+                    @else
+                        <span class="badge ml-1" style="background: rgba(255,255,255,0.08); color: var(--hr-text-muted); font-size: 0.62rem;">
+                            {{ trans('hr-manager::players.donation_tier_neutral') }}
+                        </span>
+                    @endif
+
+                    <small class="d-block mt-1" style="color: var(--hr-text-muted);">
+                        @hrDate($df->occurred_at)
+                        @if($df->reason)
+                            &middot; {{ $df->reason }}
+                        @endif
+                    </small>
+                </div>
+            @endforeach
+
+            @if($donationFlags['total'] > count($donationFlags['rows']))
+                <small style="color: var(--hr-text-muted);">
+                    {{ trans('hr-manager::players.donation_more', [
+                        'shown' => count($donationFlags['rows']),
+                        'total' => $donationFlags['total'],
+                    ]) }}
+                </small>
+            @endif
+
+            <small class="d-block mt-2" style="color: var(--hr-text-muted);">
+                <i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.donation_footnote') }}
+            </small>
+        </div>
+    @endif
+
+    {{-- Intel on this human. Read straight from the intel tables, never
+         copied here, so the profile and the dossier can never disagree.
+         Notes are filed per character, so each is labelled with which one it
+         was written against. --}}
+    @if(($intelNotes ?? collect())->isNotEmpty())
+        <div class="alert mb-3" style="background: rgba(102,126,234,0.08); border: 1px solid rgba(102,126,234,0.35); color: var(--hr-text-light);">
+            <div style="font-weight: 600; color: var(--hr-text-white);">
+                <i class="fas fa-user-secret"></i>
+                {{ trans_choice('hr-manager::intel.player_panel_heading', $intelNotes->count(), ['count' => $intelNotes->count()]) }}
+            </div>
+            <small class="d-block mt-1 mb-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::intel.player_panel_intro') }}</small>
+
+            @foreach($intelNotes->take(5) as $inote)
+                <div style="padding: 7px 11px; background: rgba(0,0,0,0.18); border-radius: 4px; margin-bottom: 6px;">
+                    <div class="mb-1">
+                        <a href="{{ route('hr-manager.intel.show', $inote->character_id) }}" style="color: var(--hr-text-white);">
+                            <strong>{{ $intelNoteNames[$inote->character_id] ?? ('Character #' . $inote->character_id) }}</strong>
+                        </a>
+                        @if($inote->scope_corporation_id)
+                            <span class="badge ml-1" style="background: rgba(255,255,255,0.06); color: var(--hr-text-muted); font-size: 0.62rem;">{{ trans('hr-manager::intel.scope_corp') }}</span>
+                        @else
+                            <span class="badge ml-1" style="background: rgba(102,126,234,0.18); color: var(--hr-text-light); font-size: 0.62rem;"><i class="fas fa-globe"></i> {{ trans('hr-manager::intel.scope_global') }}</span>
+                        @endif
+                        @foreach(($inote->tags ?? []) as $itag)
+                            <span class="badge ml-1" style="background: rgba(255,255,255,0.05); color: var(--hr-text-light); border: 1px solid var(--hr-border); font-size: 0.62rem;">{{ $itag }}</span>
+                        @endforeach
+                    </div>
+                    <div style="color: var(--hr-text-light); white-space: pre-wrap; font-size: 0.9rem;">{{ Str::limit($inote->body, 300) }}</div>
+                    <small style="color: var(--hr-text-muted);">
+                        {{ trans('hr-manager::intel.added_by') }} <strong>{{ $inote->author->name ?? 'User #' . $inote->author_id }}</strong>
+                        @hrDate($inote->created_at)
+                    </small>
+                </div>
+            @endforeach
+
+            @if($intelNotes->count() > 5)
+                <small>
+                    <a href="{{ route('hr-manager.intel.show', $intelNotes->first()->character_id) }}" style="color: #9ec5fe;">
+                        <i class="fas fa-folder-open"></i>
+                        {{ trans('hr-manager::intel.app_view_all', ['count' => $intelNotes->count()]) }}
+                    </a>
+                </small>
+            @endif
         </div>
     @endif
 
@@ -399,9 +524,9 @@
                             <div class="impact-lbl">{{ trans('hr-manager::players.impact_active_months') }}</div>
                         </div>
                     @endif
-                    @if(($impact['worst_compliance_pct'] ?? null) !== null)
+                    @if(($impact['compliance_pct'] ?? null) !== null)
                         <div class="impact-stat">
-                            <div class="impact-val" style="color: {{ $impact['worst_compliance_pct'] >= 50 ? 'var(--hr-success, #28a745)' : 'var(--hr-warning, #ffc107)' }};">{{ number_format((float) $impact['worst_compliance_pct'], 0) }}%</div>
+                            <div class="impact-val" style="color: {{ $impact['compliance_pct'] >= 50 ? 'var(--hr-success, #28a745)' : 'var(--hr-warning, #ffc107)' }};">{{ number_format((float) $impact['compliance_pct'], 0) }}%</div>
                             <div class="impact-lbl">{{ trans('hr-manager::players.impact_compliance') }}</div>
                         </div>
                     @endif
@@ -420,6 +545,9 @@
     {{-- Mining engagement — ore output + moon mining + (conditional) op
          attendance, summed across alts. --}}
     @include('hr-manager::players.partials._mining_engagement', ['engagement' => $miningEngagement])
+
+    {{-- Game and comms time — last in EVE, last in Discord voice, hours in each. --}}
+    @include('hr-manager::players.partials._comms_activity', ['comms' => $commsActivity ?? null])
 
     {{-- PvP activity — the account's most active PvP characters (cache-peek,
          warms as each is opened). Quick stats + a jump into each. --}}
@@ -1099,6 +1227,8 @@
                     // LOA / status
                     'hr.player.loa_marked'               => ['fa-umbrella-beach',   'var(--hr-warning, #ffc107)'],
                     'hr.player.status_cleared'           => ['fa-check-circle',     'var(--hr-success, #28a745)'],
+                    // Onboarding
+                    'hr.onboarding.welcome_sent'         => ['fa-hand-holding-heart', 'var(--hr-success, #28a745)'],
                     // Squad removals
                     'hr.squad.removed'                   => ['fa-user-minus',       'var(--hr-text-muted, #9ca3af)'],
                     // Watchlist / intel screening
@@ -1106,6 +1236,18 @@
                     'watchlist_added'                    => ['fa-user-lock',        'var(--hr-warning, #ffc107)'],
                     'watchlist_cleared'                  => ['fa-user-check',       'var(--hr-info, #17a2b8)'],
                     'hr.player.blacklist_override'       => ['fa-ban',              'var(--hr-danger, #dc3545)'],
+                    // Mining Manager bills and theft incidents
+                    'mining.tax_created'                 => ['fa-file-invoice-dollar', 'var(--hr-text-muted, #9ca3af)'],
+                    'mining.invoice_sent'                => ['fa-paper-plane',      'var(--hr-text-muted, #9ca3af)'],
+                    'mining.tax_paid'                    => ['fa-check-circle',     'var(--hr-success, #28a745)'],
+                    'mining.tax_overdue'                 => ['fa-exclamation-circle', 'var(--hr-danger, #dc3545)'],
+                    'mining.tax_written_off'             => ['fa-hand-holding-usd', 'var(--hr-info, #17a2b8)'],
+                    'mining.tax_reopened'                => ['fa-redo',             'var(--hr-warning, #ffc107)'],
+                    'mining.theft_detected'              => ['fa-user-secret',      'var(--hr-danger, #dc3545)'],
+                    'mining.theft_resolved'              => ['fa-user-check',       'var(--hr-success, #28a745)'],
+                    // Ratting Manager
+                    'ratting.gone_quiet'                 => ['fa-crosshairs',       'var(--hr-warning, #ffc107)'],
+                    'ratting.departed'                   => ['fa-door-open',        'var(--hr-text-muted, #9ca3af)'],
                 ];
 
                 // event_type -> human-readable label. Unknown keys fall back to
@@ -1131,17 +1273,73 @@
                     'hr.purge.reminder_t0'                    => 'Purge reminder — final',
                     'hr.player.loa_marked'                    => 'Marked on leave (LOA)',
                     'hr.player.status_cleared'                => 'Status cleared',
+                    'hr.onboarding.welcome_sent'              => 'Welcome message sent',
                     'hr.squad.removed'                        => 'Removed from a squad',
                     'watchlist_application_hit'               => 'Flagged character on a new application',
                     'watchlist_added'                         => 'Added to watchlist',
                     'watchlist_cleared'                       => 'Cleared from watchlist',
+                    'mining.tax_created'                      => 'Mining tax bill raised',
+                    'mining.invoice_sent'                     => 'Mining tax invoice sent',
+                    'mining.tax_paid'                         => 'Mining tax bill paid',
+                    'mining.tax_overdue'                      => 'Mining tax bill overdue',
+                    'mining.tax_written_off'                  => 'Mining tax bill let off',
+                    'mining.tax_reopened'                     => 'Mining tax bill open again',
+                    'mining.theft_detected'                   => 'Mining theft incident opened',
+                    'mining.theft_resolved'                   => 'Mining theft incident closed',
+                    'ratting.gone_quiet'                      => 'Stopped ratting',
+                    'ratting.departed'                        => 'Left the corporation while ratting for it',
                 ];
+
+                // Mining Manager sends machine values; the timeline says them in
+                // words beside the label, as it does a reason.
+                $miningDetails = [
+                    'overdue_tax'      => 'overdue tax',
+                    'guest_mining_off' => 'mined while guests may not',
+                    'resolved'         => 'resolved',
+                    'false_alarm'      => 'false alarm',
+                    'removed_paid'     => 'paid up',
+                    'waived'           => 'waived',
+                    'exempted'         => 'exempted',
+                ];
+                $eventDetail = function ($event) use ($miningDetails) {
+                    $payload = $event->payload ?? [];
+                    if ($event->event_type === 'ratting.gone_quiet') {
+                        return !empty($payload['last_tick']) ? 'last ratted ' . substr((string) $payload['last_tick'], 0, 10) : null;
+                    }
+                    if ($event->event_type === 'ratting.departed') {
+                        return array_key_exists('left_exact', $payload) && !$payload['left_exact'] ? 'time first seen gone' : null;
+                    }
+                    $detail = $payload['reason'] ?? null;
+                    if (in_array($event->event_type, ['mining.theft_resolved', 'mining.tax_written_off'], true)) {
+                        $detail = $payload['status'] ?? null;
+                    } elseif ($event->event_type === 'mining.tax_paid' && !empty($payload['late'])) {
+                        return 'late';
+                    } elseif ($event->event_type === 'mining.tax_overdue') {
+                        return !empty($payload['part_paid']) ? 'part paid' : null;
+                    } elseif ($event->event_type === 'mining.tax_reopened') {
+                        $was = $payload['previous_status'] ?? null;
+
+                        return $was ? 'was ' . ($miningDetails[$was] ?? $was) : null;
+                    }
+
+                    return $detail !== null && str_starts_with($event->event_type, 'mining.')
+                        ? ($miningDetails[$detail] ?? $detail)
+                        : $detail;
+                };
 
                 $humanizeEvent = function (string $type) {
                     $t = preg_replace('/^(hr|member|player)\./', '', $type);
                     $t = str_replace(['.', '_'], ' ', $t);
                     return ucfirst(trim($t));
                 };
+
+                // Mining Manager announces every invoice it raises under this one
+                // name and says in sent_at whether a webhook took it. Invoices
+                // from versions that did not say are left as sent.
+                $eventLabel = fn ($event) => $event->event_type === 'mining.invoice_sent'
+                        && array_key_exists('sent_at', $event->payload ?? []) && $event->payload['sent_at'] === null
+                    ? 'Mining tax invoice raised, not sent'
+                    : ($eventLabels[$event->event_type] ?? $humanizeEvent($event->event_type));
 
                 // Events with no human actor (cron / classifier / a purge_auto
                 // squad cleanup) render as "HR (automated)" when actor is NULL.
@@ -1153,7 +1351,7 @@
                         || in_array($t, [
                             'player.token_revoked', 'hr.player.classification_changed',
                             'hr.player.inactive_director', 'hr.player.silent_wallet_director',
-                            'hr.player.milestone_reached',
+                            'hr.player.milestone_reached', 'hr.onboarding.welcome_sent',
                         ], true)
                         || (($event->payload['via'] ?? null) === 'purge_auto');
                 };
@@ -1170,8 +1368,7 @@
                     @forelse($history as $event)
                         @php
                             [$icon, $color] = $eventIcons[$event->event_type] ?? ['fa-circle', 'var(--hr-text-muted, #9ca3af)'];
-                            $payloadReason = $event->payload['reason'] ?? null;
-                            $eventLabel = $eventLabels[$event->event_type] ?? $humanizeEvent($event->event_type);
+                            $payloadReason = $eventDetail($event);
                             $actorId = $event->actor_user_id;
                             $actorName = $actorId ? ($historyActorNames[$actorId] ?? ('User #' . $actorId)) : null;
                             $isAuto = $isAutomatedEvent($event);
@@ -1180,7 +1377,7 @@
                             <i class="fas {{ $icon }} mt-1" style="color: {{ $color }}; width: 18px; text-align: center;"></i>
                             <div style="flex: 1; min-width: 0;">
                                 <div style="color: var(--hr-text-white); font-size: 0.92rem;">
-                                    <span style="font-weight: 500;" title="{{ $event->event_type }}">{{ $eventLabel }}</span>
+                                    <span style="font-weight: 500;" title="{{ $event->event_type }}">{{ $eventLabel($event) }}</span>
                                     @if($payloadReason)
                                         <span style="color: var(--hr-text-light); margin-left: 6px;">{{ $payloadReason }}</span>
                                     @endif
@@ -1294,7 +1491,13 @@
                     <h3 class="card-title"><i class="fas fa-tools"></i> {{ trans('hr-manager::players.actions') }}</h3>
                 </div>
                 <div class="card-body">
+                    @if(!$playerInCorp)
+                        <p style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                            {{ trans('hr-manager::players.actions_not_in_corp', ['corp' => optional($corporations->firstWhere('corporation_id', $corporationId))->name ?? ('#' . $corporationId)]) }}
+                        </p>
+                    @endif
                     {{-- LOA form --}}
+                    @if($playerInCorp)
                     <details class="mb-3">
                         <summary style="cursor: pointer; color: var(--hr-text-white); font-weight: 600;">
                             <i class="fas fa-umbrella-beach text-warning"></i> {{ trans('hr-manager::players.mark_loa') }}
@@ -1318,9 +1521,10 @@
                             </form>
                         </div>
                     </details>
+                    @endif
 
                     {{-- Mark for Purge form (director-only at controller level) --}}
-                    @can('hr-manager.director')
+                    @if($playerInCorp && auth()->user()->can('hr-manager.director'))
                         <details class="mb-3">
                             <summary style="cursor: pointer; color: var(--hr-text-white); font-weight: 600;">
                                 <i class="fas fa-user-times text-danger"></i> {{ trans('hr-manager::players.mark_for_purge') }}
@@ -1344,7 +1548,7 @@
                                 </form>
                             </div>
                         </details>
-                    @endcan
+                    @endif
 
                     {{-- Clear status. Overriding a security AUTO-purge (token
                          loss) needs a written reason — it's an accountable
@@ -1571,7 +1775,7 @@
                         @foreach($identity->mappings as $mapping)
                             @php $cid = $mapping->character_id; $cname = $identityCharNames[$cid] ?? ('Character #' . $cid); @endphp
                             <div class="d-flex align-items-center mb-2" style="gap: 12px; padding: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px;">
-                                <img src="https://images.evetech.net/characters/{{ $cid }}/portrait?size=48" width="48" height="48" style="border-radius: 50%;" alt="" onerror="this.style.display='none'">
+                                <img src="https://images.evetech.net/characters/{{ $cid }}/portrait?size=64" width="48" height="48" style="border-radius: 50%;" alt="" onerror="this.style.display='none'">
                                 <div style="flex: 1;">
                                     <a href="{{ route('hr-manager.members.show', $cid) }}" style="color: var(--hr-text-white); font-weight: 600; text-decoration: none;">{{ $cname }}</a>
                                     <small class="ml-2" style="color: var(--hr-text-muted);">#{{ $cid }}</small>
@@ -1705,6 +1909,20 @@
                             {{ trans('hr-manager::notes.make_private') }}
                         </label>
                     </div>
+
+                    {{-- Destination, not a copy: the note is written to one
+                         table or the other, never both, so there is no second
+                         version to drift. --}}
+                    @can('hr-manager.director')
+                        <hr style="border-color: rgba(255,255,255,0.08); margin: 14px 0;">
+                        <div class="form-check">
+                            <input type="checkbox" name="as_intel" value="1" class="form-check-input" id="playerNoteAsIntel">
+                            <label class="form-check-label" for="playerNoteAsIntel">
+                                <i class="fas fa-user-secret"></i> {{ trans('hr-manager::intel.as_intel_label') }}
+                            </label>
+                        </div>
+                        <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::intel.as_intel_help') }}</small>
+                    @endcan
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-hr-secondary" data-dismiss="modal">{{ trans('hr-manager::settings.cancel') }}</button>
@@ -1722,6 +1940,14 @@
 
 @push('javascript')
 <script>
+// Bootstrap puts the backdrop on <body>; a dialog left inside SeAT's
+// content wrapper can end up under it and take no clicks.
+$(document).on('show.bs.modal', '#addPlayerNoteModal, [id^="reassignModal-"]', function () {
+    if (!$(this).parent().is('body')) {
+        $(this).appendTo('body');
+    }
+});
+
 $(function () {
     // Show-more toggles for the long player-profile lists (.hr-collapse-list).
     // Collapsed shows the first 8; the button reveals the rest and back.

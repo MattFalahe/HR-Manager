@@ -46,6 +46,11 @@ use Illuminate\Support\Str;
  *      contribution (one the per-corp policy credits — personal / uncounted
  *      buyback never rescues) holds a borderline at_risk player at active.
  *      at_risk only; recorded as a 'buyback_hold' flag (no event).
+ *   5d. Voice layer (optional — no-op unless Discord voice tracking and its
+ *      classifier switch are on). An hour or more in voice inside the active
+ *      window holds an at_risk player at active ('voice_hold'); on an
+ *      inactive / dead_weight player it is only an 'on_comms' annotation and
+ *      never moves the category.
  *   6. Director special case: any L3 player in 'inactive' or 'dead_weight'
  *      raises is_inactive_director=true (corp survival depends on them).
  *      Wallet-director check: an L3 with zero director attribution rows
@@ -71,6 +76,9 @@ class ClassifierService
      * constants so the detection and the alert that reports it can't drift
      * apart (the message quotes the window back to the operator).
      */
+    /** Voice time inside the active window that holds an at-risk member at active. */
+    private const VOICE_HOLD_MIN_SECONDS = 3600;
+
     private const WALLET_ATTRIBUTION_MONTHS  = 3;
     private const WALLET_ATTRIBUTION_MIN_ISK = 50_000_000;
 
@@ -116,12 +124,9 @@ class ClassifierService
      */
     public function classifyCorporation(int $corporationId): array
     {
-        $userIds = DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->distinct()
-            ->pluck('refresh_tokens.user_id');
+        // The same list Corp Health narrows its counts to, so every row this
+        // pass keeps is one the page shows, and nothing it prunes is counted.
+        $userIds = collect(app(CurrentMemberService::class)->userIds($corporationId) ?? []);
 
         $counts = [
             PlayerClassification::CATEGORY_ACTIVE      => 0,
@@ -130,6 +135,12 @@ class ClassifierService
             PlayerClassification::CATEGORY_DEAD_WEIGHT => 0,
             'inactive_directors'                       => 0,
         ];
+
+        // Resolve the whole roster's activity before classifying any of it, so
+        // the pass below reads memo entries rather than issuing four queries
+        // per character. Characters stay resolved for the rest of the run, so
+        // an account that comes round again under another corp is free.
+        $this->primeActivitySignals($userIds->map(fn ($id) => (int) $id)->all());
 
         foreach ($userIds as $userId) {
             $classification = $this->classifyPlayer((int) $userId, $corporationId);
@@ -140,6 +151,43 @@ class ClassifierService
             if ($classification->is_inactive_director) {
                 $counts['inactive_directors']++;
             }
+        }
+
+        // Drop classifications for people who are no longer in this corp.
+        //
+        // The pass above only ever classifies CURRENT members, so it never
+        // adds a stale row -- but it never removed one either, and nothing
+        // else did. So somebody classified dead weight last month and gone
+        // since kept counting toward this corp's health forever: the figures
+        // described a roster that no longer existed, and the longer a corp ran
+        // the more wrong they got.
+        //
+        // Pruned here rather than in a migration because this pass has just
+        // built the definitive list of who IS in the corp, and it runs nightly,
+        // so the table heals itself without anything extra to schedule.
+        try {
+            $keep = $userIds->map(fn ($id) => (int) $id)->all();
+
+            // An empty member list means "we could not see the roster", not
+            // "the corp is empty". Treating it as authoritative would delete
+            // every classification the corp has on the strength of a failed
+            // affiliation sync, which is precisely how the inactive-director
+            // alert once flagged an entire corp at once.
+            if (empty($keep)) {
+                Log::info('[HR Manager] corp ' . $corporationId . ' resolved no members; skipping classification prune.');
+            } else {
+                $pruned = PlayerClassification::forCorporation($corporationId)
+                    ->whereNotIn('user_id', $keep)
+                    ->delete();
+
+                if ($pruned > 0) {
+                    Log::info('[HR Manager] pruned ' . $pruned . ' stale classification(s) for corp ' . $corporationId . '.');
+                }
+            }
+        } catch (\Throwable $e) {
+            // A failed prune leaves the old behaviour, which is wrong but not
+            // worse than it was; it must not cost the run its results.
+            Log::warning('[HR Manager] classification prune failed for corp ' . $corporationId . ': ' . $e->getMessage());
         }
 
         // Bust the CorpStatusService cache so the Corp Health page reflects
@@ -153,6 +201,36 @@ class ClassifierService
         }
 
         return $counts;
+    }
+
+    /**
+     * Pre-resolve the activity reads for every character these accounts own.
+     * Best-effort: if it fails the pass still works, it just pays per player
+     * again.
+     *
+     * @param  array<int>  $userIds
+     */
+    private function primeActivitySignals(array $userIds): void
+    {
+        if (empty($userIds)) {
+            return;
+        }
+
+        try {
+            // Soft-deleted tokens included, matching the set the activity
+            // rollup covers: a revoked token still belonged to the player.
+            $characterIds = DB::table('refresh_tokens')
+                ->whereIn('user_id', $userIds)
+                ->pluck('character_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            if (!empty($characterIds)) {
+                $this->player->primeActivityCache($characterIds);
+            }
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] activity prefetch skipped for this corp: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -183,9 +261,13 @@ class ClassifierService
             ->first();
         $loaActive = $status && $status->isLoaActive();
 
-        // Activity signal: max last_activity across the player's alts
-        $summary = $this->player->getPlayerSummary($userId, $corporationId);
-        $lastActivity = $summary['last_activity_at'];
+        // Activity signal: max last_activity across the player's alts. The lean
+        // read, not getPlayerSummary: the classifier wants three fields and the
+        // profile builder computes dozens, including a per-alt CWM rollup and a
+        // corp-history walk that nothing here looks at.
+        $signals      = $this->player->getClassifierSignals($userId);
+        $lastActivity = $signals['last_activity_at'];
+        $characters   = $signals['characters'];
 
         $daysInactive = $lastActivity
             ? max(0, (int) $lastActivity->diffInDays(now()))
@@ -199,11 +281,11 @@ class ClassifierService
         // aren't expected to be contributing yet.
         $walletFlags = [];
         $category = $baseCategory;
-        if (!$loaActive && $thresholdDays && $summary['characters']->isNotEmpty()) {
+        if (!$loaActive && $thresholdDays && $characters->isNotEmpty()) {
             [$category, $walletFlags] = $this->applyWalletSignals(
                 $userId,
                 $corporationId,
-                $summary['characters'],
+                $characters,
                 $baseCategory,
                 $tierLevel
             );
@@ -218,10 +300,10 @@ class ClassifierService
         // doesn't undo a long absence). No-op when BP/MC absent.
         if (!$loaActive && $thresholdDays
             && $category === PlayerClassification::CATEGORY_AT_RISK
-            && $summary['characters']->isNotEmpty()) {
+            && $characters->isNotEmpty()) {
             [$category, $blueprintFlags] = $this->applyBlueprintSignal(
                 $corporationId,
-                $summary['characters'],
+                $characters,
                 $category,
                 $thresholdDays
             );
@@ -239,14 +321,28 @@ class ClassifierService
         // at_risk so it never undoes a long absence or redoes a blueprint hold.
         if (!$loaActive && $thresholdDays
             && $category === PlayerClassification::CATEGORY_AT_RISK
-            && $summary['characters']->isNotEmpty()) {
+            && $characters->isNotEmpty()) {
             [$category, $buybackFlags] = $this->applyBuybackSignal(
                 $corporationId,
-                $summary['characters'],
+                $characters,
                 $category,
                 $thresholdDays
             );
             $walletFlags = array_merge($walletFlags, $buybackFlags);
+        }
+
+        // Voice pass — Discord voice time (HR's own voice tracking). A member
+        // regularly on comms holds a borderline at_risk at active, like the
+        // modifiers above. On someone already inactive or dead weight it only
+        // annotates the row: a voice regular who has stopped playing is worth
+        // a conversation before a purge, not a free pass.
+        if (!$loaActive && $thresholdDays && in_array($category, [
+            PlayerClassification::CATEGORY_AT_RISK,
+            PlayerClassification::CATEGORY_INACTIVE,
+            PlayerClassification::CATEGORY_DEAD_WEIGHT,
+        ], true)) {
+            [$category, $voiceFlags] = $this->applyVoiceSignal($userId, $category, $thresholdDays);
+            $walletFlags = array_merge($walletFlags, $voiceFlags);
         }
 
         // "Active but carrying dormant alts" annotation. Chosen representation:
@@ -258,8 +354,7 @@ class ClassifierService
         // alive on its main but lugging unused alts.
         if ($category === PlayerClassification::CATEGORY_ACTIVE) {
             $dormant = 0;
-            foreach (($summary['alt_summaries'] ?? []) as $alt) {
-                $la = $alt['last_activity_at'] ?? null;
+            foreach ($signals['alt_activity'] as $la) {
                 if ($la === null || $la->diffInDays(now()) > self::DORMANT_ALT_DAYS) {
                     $dormant++;
                 }
@@ -274,8 +369,8 @@ class ClassifierService
         // wallet movement still surfaces. We compute the flag here so it
         // can ride alongside the inactive-director critical alert.
         $silentWalletDirector = false;
-        if ($tierLevel === TierLevel::DIRECTOR && $summary['characters']->isNotEmpty()) {
-            $silentWalletDirector = $this->detectSilentWalletDirector($corporationId, $summary['characters']);
+        if ($tierLevel === TierLevel::DIRECTOR && $characters->isNotEmpty()) {
+            $silentWalletDirector = $this->detectSilentWalletDirector($corporationId, $characters);
             if ($silentWalletDirector) {
                 $walletFlags['silent_wallet_director'] = true;
             }
@@ -340,12 +435,9 @@ class ClassifierService
             }
 
             // Wallet-specific events fire on first occurrence of each flag,
-            // independent of category-transition events. Idempotency is per-day:
-            // we record a history event keyed on (event_name, user, corp, date)
-            // so a player who stays "stalled" across many cron runs only emits
-            // once per day. The history service is the source of truth for
-            // dedup — publish via EventBus when the history row is fresh.
-            $this->emitWalletFlagEvents($userId, $corporationId, $classification, $walletFlags);
+            // independent of category-transition events. The flags the last
+            // pass left say what has already been told.
+            $this->emitWalletFlagEvents($userId, $corporationId, $classification, $walletFlags, (array) ($prior->wallet_flags ?? []));
 
             // Inactive director alert: first detection, then re-remind on the
             // operator's chosen cadence for as long as they stay dark.
@@ -579,9 +671,11 @@ class ClassifierService
      *     dormant alt with no contribution record never trips this on its own.
      *   - Net position negative over 6 months — the account's SUMMED net across
      *     alts is negative (a main's positive net offsets an alt's withdrawals)
-     *     → 'negative_contribution' flag → push to at_risk
-     *   - Tax compliance below 50% with non-zero total_owed → 'compliance_low'
-     *     flag → push to at_risk; below 30% → push to inactive
+     *     and it has paid in less than TAKER_CONTRIBUTION_FLOOR ever →
+     *     'negative_contribution' flag → push to at_risk. Same rule as the
+     *     wallet anomaly board.
+     *   - Tax compliance below 50%, paid against owed over the whole account →
+     *     'compliance_low' flag → push to at_risk; below 30% → push to inactive
      *   - Lifetime > 5B AND recent trend slope > 0 → 'loyalty' flag → hold
      *     at active even if other signals were borderline
      *
@@ -609,42 +703,18 @@ class ClassifierService
         // single alt trips; otherwise a dormant cyno / mining alt drags an
         // active, contributing main down to at_risk.
         $mostRecentContribMonths = null; // freshest contribution across alts (min months-since)
-        $sawContribSignal        = false;
         $netSum                  = 0.0;  // summed net ISK across alts (a main's + offsets an alt's)
-        $sawNetAmount            = false;
-        $netBoolTally            = 0;    // coarse fallback when CWM gives only is_net_positive
-        $sawNetBool              = false;
-        $taxCompliancePct        = null; // worst-case across alts (lowest)
-        $taxTotalOwed            = 0;
+        $taxOwed                 = 0.0;  // summed across alts, as one human pays for all of them
+        $taxPaid                 = 0.0;
         $lifetimeContributed     = 0;
         $recentSlope             = null; // best-case across alts (highest)
         $cwmReachable            = false;
+        $paysAlliance            = $this->paysTaxToAlliance($characters);
 
         foreach ($characters as $char) {
             $characterId = (int) ($char->character_id ?? 0);
             if ($characterId <= 0) {
                 continue;
-            }
-
-            // Activity gaps — track the account's FRESHEST contribution across
-            // alts. A character with no contribution record adds no signal (it
-            // isn't a stall); the account counts as stalled only if even its
-            // most recent contributor has gone quiet for > 2 months.
-            $gaps = $this->crossPlugin->getCharacterActivityGaps($characterId, $corporationId, 12);
-            if ($gaps['available'] ?? false) {
-                $cwmReachable = true;
-                $gapData = $gaps['data'] ?? null;
-                if ($gapData !== null) {
-                    $lastPeriod   = $this->fieldVal($gapData, 'last_active_period');
-                    $lastActiveAt = $lastPeriod ? $this->safeParse($lastPeriod) : null;
-                    if ($lastActiveAt !== null) {
-                        $sawContribSignal = true;
-                        $months = (int) $lastActiveAt->diffInMonths(now());
-                        if ($mostRecentContribMonths === null || $months < $mostRecentContribMonths) {
-                            $mostRecentContribMonths = $months;
-                        }
-                    }
-                }
             }
 
             // Net position — SUM across alts so a main's positive net offsets an
@@ -653,21 +723,7 @@ class ClassifierService
             $net = $this->crossPlugin->getCharacterNetPosition($characterId, $corporationId, 6);
             if ($net['available'] ?? false) {
                 $cwmReachable = true;
-                $netData = $net['data'] ?? null;
-                if ($netData !== null) {
-                    $netAmount     = $this->fieldVal($netData, 'net_amount');
-                    $isNetPositive = $this->fieldVal($netData, 'is_net_positive');
-                    if ($netAmount !== null && is_numeric($netAmount)) {
-                        $sawNetAmount = true;
-                        $netSum += (float) $netAmount;
-                    } elseif ($isNetPositive !== null) {
-                        // No signed amount from CWM — keep a ± tally as a coarse
-                        // account fallback (a positive alt still offsets a
-                        // negative one), used only if no alt gave an amount.
-                        $sawNetBool = true;
-                        $netBoolTally += $isNetPositive ? 1 : -1;
-                    }
-                }
+                $netSum += (float) ($this->fieldVal($net['data'] ?? null, 'net_position') ?? 0);
             }
 
             // Tax compliance — MM tax pay-rate. Skipped when the underlying
@@ -676,26 +732,29 @@ class ClassifierService
             $tax = $this->crossPlugin->getCharacterTaxCompliance($characterId, $corporationId, 6);
             if ($tax['available'] ?? false) {
                 $cwmReachable = true;
-                $taxData = $tax['data'] ?? null;
-                if ($taxData !== null) {
-                    $compliancePct = $this->fieldVal($taxData, 'compliance_pct');
-                    $owed = (float) ($this->fieldVal($taxData, 'total_owed') ?? 0);
-                    if ($compliancePct !== null && $owed > 0) {
-                        if ($taxCompliancePct === null || $compliancePct < $taxCompliancePct) {
-                            $taxCompliancePct = (float) $compliancePct;
-                        }
-                        $taxTotalOwed += $owed;
-                    }
-                }
+                $taxOwed += (float) ($this->fieldVal($tax['data'] ?? null, 'total_owed') ?? 0);
+                $taxPaid += (float) ($this->fieldVal($tax['data'] ?? null, 'total_paid') ?? 0);
             }
 
-            // Lifetime aggregate — used for loyalty modifier.
+            // Lifetime aggregate — the loyalty modifier, and the account's
+            // FRESHEST contribution. A character with no contribution record
+            // adds no signal (it isn't a stall); the account counts as stalled
+            // only if even its most recent contributor has gone quiet for > 2
+            // months. Taken from the lifetime figures because the month-by-month
+            // activity answer looks back a year, so a stall would lift by itself
+            // after twelve months of nothing.
             $lifetime = $this->crossPlugin->getCharacterLifetimeSummary($characterId, $corporationId);
             if ($lifetime['available'] ?? false) {
                 $cwmReachable = true;
                 $lifeData = $lifetime['data'] ?? null;
-                if ($lifeData !== null) {
-                    $lifetimeContributed += (float) ($this->fieldVal($lifeData, 'lifetime_total_contributed') ?? 0);
+                $lifetimeContributed += (float) ($this->fieldVal($lifeData, 'lifetime_total_contributed') ?? 0);
+
+                $lastContribAt = $this->safeParse($this->fieldVal($lifeData, 'last_contribution_period'));
+                if ($lastContribAt !== null) {
+                    $months = (int) $lastContribAt->diffInMonths(now());
+                    if ($mostRecentContribMonths === null || $months < $mostRecentContribMonths) {
+                        $mostRecentContribMonths = $months;
+                    }
                 }
             }
 
@@ -725,18 +784,18 @@ class ClassifierService
 
         // Compose the flags into category nudges — evaluated on the ACCOUNT
         // aggregate, not per-alt.
-        if ($sawContribSignal && $mostRecentContribMonths !== null && $mostRecentContribMonths > 2) {
+        if ($mostRecentContribMonths !== null && $mostRecentContribMonths > 2) {
             $flags['stalled'] = true;
             $category = $this->stepCategoryDown($category, PlayerClassification::CATEGORY_AT_RISK);
         }
 
-        $accountNetNegative = $sawNetAmount ? ($netSum < 0) : ($sawNetBool && $netBoolTally < 0);
-        if ($accountNetNegative) {
+        if ($netSum < 0 && $lifetimeContributed < CorpStatusService::TAKER_CONTRIBUTION_FLOOR) {
             $flags['negative_contribution'] = true;
             $category = $this->stepCategoryDown($category, PlayerClassification::CATEGORY_AT_RISK);
         }
 
-        if ($taxCompliancePct !== null && $taxTotalOwed > 0) {
+        $taxCompliancePct = $paysAlliance ? null : CrossPluginDataService::compliancePct($taxOwed, $taxPaid);
+        if ($taxCompliancePct !== null) {
             if ($taxCompliancePct < 30) {
                 $flags['compliance_low'] = true;
                 $flags['compliance_very_low'] = true;
@@ -847,6 +906,49 @@ class ClassifierService
     }
 
     /**
+     * Voice signal. "Regularly on comms" = at least VOICE_HOLD_MIN_SECONDS in
+     * voice inside the window that would count as active for game activity
+     * (half the tier threshold). One hour, so a single poll catching someone
+     * passing through a channel never moves anybody.
+     *
+     * No-op when voice tracking or its classifier switch is off. Tracking has
+     * no history before it was switched on, so in the first weeks this can
+     * only find less voice than there really was, never more.
+     *
+     * @return array{0:string, 1:array<string,bool>}
+     */
+    private function applyVoiceSignal(int $userId, string $category, int $thresholdDays): array
+    {
+        $flags = [];
+
+        try {
+            $tracking = app(ActivityTrackingService::class);
+            if (!$tracking->voiceEnabled() || !$tracking->voiceClassifierEnabled()) {
+                return [$category, $flags];
+            }
+
+            $windowDays = max(1, (int) ceil($thresholdDays / 2));
+            $seconds = app(VoiceSessionService::class)->secondsSince($userId, now()->subDays($windowDays));
+        } catch (\Throwable $e) {
+            Log::info('[HR Manager] classifier voice signal failed: ' . $e->getMessage());
+            return [$category, $flags];
+        }
+
+        if ($seconds < self::VOICE_HOLD_MIN_SECONDS) {
+            return [$category, $flags];
+        }
+
+        if ($category === PlayerClassification::CATEGORY_AT_RISK) {
+            $flags['voice_hold'] = true;
+            $category = PlayerClassification::CATEGORY_ACTIVE;
+        } else {
+            $flags['on_comms'] = true;
+        }
+
+        return [$category, $flags];
+    }
+
+    /**
      * Detect a director who is in the corp + logging in (so doesn't trip
      * the inactive-director path) yet has zero director-attributed wallet
      * actions over the trailing window. Operators flagged this as the
@@ -866,30 +968,18 @@ class ClassifierService
         if (!($attribution['available'] ?? false)) {
             return false;
         }
-        $rows = $attribution['data'] ?? null;
-        if ($rows === null) {
-            return false;
-        }
-        // CWM may return either a flat array of rows, or a wrapper with
-        // ['rows' => [...]] / ['attributions' => [...]]. Normalize.
-        if (is_object($rows)) {
-            $rows = (array) $rows;
-        }
-        if (isset($rows['rows']) && is_array($rows['rows'])) {
-            $rows = $rows['rows'];
-        } elseif (isset($rows['attributions']) && is_array($rows['attributions'])) {
-            $rows = $rows['attributions'];
-        }
-        if (!is_array($rows)) {
-            return false;
-        }
+        // The people CWM could tie a payment to are under 'directors'. An
+        // answer without that list is treated as unknown rather than read as
+        // nobody: matching against the wrong level of it finds no character at
+        // all, which calls every director silent.
+        $rows = $this->fieldVal($attribution['data'] ?? null, 'directors');
 
         // No attributed rows AT ALL for the corp means we can't tell "this
         // director did nothing" from "there's no attribution data" (CWM not
         // synced yet, or nobody in the corp cleared the ISK floor in the
         // window). Flagging on that fired a false alert for EVERY director at
         // once, so an empty result set is treated as "unknown", not "silent".
-        if (empty($rows)) {
+        if (!is_array($rows) || $rows === []) {
             return false;
         }
 
@@ -899,9 +989,7 @@ class ClassifierService
         }
 
         foreach ($rows as $row) {
-            $rowCharId = (int) ($this->fieldVal($row, 'character_id')
-                ?? $this->fieldVal($row, 'attributed_character_id')
-                ?? 0);
+            $rowCharId = (int) ($this->fieldVal($row, 'character_id') ?? 0);
             if ($rowCharId > 0 && in_array($rowCharId, $playerCharacterIds, true)) {
                 // Director has at least one attributed action — not silent.
                 return false;
@@ -909,6 +997,23 @@ class ClassifierService
         }
 
         return true;
+    }
+
+    /**
+     * Is any character of this account on the alliance-tax list in Settings?
+     * The whole account is let off then, as on the wallet anomaly board.
+     */
+    private function paysTaxToAlliance($characters): bool
+    {
+        $listed = app(CorpStatusService::class)->allianceTaxExemptChars();
+
+        foreach ($characters as $char) {
+            if (isset($listed[(int) ($char->character_id ?? 0)])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -930,17 +1035,20 @@ class ClassifierService
 
     /**
      * Publish hr.player.flagged_wallet_* events for each wallet flag that
-     * just newly fired. Dedup is per (user, corp, day) via the history
-     * service — a player who stays "stalled" across many cron runs only
-     * emits the event once per day.
+     * just newly fired. A flag the last pass already left on the player has
+     * been said: these rest on months of wallet data, so they stand for weeks,
+     * and a line a night buries the rest of the member's history. The per-day
+     * check on top covers a flag that comes and goes between passes.
      *
      * @param  array<string,bool>  $flags
+     * @param  array<string>  $priorFlags  flags the last pass left on the player
      */
     private function emitWalletFlagEvents(
         int $userId,
         int $corporationId,
         PlayerClassification $classification,
-        array $flags
+        array $flags,
+        array $priorFlags = []
     ): void {
         if (empty($flags)) {
             return;
@@ -954,6 +1062,9 @@ class ClassifierService
 
         foreach ($eventMap as $flagKey => $eventName) {
             if (empty($flags[$flagKey])) {
+                continue;
+            }
+            if (in_array($flagKey, $priorFlags, true)) {
                 continue;
             }
             if ($this->historyEventRecordedToday($eventName, $userId, $corporationId)) {

@@ -138,7 +138,7 @@ class VersionChecker
             }
         }
 
-        return [(string) config('hr-manager.version', '0.0.0'), 'config'];
+        return [(string) config('hr-manager.general.version', '0.0.0'), 'config'];
     }
 
     protected function looksLikeDevBranch(string $version): bool
@@ -158,7 +158,7 @@ class VersionChecker
                     'verify'          => true,
                     'headers'         => [
                         'Accept'     => 'application/json',
-                        'User-Agent' => 'SeAT-HrManager/' . config('hr-manager.version', 'unknown'),
+                        'User-Agent' => 'SeAT-HrManager/' . config('hr-manager.general.version', 'unknown'),
                     ],
                 ]);
 

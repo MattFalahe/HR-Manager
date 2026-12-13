@@ -260,7 +260,9 @@ class PlayerProfileWarmer
         $parts[] = $maxOf('character_wallet_journals', 'date');
         $parts[] = $maxOf('mining_ledger', 'date');
         $parts[] = $maxOf('blueprint_requests', 'created_at');
-        $parts[] = $maxOf('buyback_contracts', 'updated_at');
+        // HR's own copy, which is what the buyback panel is built from. Buyback
+        // Manager keys its contracts on issuer_id, not character_id.
+        $parts[] = $maxOf('hr_manager_buyback_activity', 'updated_at');
 
         return md5(implode('|', array_map(fn ($p) => (string) $p, $parts)));
     }

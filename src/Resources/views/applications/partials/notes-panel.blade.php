@@ -1,4 +1,6 @@
-{{-- Notes Panel - Reusable for applications and members --}}
+{{-- Notes Panel - Reusable for applications and members.
+     An application also passes $noteHandlerIds (who is handling it) and
+     $noteWebhook (whether a webhook takes the pings), for the ping button. --}}
 <div class="card card-dark mb-3">
     <div class="card-header">
         <h3 class="card-title">
@@ -24,8 +26,27 @@
                     <span class="float-right">@hrDate($note->created_at)</span>
                 </div>
                 <div class="note-content">{{ $note->content }}</div>
-                @if($note->author_id === auth()->user()->id)
+                @php
+                    $viewerId = (int) auth()->user()->id;
+                    $toPing = $note->is_private ? [] : array_diff(
+                        array_map('intval', $noteHandlerIds ?? []),
+                        [$viewerId, (int) $note->author_id]
+                    );
+                @endphp
+                @if($toPing || (int) $note->author_id === $viewerId)
                     <div class="mt-2">
+                @endif
+                @if($toPing)
+                        <form method="POST" action="{{ route('hr-manager.notes.ping', $note->id) }}" class="d-inline">
+                            @csrf
+                            <button type="submit" class="btn btn-sm btn-hr-secondary btn-icon"
+                                    {{ ($noteWebhook ?? false) ? '' : 'disabled' }}
+                                    title="{{ ($noteWebhook ?? false) ? trans('hr-manager::notes.ping_title') : trans('hr-manager::notes.ping_no_webhook') }}">
+                                <i class="fas fa-bell"></i> {{ trans('hr-manager::notes.ping_handlers') }}
+                            </button>
+                        </form>
+                @endif
+                @if((int) $note->author_id === $viewerId)
                         <form method="POST" action="{{ route('hr-manager.notes.destroy', $note->id) }}" class="d-inline"
                               onsubmit="return confirm(@js(trans('hr-manager::notes.confirm_delete')))">
                             @csrf
@@ -34,6 +55,8 @@
                                 <i class="fas fa-trash"></i>
                             </button>
                         </form>
+                @endif
+                @if($toPing || (int) $note->author_id === $viewerId)
                     </div>
                 @endif
             </div>
@@ -89,4 +112,16 @@
         </div>
     </div>
 </div>
+@endpush
+
+@push('javascript')
+<script>
+// Bootstrap puts the backdrop on <body>; a dialog left inside SeAT's
+// content wrapper can end up under it and take no clicks.
+$(document).on('show.bs.modal', '#addNoteModal', function () {
+    if (!$(this).parent().is('body')) {
+        $(this).appendTo('body');
+    }
+});
+</script>
 @endpush

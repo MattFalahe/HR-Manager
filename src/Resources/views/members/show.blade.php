@@ -10,13 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     <div class="row">
         {{-- Main Content --}}
         <div class="col-md-8">
@@ -119,7 +112,7 @@
                                         {{-- The player profile keys on SeAT user_id, not identity.id.
                                              Only link when this identity is linked to a SeAT user. --}}
                                         @if(($playerIdentity->seat_user_id ?? 0) > 0)
-                                        <a href="{{ route('hr-manager.players.show', ['id' => $playerIdentity->seat_user_id]) }}"
+                                        <a href="{{ route('hr-manager.players.show', ['id' => $playerIdentity->seat_user_id, 'corporation_id' => $corporationId]) }}"
                                            class="btn btn-sm btn-hr-secondary btn-icon"
                                            title="{{ trans('hr-manager::members.player_identity_help') }}">
                                             <i class="fas fa-user-circle"></i>
@@ -203,11 +196,11 @@
                                 <div class="stat-label">{{ trans('hr-manager::members.total_mining_tax') }} (ISK)</div>
                             </div>
                             <div class="stat-item">
-                                <div class="stat-value">{{ number_format($assessment->tax_compliance_pct, 1) }}%</div>
+                                <div class="stat-value">{{ $compliancePct !== null ? number_format($compliancePct, 1) . '%' : '-' }}</div>
                                 <div class="stat-label">{{ trans('hr-manager::members.compliance_rate') }}</div>
                             </div>
                             <div class="stat-item">
-                                <div class="stat-value" title="{{ number_format($assessment->total_ratting_income, 0) }} ISK">{{ $iskShort($assessment->total_ratting_income) }}</div>
+                                <div class="stat-value" title="{{ number_format($corpCut, 0) }} ISK">{{ $iskShort($corpCut) }}</div>
                                 <div class="stat-label">{{ trans('hr-manager::members.total_ratting_income') }} (ISK)</div>
                             </div>
                             <div class="stat-item">

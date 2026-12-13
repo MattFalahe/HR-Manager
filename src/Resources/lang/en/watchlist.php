@@ -86,7 +86,6 @@ return [
     'alliance_scope_label'   => 'Alliance scope (optional)',
     'alliance_scope_help'    => 'When set, the entry applies across every corp in this alliance. Every corp in the alliance sees the warning during application review.',
     'alliance_id_placeholder' => 'Alliance ID (numeric)',
-    'alliance_scope'         => 'Alliance',
     'policy_heading'         => 'Notification policy',
     'notify_on_corp_match'   => 'Notify when char appears in a managed corp',
     'notify_on_alliance_match' => 'Notify when char appears in a managed alliance',

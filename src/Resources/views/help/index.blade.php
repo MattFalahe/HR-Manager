@@ -5,6 +5,331 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+<style>
+    /* While searching, every section is open, so a match anywhere shows. */
+    .hr-manager-wrapper .help-content.help-searching .help-section {
+        display: block;
+    }
+
+    /* What's New is the whole major version; Recent changes is what the latest
+       update did. They sit on the page itself, not inside a dark card, so the
+       tints are opaque: a see-through one turns pale on a light SeAT theme and
+       the light text on it can hardly be read. */
+    .hr-manager-wrapper .whats-new-box,
+    .hr-manager-wrapper .recent-changes-box {
+        border-radius: 8px;
+        padding: 15px 20px;
+        margin: 0 0 20px;
+        color: #d1d5db !important;
+    }
+
+    .hr-manager-wrapper .whats-new-box {
+        background: linear-gradient(135deg, #2c4848 0%, #2c4650 100%);
+        border-left: 4px solid #28a745;
+    }
+
+    .hr-manager-wrapper .recent-changes-box {
+        background: linear-gradient(135deg, #36425f 0%, #343951 100%);
+        border-left: 4px solid #667eea;
+    }
+
+    .hr-manager-wrapper .whats-new-box h4,
+    .hr-manager-wrapper .recent-changes-box h4 {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0 0 10px;
+        font-size: 1.25rem;
+    }
+
+    .hr-manager-wrapper .whats-new-box h4 { color: #51cf66 !important; }
+    .hr-manager-wrapper .recent-changes-box h4 { color: #8b9cf7 !important; }
+
+    .hr-manager-wrapper .whats-new-tag,
+    .hr-manager-wrapper .recent-changes-tag {
+        font-size: 0.6em;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        border-radius: 20px;
+        padding: 3px 12px;
+    }
+
+    .hr-manager-wrapper .whats-new-tag {
+        color: #b7f7c8 !important;
+        background: rgba(40, 167, 69, 0.22);
+        border: 1px solid rgba(81, 207, 102, 0.4);
+    }
+
+    .hr-manager-wrapper .recent-changes-tag {
+        color: #c7d2fe !important;
+        background: rgba(102, 126, 234, 0.22);
+        border: 1px solid rgba(139, 156, 247, 0.4);
+    }
+
+    .hr-manager-wrapper .recent-changes-box h5 {
+        color: #8b9cf7 !important;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin: 18px 0 6px;
+    }
+
+    .hr-manager-wrapper .whats-new-box ul,
+    .hr-manager-wrapper .recent-changes-box ul {
+        margin-bottom: 0;
+        padding-left: 20px;
+    }
+
+    .hr-manager-wrapper .whats-new-box li,
+    .hr-manager-wrapper .whats-new-box p,
+    .hr-manager-wrapper .recent-changes-box li,
+    .hr-manager-wrapper .recent-changes-box p {
+        color: #d1d5db !important;
+    }
+
+    .hr-manager-wrapper .whats-new-box li,
+    .hr-manager-wrapper .recent-changes-box li {
+        margin-bottom: 8px;
+    }
+
+    .hr-manager-wrapper .whats-new-box strong,
+    .hr-manager-wrapper .recent-changes-box strong {
+        color: #e2e8f0 !important;
+    }
+
+    .hr-manager-wrapper .whats-new-box a,
+    .hr-manager-wrapper .recent-changes-box a {
+        color: #a5b4fc !important;
+    }
+
+    .hr-manager-wrapper .recent-changes-box details {
+        margin-top: 18px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(139, 156, 247, 0.25);
+    }
+
+    .hr-manager-wrapper .recent-changes-box summary {
+        color: #8b9cf7 !important;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    /* Marks what the latest release adds. The next release takes these off and
+       puts its own on. */
+    .hr-manager-wrapper .hr-new-badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 10px;
+        background: #1e7e34;
+        color: #ffffff !important;
+        font-size: 0.7rem;
+        font-weight: 700;
+        line-height: 1.4;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+    /* Features and plugins that need another plugin. Red: a crucial plugin is
+       missing. Yellow: only an optional one is missing. Each pulses a few times
+       as it comes into view and then stays marked, so it is noticed without
+       blinking beside the text being read. */
+    .hr-manager-wrapper .help-card h4.eco-heading {
+        margin-top: 30px;
+    }
+
+    .hr-manager-wrapper .eco-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+        gap: 15px;
+        margin: 20px 0 0;
+    }
+
+    .hr-manager-wrapper .eco-box {
+        overflow: hidden;
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid rgba(102, 126, 234, 0.3);
+        background: rgba(102, 126, 234, 0.1);
+    }
+
+    .hr-manager-wrapper .eco-box > i {
+        font-size: 2rem;
+        color: #667eea;
+        margin-bottom: 10px;
+    }
+
+    .hr-manager-wrapper .eco-box h5 {
+        margin: 0 0 8px;
+        font-size: 1.05rem;
+    }
+
+    .hr-manager-wrapper .eco-box p {
+        font-size: 0.9rem;
+        margin: 0;
+    }
+
+    .hr-manager-wrapper .eco-box p + p {
+        margin-top: 10px;
+    }
+
+    .hr-manager-wrapper .eco-hub {
+        grid-column: 1 / -1;
+    }
+
+    .hr-manager-wrapper .eco-on {
+        border-color: rgba(28, 200, 138, 0.55);
+    }
+
+    .hr-manager-wrapper .eco-red {
+        border: 2px solid #dc3545;
+        background: rgba(220, 53, 69, 0.12);
+    }
+
+    .hr-manager-wrapper .eco-yellow {
+        border: 2px solid #ffc107;
+        background: rgba(255, 193, 7, 0.1);
+    }
+
+    .hr-manager-wrapper .eco-red > i { color: #f87171; }
+    .hr-manager-wrapper .eco-yellow > i { color: #fbbf24; }
+
+    /* The tint darkens the box enough that the usual grey falls below readable
+       contrast, on yellow most of all. */
+    .hr-manager-wrapper .eco-red h5,
+    .hr-manager-wrapper .eco-yellow h5 {
+        color: #f9fafb !important;
+    }
+
+    .hr-manager-wrapper .eco-red p,
+    .hr-manager-wrapper .eco-yellow p,
+    .hr-manager-wrapper .eco-box p.eco-note {
+        color: #f3f4f6 !important;
+    }
+
+    .hr-manager-wrapper .eco-box p.eco-note {
+        font-weight: 600;
+    }
+
+    .hr-manager-wrapper .eco-banner {
+        display: block;
+        margin: -15px -15px 12px;
+        padding: 5px 15px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .hr-manager-wrapper .eco-red .eco-banner {
+        background: #dc3545;
+        color: #ffffff !important;
+    }
+
+    .hr-manager-wrapper .eco-yellow .eco-banner {
+        background: #ffc107;
+        color: #1f2937 !important;
+    }
+
+    .hr-manager-wrapper .eco-tag {
+        margin-top: 10px;
+        white-space: normal;
+        text-align: left;
+    }
+
+    .hr-manager-wrapper .eco-group {
+        margin-top: 10px;
+    }
+
+    .hr-manager-wrapper .help-card p.eco-group-line {
+        color: #9ca3af !important;
+        margin-top: -4px;
+    }
+
+    .hr-manager-wrapper .eco-divider {
+        border: 0;
+        border-top: 2px dashed rgba(139, 156, 247, 0.35);
+        margin: 28px 0 18px;
+    }
+
+    .hr-manager-wrapper .eco-plugin {
+        background: rgba(0, 0, 0, 0.2);
+        border: 1px solid rgba(102, 126, 234, 0.25);
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 12px;
+    }
+
+    .hr-manager-wrapper .eco-plugin-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .hr-manager-wrapper .eco-plugin-head > i {
+        color: #667eea;
+        width: 20px;
+        text-align: center;
+    }
+
+    .hr-manager-wrapper .eco-plugin-head strong {
+        font-size: 1.05rem;
+    }
+
+    .hr-manager-wrapper .eco-badges {
+        margin-left: auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .hr-manager-wrapper .eco-badges .badge {
+        font-size: 0.8rem;
+    }
+
+    .hr-manager-wrapper .eco-plugin p {
+        margin-bottom: 6px;
+    }
+
+    .hr-manager-wrapper .eco-link {
+        color: #8b9cf7 !important;
+        font-size: 0.9rem;
+    }
+
+    .hr-manager-wrapper .eco-red.eco-pulsing,
+    .hr-manager-wrapper .badge-danger.eco-pulsing {
+        animation: hr-eco-pulse-red 1.6s ease-out 3;
+    }
+
+    .hr-manager-wrapper .eco-yellow.eco-pulsing {
+        animation: hr-eco-pulse-yellow 1.6s ease-out 3;
+    }
+
+    @keyframes hr-eco-pulse-red {
+        0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.75); }
+        70% { box-shadow: 0 0 0 12px rgba(220, 53, 69, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+    }
+
+    @keyframes hr-eco-pulse-yellow {
+        0% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.75); }
+        70% { box-shadow: 0 0 0 12px rgba(255, 193, 7, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .hr-manager-wrapper .eco-pulsing {
+            animation: none !important;
+        }
+    }
+</style>
 @endpush
 
 @section('full')
@@ -33,6 +358,12 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a href="#" class="nav-link" data-section="plugins">
+                                <i class="fas fa-puzzle-piece"></i> {{ trans('hr-manager::help.plugins') }}
+                                <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a href="#" class="nav-link" data-section="features">
                                 <i class="fas fa-star"></i> {{ trans('hr-manager::help.features') }}
                             </a>
@@ -50,7 +381,6 @@
                         <li class="nav-item">
                             <a href="#" class="nav-link" data-section="onboarding">
                                 <i class="fas fa-hand-holding-heart"></i> {{ trans('hr-manager::help.onboarding_nav') }}
-                                <span class="badge ml-1" style="background: rgba(40,167,69,0.28); color: #6ee7b7; border: 1px solid rgba(40,167,69,0.55); font-size: 0.72rem; font-weight: 700; padding: 2px 7px; vertical-align: middle;">1.0.1</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -230,7 +560,71 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>{{ trans('hr-manager::help.welcome_desc') }}</p>
                 </div>
 
-                {{-- 4. Two Faces — brand hero. Gradient frame, side-by-side
+                {{-- 4. What's New in v1 is the picture of the whole major version
+                     and never names a point release. Later updates go in the
+                     Recent changes box under it; the changelog keeps the full
+                     record. --}}
+                <div class="whats-new-box">
+                    <h4>
+                        <span><i class="fas fa-theater-masks"></i> What's New in v1</span>
+                        <span class="whats-new-tag">{{ trans('hr-manager::help.two_faces_title') }}</span>
+                    </h4>
+                    <p>Version 1 is the first HR Manager. Recruiting and looking after the people you recruited are one plugin, with one record of every player:</p>
+                    <ul>
+                        <li><strong>Recruitment pages</strong> anybody can open without a SeAT account, with your own look, your own questions and the requirements you set. Applicants follow their application through a link of their own.</li>
+                        <li><strong>A verdict on every applicant</strong> before a recruiter reads a word: corp history, age, security status, standings, kills and skills, in green, amber or red with the reasons.</li>
+                        <li><strong>Players, not characters.</strong> Everything about a person is on one page with all their alts, and stays with them when they change corp.</li>
+                        <li><strong>Corp Health</strong> sorts every player each night into active, at risk, inactive and dead weight, by how long somebody with their Discord role may stay away.</li>
+                        <li><strong>Purges with notice</strong>: reminders seven days, three days and two days ahead and on the day, the roles and squads to take back, and the record closed once the player has left.</li>
+                        <li><strong>A watch on ESI keys</strong>: you hear when a member takes theirs back, at once and loudly when it is a director.</li>
+                        <li><strong>Blacklist, whitelist and intel</strong> that cover the whole account, and speak up when one of its characters applies or joins.</li>
+                        <li><strong>A welcome for new members</strong> on Discord, held until they can see the channel it lands in.</li>
+                        <li><strong>More from the other plugins</strong>: wallet, mining, ratting, blueprints, buyback, structures and fleets all add to what you know about a member. <a href="#plugins" data-goto="plugins">Plugins &amp; Ecosystem</a> shows what this server has.</li>
+                    </ul>
+                </div>
+
+                {{-- 5. What the latest update of v1 changed that shows on screen.
+                     Earlier updates of v1 fold away inside it, until the next
+                     What's New is written. --}}
+                <div class="recent-changes-box">
+                    <h4>
+                        <span><i class="fas fa-history"></i> In this update (1.0.2)</span>
+                        <span class="recent-changes-tag">Roll Call</span>
+                    </h4>
+                    <p>
+                        The changes in this release you will notice without going looking.
+                        <a href="https://github.com/MattFalahe/HR-Manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener">The changelog</a>
+                        has the complete record.
+                    </p>
+                    <h5>New</h5>
+                    <ul>
+                        <li><strong>Former Members.</strong> A page with everybody who left: how long they stayed, where they went and what they gave the corp, kept as it was on the day they left. See <a href="#players" data-goto="players">Players &amp; Members</a>.</li>
+                        <li><strong>Game and comms time.</strong> The player profile shows when somebody last played and when they were last in Discord voice, and Corp Health &rarr; Composition who does one but not the other. Voice needs SeAT Connector and is off until you switch it on under Settings &rarr; Activity Tracking. See <a href="#corp-health" data-goto="corp-health">Corp Health</a>.</li>
+                        <li><strong>Standings have a tab of their own</strong> in Settings and go from -10 to +10. Your hostile list came over as -10 and your friendly list as +10. They can come from SeAT's own standings, with yours on top.</li>
+                        <li><strong>Donation flags</strong> for ISK sent to entities you rate badly. Off until you switch them on. Both are under <a href="#applications" data-goto="applications">Applications</a>.</li>
+                        <li><strong>Send welcome and Ping handlers.</strong> Two buttons on an application, for when you would rather do it by hand. The automatic welcome skips whoever has had theirs.</li>
+                        <li><strong>Ratting from Ratting Manager</strong> on member and player pages, with ESS and members who have no wallet token.</li>
+                    </ul>
+                    <h5>Figures that will look different</h5>
+                    <ul>
+                        <li><strong>The TAX and VTX flags work.</strong> They never showed before. TAX moves an active player to At Risk and VTX to Inactive, even one who plays every day, so Corp Health can shift on the first night.</li>
+                        <li><strong>Tax compliance is one figure everywhere.</strong> It counts the bills that are paid or late, so a bill raised today no longer makes anybody look behind.</li>
+                        <li><strong>People who left are out of every count,</strong> and somebody who took their key back and then left is noticed too. The first pass may post a list of them.</li>
+                        <li><strong>Total Ratting Income is now Corp Cut of Ratting &amp; Missions,</strong> which is what it always was. Combined income on the Wallet Audit is what the member made in the last six months.</li>
+                    </ul>
+                    <details>
+                        <summary>Earlier in v1: 1.0.1</summary>
+                        <ul>
+                            <li><strong>Welcomes for new members,</strong> switched on for each corporation under Settings &rarr; Onboarding.</li>
+                            <li><strong>Blacklist, whitelist and intel take a whole account,</strong> and a list of alts you suspect is checked as those characters turn up.</li>
+                            <li><strong>A public note on an application pings its handlers.</strong></li>
+                            <li><strong>Purges close themselves</strong> once the player has left, and say where they went.</li>
+                            <li><strong>Copy names</strong> on applications and player profiles, for checking a whole account against another list.</li>
+                        </ul>
+                    </details>
+                </div>
+
+                {{-- 6. Two Faces — brand hero. Gradient frame, side-by-side
                      face cards, three-beat motto strip. --}}
                 <div class="help-card two-faces-hero">
                     <div class="two-faces-tagline">
@@ -263,7 +657,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     </div>
                 </div>
 
-                {{-- 5. What is HR Manager? --}}
+                {{-- 7. What is HR Manager? --}}
                 <div class="help-card">
                     <h3>
                         <i class="fas fa-flag"></i>
@@ -278,11 +672,12 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     </div>
                 </div>
 
-                {{-- 6. Key Features — curated grid of the biggest capabilities
+                {{-- 8. Key Features — curated grid of the biggest capabilities
                      so operators get the at-a-glance pitch without scrolling
-                     to the Features sidebar section. Fourteen items, two columns:
+                     to the Features sidebar section. Twelve items, two columns:
                      recruitment funnel + counter-intel on the left, the director
-                     assessment console + ops on the right. --}}
+                     assessment console + ops on the right. What needs another
+                     plugin has boxes of its own under them. --}}
                 <div class="help-card">
                     <h3>
                         <i class="fas fa-star"></i>
@@ -314,10 +709,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                                 <span class="feature-icon"><i class="fas fa-user-friends"></i></span>
                                 <div><strong>{{ trans('hr-manager::help.feat_multi_handler') }}</strong><br><small>{{ trans('hr-manager::help.feat_multi_handler_desc') }}</small></div>
                             </div>
-                            <div class="feature-item">
-                                <span class="feature-icon"><i class="fas fa-history"></i></span>
-                                <div><strong>{{ trans('hr-manager::help.feat_activity_log') }}</strong><br><small>{{ trans('hr-manager::help.feat_activity_log_desc') }}</small></div>
-                            </div>
                         </div>
                         <div class="col-md-6">
                             <div class="feature-item">
@@ -341,18 +732,16 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                                 <div><strong>{{ trans('hr-manager::help.feat_titles_roles') }}</strong><br><small>{{ trans('hr-manager::help.feat_titles_roles_desc') }}</small></div>
                             </div>
                             <div class="feature-item">
-                                <span class="feature-icon"><i class="fas fa-wallet"></i></span>
-                                <div><strong>{{ trans('hr-manager::help.feat_wallet') }}</strong><br><small>{{ trans('hr-manager::help.feat_wallet_desc') }}</small></div>
-                            </div>
-                            <div class="feature-item">
-                                <span class="feature-icon"><i class="fas fa-puzzle-piece"></i></span>
-                                <div><strong>{{ trans('hr-manager::help.feat_ecosystem') }}</strong><br><small>{{ trans('hr-manager::help.feat_ecosystem_desc') }}</small></div>
+                                <span class="feature-icon"><i class="fas fa-history"></i></span>
+                                <div><strong>{{ trans('hr-manager::help.feat_activity_log') }}</strong><br><small>{{ trans('hr-manager::help.feat_activity_log_desc') }}</small></div>
                             </div>
                         </div>
                     </div>
+
+                    @include('hr-manager::help.partials.ecosystem-features')
                 </div>
 
-                {{-- 7. Quick Links + Support — standalone card so the
+                {{-- 9. Quick Links + Support — standalone card so the
                      buttons get their own visual real-estate at the end
                      of the overview. --}}
                 <div class="help-card">
@@ -461,6 +850,13 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         {{ trans('hr-manager::help.getting_started_tip') }}
                     </div>
                 </div>
+            </div>
+
+            {{-- ============================================================
+                 PLUGINS & ECOSYSTEM
+                 ============================================================ --}}
+            <div id="plugins" class="help-section">
+                @include('hr-manager::help.partials.ecosystem-plugins')
             </div>
 
             {{-- ============================================================
@@ -658,7 +1054,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4>
                         {{ trans('hr-manager::help.feat_w_altclaims_heading') }}
-                        <span class="badge ml-1" style="background: rgba(40,167,69,0.28); color: #6ee7b7; border: 1px solid rgba(40,167,69,0.55); font-size: 0.78rem; font-weight: 700; padding: 3px 9px; vertical-align: middle;">1.0.1</span>
                     </h4>
                     <p>{!! trans('hr-manager::help.feat_w_altclaims_body') !!}</p>
 
@@ -1037,9 +1432,73 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>Skill points</strong> (skills scope) against a guideline.</li>
                         <li><strong>Implants</strong> (clones scope): an established main vs a throwaway clean clone.</li>
                         <li><strong>Current-corp roles</strong> (corp-roles scope): a Director elsewhere is flagged amber (awox / intel risk + seniority).</li>
-                        <li><strong>Standings</strong> (contacts scope): flags an applicant <strong>blue to an entity you mark hostile</strong>. The hostile / friendly reference is either SeAT's Standings Builder or your own alliance/corp lists, with a corp-vs-alliance precedence toggle. Inert until you pick a source.</li>
+                        <li><strong>Standings</strong> (contacts scope): flags an applicant <strong>blue to an entity you rate badly</strong>. Configured in <strong>Settings &rarr; Standings</strong> (see below). Inert until you pick a source.</li>
                     </ul>
-                    <p>Tune everything in <strong>Settings &rarr; Assessment</strong>: the thresholds (hopper count, NPC-park days, min tenure, age, SP, security floor) and the standings source + precedence. The optional scopes themselves are requested through your <strong>recruitment SSO profile</strong> (Settings &rarr; SSO &amp; Scopes lists which are present, alongside the optional intel-scope tier).</p>
+                    <p>Tune the thresholds in <strong>Settings &rarr; Assessment</strong> (hopper count, NPC-park days, min tenure, age, SP, security floor). The optional scopes themselves are requested through your <strong>recruitment SSO profile</strong> (Settings &rarr; SSO &amp; Scopes lists which are present, alongside the optional intel-scope tier).</p>
+                </div>
+
+                {{-- Standings — own settings tab since 1.0.2, and now numeric --}}
+                <div class="help-card">
+                    <h3>
+                        <i class="fas fa-handshake-slash"></i> Standings
+                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                    </h3>
+                    <p><strong>Settings &rarr; Standings</strong> holds your corp's view of who is hostile <em>and how hostile</em>, on EVE's own scale: <strong>-10 terrible, -5 bad, 0 neutral, +5 good, +10 excellent</strong>. It feeds the assessment's contact check, and anything else in HR that needs to know what you think of an entity.</p>
+                    <p>Standings used to be a sub-form on the Assessment tab holding four flat lists of IDs, which could only ever answer <em>hostile: yes or no</em>. They now carry a real value, and have their own tab.</p>
+
+                    <h4>Where the values come from</h4>
+                    <ul>
+                        <li><strong>Off</strong> — nothing is rated and the standings check does not run.</li>
+                        <li><strong>SeAT</strong> — a Standings Builder profile (SeAT's own <em>Tools &rarr; Standings</em>), used exactly as it stands.</li>
+                        <li><strong>HR</strong> — the list on this tab only.</li>
+                        <li><strong>Hybrid</strong> — SeAT as the baseline with HR overriding it <em>per entity</em>. This is the useful shape for most corps: you are not maintaining a parallel list, only the handful of entities where your corp's view differs from your alliance's. Overrides work <strong>downward</strong> too, so something your alliance rates terrible can be set neutral locally and stop generating flags.</li>
+                    </ul>
+                    <p>Two precedences, and they are easy to confuse. The <strong>source</strong> precedence is HR over SeAT, and only applies in hybrid mode. The <strong>conflict</strong> precedence (also on this tab) is about one entity: when a corp and its alliance are rated differently, which verdict wins for a member of that corp.</p>
+
+                    <h4>Building the list</h4>
+                    <ul>
+                        <li>Paste entities <strong>one per line</strong>, IDs and names mixed freely, and they all take the value you pick. Names must match exactly (case does not matter) — a standings list built from fuzzy matches would be quietly wrong in exactly the way that matters.</li>
+                        <li>Type is <strong>auto-detected</strong>. Pick one manually only for IDs that cannot be looked up, for instance while ESI is unreachable. If you pick a type and the entity turns out to be something else, it is filed under what it really is and the save message tells you — an entry filed under the wrong category silently never matches anything.</li>
+                        <li>Adding an entity that is already listed <strong>changes its value</strong> rather than duplicating it.</li>
+                        <li>Select rows to <strong>revalue or remove in bulk</strong>. The filter box narrows the table, and "select all" only takes the rows currently shown.</li>
+                        <li>In hybrid mode each row shows the <strong>SeAT baseline</strong> beside your value, marked when you have overridden it.</li>
+                    </ul>
+
+                    <h4>Upgrading from the old lists</h4>
+                    <p>Your four existing lists were carried over automatically the first time HR ran after the update: <strong>hostile entries became -10</strong> and <strong>friendly entries became +10</strong>, on the reasoning that typing an entity into a list called <em>hostile</em> is a deliberate act rather than a shrug. Nothing you had set by hand was overwritten, and the old settings were left in place untouched. Entries arrive with an ID and no name; the <strong>Resolve missing names</strong> button on the tab fills them in.</p>
+                </div>
+
+                {{-- Donation flags --}}
+                <div class="help-card">
+                    <h3>
+                        <i class="fas fa-user-secret"></i> Donation flags
+                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                    </h3>
+                    <p>Once standings are set up, HR can watch for <strong>direct ISK transfers</strong> between your members and entities you rate badly. Off by default; the switch is on the <strong>Standings</strong> tab, because the check is meaningless without a standings source.</p>
+
+                    <h4>What counts</h4>
+                    <p>Only <code>player_donation</code>: a wallet-to-wallet transfer with nothing given back. Contracts and market trades are deliberately excluded, because trading with a hostile entity is ordinary commerce and would bury the signal in noise. Someone handing ISK to an entity you rate terrible is a small, specific thing worth a look.</p>
+                    <p>You set the <strong>ISK floor</strong> for each tier and <strong>which ratings count</strong> (terrible only, or bad and worse). Only the hostile steps are offered: flagging transfers to entities you rate neutral or better would flag ordinary trade.</p>
+
+                    <h4>The two tiers</h4>
+                    <ul>
+                        <li><strong>Before they joined</strong> &mdash; a fact on the record, not something they did to you. Shown plainly, and usually worth a higher ISK floor to keep old noise out.</li>
+                        <li><strong>Since they joined</strong> &mdash; highlighted in amber. This is the one that means something.</li>
+                    </ul>
+                    <p>The join date is <strong>account-level</strong>, taken the same way the profile takes tenure: the longest current stint across the whole account. Someone who joined on their main a year ago and brings an alt in today has been inside for a year, and grading that alt's transfers as though they were a fresh recruit would read the timeline backwards. A transfer with no known join date stays in the lower tier, because guessing the accusing tier from missing data is the wrong way to be wrong.</p>
+
+                    <h4>Reading a flag</h4>
+                    <p>Flags appear on the <strong>player profile</strong>, and they are an <strong>observation, not an accusation</strong>. Members trade with people the corp dislikes for entirely ordinary reasons; the value is in seeing a pattern, not in any single row. A character is rarely on a standings list by name, so where the rating was inherited the badge says whether it came from their <em>corp</em> or their <em>alliance</em>.</p>
+                    <p>Each row also freezes <strong>what HR knew when it looked</strong>. EVE's API exposes who someone is affiliated with <em>now</em> and never who they flew for on the day of a transfer, so a standing resolved today cannot honestly be re-applied to a two-year-old donation. Rather than silently rewriting its own history every time an alliance changes hands, a flag records the value it was judged against and when that judgement was made.</p>
+
+                    <h4>Cost, and the first run</h4>
+                    <p>A nightly scan writes the findings and every surface reads them. Nothing touches the wallet journal on a page render, which on a real corp is one of the largest tables SeAT holds. Each pass reads only journal rows newer than the last one, so the steady state is a handful of indexed queries per member with a wallet token.</p>
+                    <p>The exception is the <strong>first pass after switching it on</strong>, which reads each member's journal from the beginning once. On a large corp that takes a while. Run <code>hr-manager:scan-donations</code> by hand to start it, and pass <code>--limit</code> to spread it over several nights. The tab shows how many members are still on their first pass, so a half-built list is never mistaken for a finished one.</p>
+
+                    <h4>When you change the rules</h4>
+                    <p>The scan never revisits a transfer it has already declined to flag, which is what keeps it cheap. So changing what counts <strong>rebuilds</strong> rather than patches: raise a floor or widen which ratings count, and the existing findings are cleared so the next scan re-derives everything under the new rules. Otherwise one list would hold findings from two different sets of criteria with no way to tell which row followed which.</p>
+                    <p>Editing the <strong>standings list itself</strong> has the same effect but happens on a different form, so HR cannot detect it. Use <strong>Rescan all history</strong> on the Standings tab after adding entities you want applied to past transfers.</p>
+                    <p>If ESI is unreachable mid-scan and a counterparty cannot be identified, the scan <strong>holds its position</strong> for that member and retries on the next pass, rather than moving past transfers it was never able to judge.</p>
                 </div>
             </div>
 
@@ -1054,7 +1513,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 <div class="help-card">
                     <h3>
                         <i class="fas fa-hand-holding-heart"></i> {{ trans('hr-manager::help.onboarding_title') }}
-                        <span class="badge ml-1" style="background: rgba(40,167,69,0.28); color: #6ee7b7; border: 1px solid rgba(40,167,69,0.55); font-size: 0.78rem; font-weight: 700; padding: 3px 9px; vertical-align: middle;">1.0.1</span>
                     </h3>
                     <p>{!! trans('hr-manager::help.onboarding_intro') !!}</p>
 
@@ -1063,6 +1521,9 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4>{{ trans('hr-manager::help.onboarding_when_title') }}</h4>
                     <p>{!! trans('hr-manager::help.onboarding_when_body') !!}</p>
+
+                    <h4>{{ trans('hr-manager::help.onboarding_manual_title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <p>{!! trans('hr-manager::help.onboarding_manual_body') !!}</p>
 
                     <h4>{{ trans('hr-manager::help.onboarding_setup_title') }}</h4>
                     <ol>
@@ -1221,6 +1682,44 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>With Buyback Manager installed, the <strong>Economy</strong> tab carries a buyback card (ISK credited to the corp + top contributors) and the player profile a buyback panel. Each corp's buyback is valued by a <strong>per-corp policy</strong> (Settings → Buyback Contribution): <strong>Direct corp / Community / Personal</strong> with a weight, and an alt or holding corp's buyback can be credited to your main corp as support. A recent counted contribution also acts as a positive classifier signal — a <code>buyback_hold</code> badge that holds a borderline at-risk member at active, like the blueprint modifier.</p>
                 </div>
 
+                {{-- Game and comms tracking (EVE sessions always; voice needs SeAT Connector) --}}
+                <div class="help-card">
+                    <h3><i class="fas fa-headset"></i> Game and comms tracking <span style="font-size:0.7rem; opacity:0.7;">(voice needs SeAT Connector)</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>HR keeps a history of when members play EVE and when they sit in Discord voice. The player profile gets a <strong>Game and comms time</strong> panel (last in EVE, last in voice, hours in each over 7 and 30 days), and the Corp Health <strong>Composition</strong> tab splits the roster into <strong>playing and on comms</strong>, <strong>playing, not on comms</strong>, <strong>on comms, not playing</strong>, and <strong>neither</strong>, with the two middle groups listed by name. Everything is per human: all of a player's characters count together, so time on an alt is time played.</p>
+
+                    <h4>Where the data comes from</h4>
+                    <ul>
+                        <li><strong>EVE</strong> is copied out of the online status SeAT already keeps for each character, so it costs no ESI calls of its own. A character needs the <code>esi-location.read_online.v1</code> scope. SeAT refreshes that status about once an hour, so a short session between two refreshes can be missed, and a session's end is the last time the character was seen online, not the exact logout. On by default.</li>
+                        <li><strong>Discord voice</strong> is read by asking Discord, once per interval for every member linked through SeAT Connector, whether they are in a voice channel. It borrows the bot SeAT Connector already runs, so there is no second bot to set up. Off by default: switch it on under <strong>Settings &rarr; Activity Tracking</strong>. Members are not told individually, so say in your corp rules that voice presence is recorded.</li>
+                    </ul>
+
+                    <h4>Choosing a poll interval</h4>
+                    <p>The bot token is shared with SeAT Connector, so HR holds itself to <strong>10 requests a second</strong>, a fifth of Discord's 50-a-second limit for a bot, and each minute's slice of members has to finish inside 50 seconds. The table keeps 40% of that in reserve. Discord does not publish the limit for this endpoint; after the first poll HR reads the figure Discord reports and uses it if it is lower, and the Settings page shows the advice for your own member count.</p>
+                    <table class="table table-dark">
+                        <thead>
+                            <tr><th>Interval</th><th>Linked Discord accounts it handles</th><th>Typical fit</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>5 minutes</td><td>up to 1,500</td><td>A corp, or a small alliance. The default.</td></tr>
+                            <tr><td>10 minutes</td><td>up to 3,000</td><td>A mid-sized alliance</td></tr>
+                            <tr><td>15 minutes</td><td>up to 4,500</td><td>A large alliance</td></tr>
+                            <tr><td>20 / 30 / 60 minutes</td><td>up to 6,000 / 9,000 / 18,000</td><td>Coalition-sized SeAT installs</td></tr>
+                        </tbody>
+                    </table>
+                    <p>A longer interval makes voice hours coarser (each sample stands for one interval), not wrong. A member in voice for less than one interval can be missed entirely.</p>
+
+                    <div class="warning-box">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <strong>Give the bot View Channel and Connect on your voice channels.</strong>
+                        In a channel the bot cannot see, Discord still says the member is in voice but refuses to say which channel, and every refusal counts toward Discord's limit of 10,000 refused requests per ten minutes, past which it temporarily bans the server's IP. That ban would stop SeAT Connector as well. HR counts refusals and pauses polling at half that limit, and inside the intervals above it cannot reach it even if every member were hidden, but granting the permissions keeps channel names visible and the count at zero.
+                    </div>
+
+                    <h4>Classification</h4>
+                    <p>Logins read with each member's own token count as activity too, so a corp without a director token no longer looks idle to the classifier. With <strong>Let voice time count</strong> on (the default once voice is enabled), an hour or more in voice in the recent half of a tier's threshold holds an at-risk member at active, shown as a <strong>VC</strong> badge, the same way the blueprint and buyback signals do. On an inactive or dead-weight member, recent voice time only adds a <strong>COM</strong> note so you can see they are still around on comms; it never changes their category.</p>
+
+                    <p class="text-muted"><small>Sessions are kept for 180 days by default (90 days to two years, in Settings) and pruned by the daily <code>hr-manager:cleanup</code> run. The Diagnostic page's Settings Health tab shows the last poll, the measured Discord limit and anything that stopped a run.</small></p>
+                </div>
+
                 {{-- Wallet Insights cluster --}}
                 <div class="help-card">
                     <h3><i class="fas fa-coins"></i> {{ trans('hr-manager::help.wi_title') }}</h3>
@@ -1348,6 +1847,18 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>"View in SeAT" deep-links</strong>: one-click <em>Sheet / Wallet / Mail / Assets / Skills</em> buttons under the character header open SeAT's own character pages in a new tab. Unlike the recruiter-access panel on applications, <strong>no temporary grant is attached</strong> &mdash; the Members profile is already director-tier, and SeAT's own permission middleware governs each page on click. Shown for registered characters only.</li>
                     </ul>
                 </div>
+
+                <div class="help-card">
+                    <h3><i class="fas fa-user-clock"></i> {{ trans('hr-manager::former.title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>Everybody who used to be in your corporations, one row per person with their characters inside it. Directors find it in the menu next to Members and Players.</p>
+                    <ul>
+                        <li><strong>Kept as it was on the day they left.</strong> Leavers often take their ESI key back on the way out, so the record is taken then and never worked out again: how long they were in, where they went, whether they left or were purged, their tier and status, and what they paid in and mined while they were there. It says so when the key was already gone.</li>
+                        <li><strong>Somebody who comes back</strong> drops off the page and shows under Members and Players again. The old record stays, so a third stint has three of them.</li>
+                        <li><strong>Notes and intel</strong> about them are on the same page.</li>
+                        <li><strong>People who left before this page existed</strong> are not on it until you run <code>hr-manager:backfill-member-archives</code>. It puts together what SeAT still has and marks each one as reconstructed, because most figures are usually gone by then.</li>
+                    </ul>
+                    <p><strong>Leaving is noticed without a key.</strong> SeAT's member list only moves while a director of the corp has a working key. For members SeAT can no longer follow, HR asks EVE's public corporation history, so somebody who took their key back and then left is recorded with the day it really happened. Several found at once arrive as one message.</p>
+                </div>
             </div>
 
             {{-- ============================================================
@@ -1425,7 +1936,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4>
                         <i class="fas fa-comments"></i> {{ trans('hr-manager::help.handler_note_title') }}
-                        <span class="badge ml-1" style="background: rgba(40,167,69,0.28); color: #6ee7b7; border: 1px solid rgba(40,167,69,0.55); font-size: 0.78rem; font-weight: 700; padding: 3px 9px; vertical-align: middle;">1.0.1</span>
                     </h4>
                     <p>{!! trans('hr-manager::help.handler_note_body') !!}</p>
 
@@ -1452,27 +1962,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h3><i class="fas fa-plug"></i> {{ trans('hr-manager::help.integrations_title') }}</h3>
                     <p>{!! trans('hr-manager::help.integrations_intro') !!}</p>
 
-                    <table class="table table-dark">
-                        <thead>
-                            <tr>
-                                <th>{{ trans('hr-manager::help.col_plugin') }}</th>
-                                <th>{{ trans('hr-manager::help.col_provides') }}</th>
-                                <th>{{ trans('hr-manager::help.col_fallback') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td><strong>Manager Core</strong></td><td>{{ trans('hr-manager::help.int_mc_provides') }}</td><td>{{ trans('hr-manager::help.int_mc_fallback') }}</td></tr>
-                            <tr><td><strong>Mining Manager</strong></td><td>{{ trans('hr-manager::help.int_mm_provides') }}</td><td>{{ trans('hr-manager::help.int_mm_fallback') }}</td></tr>
-                            <tr><td><strong>Corp Wallet Manager</strong></td><td>{{ trans('hr-manager::help.int_cwm_provides') }}</td><td>{{ trans('hr-manager::help.int_cwm_fallback') }}</td></tr>
-                            <tr><td><strong>Blueprint Manager</strong></td><td>{{ trans('hr-manager::help.int_bp_provides') }}</td><td>{{ trans('hr-manager::help.int_bp_fallback') }}</td></tr>
-                            <tr><td><strong>Structure Manager</strong></td><td>{{ trans('hr-manager::help.int_sm_provides') }}</td><td>{{ trans('hr-manager::help.int_sm_fallback') }}</td></tr>
-                            <tr><td><strong>Buyback Manager</strong></td><td>Buyback contribution — offers + completed contracts, valued by a per-corp policy, on the player Buyback panel and the Corp Health → Economy card; a recent counted contribution becomes a positive <code>buyback_hold</code> classifier signal</td><td>Panel + card hidden; no buyback signal</td></tr>
-                            <tr><td><strong>SeAT Broadcast</strong></td><td>{{ trans('hr-manager::help.int_broadcast_provides') }}</td><td>{{ trans('hr-manager::help.int_broadcast_fallback') }}</td></tr>
-                            <tr><td><strong>SeAT Connector</strong></td><td>{{ trans('hr-manager::help.int_connector_provides') }}</td><td>{{ trans('hr-manager::help.int_connector_fallback') }}</td></tr>
-                            <tr><td><strong>zKillboard</strong></td><td>{{ trans('hr-manager::help.int_zkill_provides') }}</td><td>{{ trans('hr-manager::help.int_zkill_fallback') }}</td></tr>
-                        </tbody>
-                    </table>
-
                     <div class="info-box">
                         <i class="fas fa-info-circle"></i>
                         {!! trans('hr-manager::help.integrations_principle') !!}
@@ -1481,16 +1970,16 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                 <div class="help-card">
                     <h3><i class="fas fa-project-diagram"></i> What flows where</h3>
-                    <p>Manager Core is the hub: its <strong>EventBus</strong> (publish / subscribe) and <strong>PluginBridge</strong> (request / reply capabilities) carry every cross-plugin exchange below. Without Manager Core, HR runs standalone and each of these quietly drops to local-only — nothing errors, the panels just self-hide. The live version of this map, with installed status, is on the admin <strong>Diagnostic &rarr; Ecosystem Map</strong> tab.</p>
+                    <p>Manager Core is the hub: its <strong>EventBus</strong> (publish / subscribe) and <strong>PluginBridge</strong> (request / reply capabilities) carry every cross-plugin exchange below. Without Manager Core, HR runs standalone and the panels it would fill stay away. <a href="#plugins" data-goto="plugins">Plugins &amp; Ecosystem</a> says which of them this server has; this page is for anyone who wants to know how the data gets here. The same map, with installed status, is on the admin <strong>Diagnostic &rarr; Ecosystem Map</strong> tab.</p>
 
                     <h4><i class="fas fa-microchip"></i> Manager Core <span style="font-size:0.7rem; opacity:0.7;">— the hub</span></h4>
-                    <p>HR <strong>publishes</strong> <code>hr.application.*</code> (submitted / accepted / rejected / withdrawn / status_changed / joined_corp), <code>hr.player.*</code> (the flagged / recovered / milestone ladder) and <code>hr.purge.*</code> (reminder + executed) so any other plugin can react. It also exposes two capabilities back — <code>hr.getAssessment</code> and <code>hr.getApplicationStatus</code>, both corp-scoped. Everything below rides Manager Core.</p>
+                    <p>HR <strong>publishes</strong> <code>hr.application.*</code> (submitted / accepted / rejected / withdrawn / status_changed / joined_corp), <code>hr.player.*</code> (the flagged / recovered / milestone ladder) and <code>hr.purge.*</code> (reminder + executed) so any other plugin can react. It also exposes two capabilities back — <code>hr.getAssessment</code> and <code>hr.getApplicationStatus</code>, both corp-scoped. Everything below rides Manager Core, unless it says otherwise.</p>
 
                     <h4><i class="fas fa-coins"></i> Corp Wallet Manager</h4>
                     <p><strong>HR receives:</strong> contribution + tax-compliance events (<code>member.contribution.*</code>, <code>member.tax.compliance_dropped</code>, <code>wallet.unusual_recipient_detected</code>) plus per-character lifetime / net-position / tax-compliance and a corp wallet summary over the bridge. <strong>Feeds:</strong> the classifier's wallet-signal layer, the member Wallet Activity + Audit panels, the five Corp Health Wallet Insights cards, and the Economy Financial Pulse.</p>
 
                     <h4><i class="fas fa-gem"></i> Mining Manager</h4>
-                    <p><strong>HR receives:</strong> mining tax + activity events and per-character mining history / ore breakdown over the bridge. <strong>Feeds:</strong> the member assessment mining columns — favourite ores + systems and corp ore-op attendance.</p>
+                    <p><strong>HR receives:</strong> its <code>mining.*</code> events, and reads the mining ledger and the tax bills directly, with or without Manager Core. <strong>Feeds:</strong> what a member mined, their favourite ores and systems, corp ore-op attendance, tax compliance and last activity. The events put bills, payments and theft incidents on the player's History.</p>
 
                     <h4><i class="fas fa-scroll"></i> Blueprint Manager</h4>
                     <p><strong>HR receives:</strong> blueprint request events (<code>blueprint.request.*</code>) and per-character / corp blueprint stats over the bridge. <strong>Feeds:</strong> the player Blueprint Activity panel, the Corp Health Blueprint Engagement card, the Industrialist role badge, and a positive classifier modifier.</p>
@@ -1498,14 +1987,23 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h4><i class="fas fa-clipboard-check"></i> Structure Manager</h4>
                     <p><strong>HR receives:</strong> the per-corp doctrine-compliance report (<code>compliance.getForCorporation</code>) over the bridge. <strong>Feeds:</strong> the Corp Health &rarr; Structure Compliance tab. Structure Manager owns the doctrines and the compute; HR renders the verdict and adds Copy / Appraise.</p>
 
+                    <h4>
+                        <i class="fas fa-crosshairs"></i> Ratting Manager
+                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                    </h4>
+                    <p><strong>HR receives:</strong> each character's ratting (<code>ratting.getCharacterSummaries</code>) and everyone who ratted for a corp (<code>ratting.getCorpRatters</code>) over the bridge, plus <code>ratting.gone_quiet</code> and <code>ratting.departed</code> events. <strong>Feeds:</strong> the Activity breakdown on member and player pages, where <em>Ratting received</em> is what the member got, ESS and members with no wallet token included, and <em>Ratting tax paid to corp</em> is what they paid the corp; the Ratter badge; the Corp Health Ratters count; and the player timeline. It answers only for the corps Ratting Manager tracks, counting the ratting done for that corp. For anyone else <em>Ratting received</em> is the bounties and ESS in the character's own wallet, and the tax is read from the corp wallet, with or without Corp Wallet Manager. Needs Ratting Manager 1.0.1, and Manager Core 1.2.1 for the events.</p>
+                    <p><em>Corp cut of ratting &amp; missions</em> on the member profile, the player impact panel and the Wallet Audit is that same tax plus the corp's share of mission rewards, which Ratting Manager does not count. It was labelled <em>Ratting income</em> before.</p>
+                    <p><em>Combined income</em> on the Wallet Audit is what the member made in the last six months: ratting received, mission rewards and the value of what they mined. It shows a dash for a ratter whose wallet SeAT cannot read in a corp Ratting Manager does not track, because the corp's cut alone does not say what they were left with.</p>
+                    <p>Corp Wallet Manager before 3.0.3 missed most ratting and mission tax, and the months it counted then stay as they were on its own pages. HR adds what it finds in the corp wallet for those months, so lifetime contributed, net position, the trend, the contribution rank and the STL and NEG flags count it.</p>
+
                     <h4><i class="fas fa-balance-scale"></i> Buyback Manager</h4>
-                    <p><strong>HR receives:</strong> <code>buyback.offer.published</code> + <code>buyback.contract.completed</code> events, accumulated into HR's own table. <strong>HR sends:</strong> a doctrine-fit hand-off to the buyback appraiser from the Structure Compliance tab. <strong>Feeds:</strong> the player Buyback panel, the Corp Health Economy buyback card, the per-corp contribution policy, and the <code>buyback_hold</code> classifier modifier. Run <code>hr-manager:backfill-buyback</code> once to seed history.</p>
+                    <p><strong>HR receives:</strong> <code>buyback.contract.matched</code>, <code>.flagged</code> and <code>.completed</code> events, accumulated into HR's own table. <strong>HR sends:</strong> a doctrine-fit hand-off to the buyback appraiser from the Structure Compliance tab. <strong>Feeds:</strong> the player Buyback panel, the Corp Health Economy buyback card, the per-corp contribution policy, and the <code>buyback_hold</code> classifier modifier. Run <code>hr-manager:backfill-buyback</code> once to seed history.</p>
 
                     <h4><i class="fab fa-discord"></i> SeAT Broadcast</h4>
                     <p><strong>HR receives:</strong> <code>pings.broadcast.sent</code> + <code>pings.formup.scheduled</code> events, accumulated for the FC profile. <strong>HR sends:</strong> its <code>hr.*</code> events, which SeAT Broadcast can consume. <strong>Feeds:</strong> the player FC Activity panel, the Corp Health fleet-commander roster + Organizers, and the FC role badge.</p>
 
                     <h4><i class="fas fa-plug"></i> SeAT Connector + zKillboard <span style="font-size:0.7rem; opacity:0.7;">— direct, no Manager Core</span></h4>
-                    <p>These two are read directly rather than through Manager Core. <strong>SeAT Connector</strong> resolves Discord identity + roles for tier auto-resolution and the member sidebar; <strong>zKillboard</strong> supplies the cached PvP card on member profiles and the applicant assessment (no API key required).</p>
+                    <p>These two are read directly rather than through Manager Core. <strong>SeAT Connector</strong> resolves Discord identity + roles for tier auto-resolution and the member sidebar; <strong>zKillboard</strong> supplies the cached PvP card on member profiles and the applicant assessment (no API key required); when it cannot be reached, the card says so.</p>
                 </div>
             </div>
 
@@ -1560,7 +2058,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4><code>hr-manager:cleanup</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_cleanup') }}</p>
-                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--days=90</code> delete soft-deleted applications older than N days &middot; <code>--dry-run</code> show what would be deleted &nbsp;|&nbsp; <strong>Runs:</strong> daily 03:00</small></p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--days=90</code> delete soft-deleted applications older than N days &middot; <code>--dry-run</code> show what would be deleted (also counts the game and comms sessions past their retention) &nbsp;|&nbsp; <strong>Runs:</strong> daily 03:00</small></p>
 
                     <h4><code>hr-manager:classify-players</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_classify') }}</p>
@@ -1612,7 +2110,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4><code>hr-manager:prune-audit-log</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_prune_audit_log') }}</p>
-                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--days=N</code> override the retention window &nbsp;|&nbsp; <strong>Runs:</strong> daily 04:30 (runs even when the Activity Log is off, so it still drains)</small></p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--days=N</code> override the retention window &nbsp;|&nbsp; <strong>Runs:</strong> daily 04:45 (runs even when the Activity Log is off, so it still drains)</small></p>
 
                     <h4><code>hr-manager:diagnose</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_diagnose') }}</p>
@@ -1621,6 +2119,18 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h4><code>hr-manager:backfill-buyback</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_backfill_buyback') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--dry-run</code> count what would be seeded without writing &nbsp;|&nbsp; <strong>Runs:</strong> on demand (one-time seed; live data flows via the EventBus after)</small></p>
+
+                    <h4><code>hr-manager:backfill-member-archives</code></h4>
+                    <p>{{ trans('hr-manager::help.cmd_backfill_member_archives') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--corporation=ID</code> only this corp &nbsp;|&nbsp; <code>--since=YYYY-MM-DD</code> only stints that ended on or after this date &nbsp;|&nbsp; <code>--dry-run</code> report without writing &nbsp;|&nbsp; <code>--yes</code> skip the prompt &nbsp;|&nbsp; <strong>Runs:</strong> on demand (one-time; departures from here on are recorded as they happen)</small></p>
+
+                    <h4><code>hr-manager:record-eve-sessions</code></h4>
+                    <p>{{ trans('hr-manager::help.cmd_record_eve_sessions') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> every 15 minutes (no-op when EVE session tracking is off)</small></p>
+
+                    <h4><code>hr-manager:poll-voice</code></h4>
+                    <p>{{ trans('hr-manager::help.cmd_poll_voice') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--sync</code> poll this minute's slice in the console instead of the queue, and print what Discord answered &nbsp;|&nbsp; <strong>Runs:</strong> every minute (no-op until voice tracking is on and SeAT Connector's Discord driver is configured)</small></p>
 
                     <div class="info-box">
                         <i class="fas fa-info-circle"></i>
@@ -1726,6 +2236,13 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 @push('javascript')
 <script>
 $(document).ready(function() {
+    const SEARCHED = '.help-card, .whats-new-box, .recent-changes-box';
+
+    function showEverything() {
+        $('.help-content').removeClass('help-searching');
+        $(SEARCHED).show();
+    }
+
     // Sidebar navigation
     $('.help-nav .nav-link').on('click', function(e) {
         e.preventDefault();
@@ -1735,7 +2252,17 @@ $(document).ready(function() {
         $('.help-section').removeClass('active');
         $(`#${section}`).addClass('active');
         window.location.hash = section;
-        $('.help-content').scrollTop(0);
+
+        // Picking a section ends a search.
+        $('#helpSearch').val('');
+        showEverything();
+    });
+
+    // A link inside a section that opens another one.
+    $('.help-content').on('click', 'a[data-goto]', function(e) {
+        e.preventDefault();
+        $(`.help-nav .nav-link[data-section="${$(this).data('goto')}"]`).click();
+        window.scrollTo(0, 0);
     });
 
     // Open section from URL hash
@@ -1744,22 +2271,38 @@ $(document).ready(function() {
         $(`.help-nav .nav-link[data-section="${hash}"]`).click();
     }
 
+    // A missing plugin pulses a few times as it comes into view, then stays
+    // marked. A section is hidden until it is picked, so each box waits until
+    // it can be seen.
+    if ('IntersectionObserver' in window) {
+        const pulse = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('eco-pulsing');
+                    pulse.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.5 });
+        document.querySelectorAll('.eco-pulse').forEach((el) => pulse.observe(el));
+    }
+
     // FAQ accordion
     $('.faq-question').on('click', function() {
         $(this).closest('.faq-item').toggleClass('open');
     });
 
-    // Search filter — hides .help-card blocks that don't contain the query
+    // Every section is searched, not only the open one.
     let searchTimeout;
     $('#helpSearch').on('input', function() {
         clearTimeout(searchTimeout);
         const query = $(this).val().toLowerCase();
-        if (query.length < 2) {
-            $('.help-card').show();
-            return;
-        }
         searchTimeout = setTimeout(() => {
-            $('.help-card').each(function() {
+            if (query.length < 2) {
+                showEverything();
+                return;
+            }
+            $('.help-content').addClass('help-searching');
+            $(SEARCHED).each(function() {
                 $(this).toggle($(this).text().toLowerCase().indexOf(query) > -1);
             });
         }, 200);

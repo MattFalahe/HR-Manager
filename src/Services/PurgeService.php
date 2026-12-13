@@ -51,6 +51,11 @@ class PurgeService
         // gets another reminder. The purge board runs this per-corp on render;
         // here it's the global backstop for corps nobody has opened.
         try {
+            app(PurgeBoardService::class)->detectAllRemovals();
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] purge departure check failed: ' . $e->getMessage());
+        }
+        try {
             $this->closeCompletedPurges();
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] purge close-completed sweep failed: ' . $e->getMessage());
@@ -124,7 +129,8 @@ class PurgeService
     {
         // Fire notification first. If it fails, don't record the dedup row -
         // next cron tick retries.
-        $charactersInCorp = $this->charactersInCorpForPlayer($status->user_id, $status->corporation_id);
+        $charactersInCorp = app(CorpPresenceService::class)
+            ->namedCharactersInCorp((int) $status->user_id, (int) $status->corporation_id);
 
         $this->notifications->notifyPurgeReminder($status, $milestone, $charactersInCorp);
 
@@ -155,7 +161,8 @@ class PurgeService
             'user_id'        => $status->user_id,
             'corporation_id' => $status->corporation_id,
             'occurred_at'    => now(),
-            'idempotency_key' => "purge-reminder:{$status->id}:{$milestone}",
+            // With the date: the same row can carry a second purge later on.
+            'idempotency_key' => "purge-reminder:{$status->id}:{$milestone}:" . $status->purge_scheduled_for?->toDateString(),
         ]);
 
         PurgeReminder::create([
@@ -163,6 +170,38 @@ class PurgeService
             'milestone'        => $milestone,
             'dispatched_at'    => now(),
         ]);
+    }
+
+    /**
+     * Put an account up for purge.
+     *
+     * There is one status row per account and corp for good, so it can still
+     * carry how an earlier purge ended. Left there, the old departure stamp
+     * closes the new purge on the next pass, and the old reminder rows keep it
+     * from ever sending one. Re-dating a purge that is already open keeps its
+     * progress.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function open(int $userId, int $corporationId, array $attributes): PlayerStatus
+    {
+        $status = PlayerStatus::where('user_id', $userId)
+            ->where('corporation_id', $corporationId)
+            ->first();
+
+        if ($status !== null && ($status->status !== PlayerStatus::STATUS_MARKED_FOR_PURGE || $status->purge_left_corp_at !== null)) {
+            foreach (['purge_roles_removed_at', 'purge_left_corp_at', 'purge_left_corp_to', 'purge_squads_removed_at'] as $column) {
+                if (Schema::hasColumn('hr_manager_player_status', $column)) {
+                    $attributes[$column] = null;
+                }
+            }
+            PurgeReminder::where('player_status_id', $status->id)->delete();
+        }
+
+        return PlayerStatus::updateOrCreate(
+            ['user_id' => $userId, 'corporation_id' => $corporationId],
+            $attributes + ['status' => PlayerStatus::STATUS_MARKED_FOR_PURGE, 'loa_until' => null]
+        );
     }
 
     /**
@@ -182,11 +221,10 @@ class PurgeService
             'occurred_at'    => now(),
         ]);
 
-        PurgeReminder::create([
-            'player_status_id' => $status->id,
-            'milestone'        => PurgeReminder::MILESTONE_EXECUTED,
-            'dispatched_at'    => now(),
-        ]);
+        PurgeReminder::firstOrCreate(
+            ['player_status_id' => $status->id, 'milestone' => PurgeReminder::MILESTONE_EXECUTED],
+            ['dispatched_at' => now()]
+        );
 
         $this->publishToEventBus('hr.purge.executed', [
             'source_plugin'   => 'hr-manager',
@@ -385,19 +423,6 @@ class PurgeService
         } catch (\Throwable $e) {
             return null;
         }
-    }
-
-    private function charactersInCorpForPlayer(int $userId, int $corporationId): array
-    {
-        return \Illuminate\Support\Facades\DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->leftJoin('character_infos', 'character_infos.character_id', '=', 'character_affiliations.character_id')
-            ->where('refresh_tokens.user_id', $userId)
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->get(['character_affiliations.character_id', 'character_infos.name'])
-            ->map(fn($r) => ['character_id' => (int) $r->character_id, 'name' => $r->name ?: ('#' . $r->character_id)])
-            ->all();
     }
 
     private function publishToEventBus(string $eventName, array $payload): void

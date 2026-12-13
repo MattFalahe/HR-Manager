@@ -70,7 +70,11 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 Console\Commands\SyncExternalRostersCommand::class,
                 Console\Commands\SendOnboardingWelcomesCommand::class,
                 Console\Commands\ReconcileSuspectedAltsCommand::class,
+                Console\Commands\ScanDonationsCommand::class,
+                Console\Commands\BackfillMemberArchivesCommand::class,
                 Console\Commands\InitCommand::class,
+                Console\Commands\RecordEveSessionsCommand::class,
+                Console\Commands\PollVoiceCommand::class,
             ]);
         }
 
@@ -94,6 +98,12 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
 
         $this->add_publications();
         $this->registerPluginBridgeCapabilities();
+
+        // Tells Manager Core which build runs here, in every process. Guarded
+        // on Ecosystem itself, which a Manager Core older than 1.2.1 lacks.
+        if (class_exists(\ManagerCore\Ecosystem::class)) {
+            \ManagerCore\Ecosystem::announce('hr-manager');
+        }
     }
 
     public function register()
@@ -142,6 +152,14 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             $this->app->singleton($service);
         }
 
+        // Scoped, not a singleton. It memoises the resolved standings map,
+        // which an assessment reads repeatedly, so sharing the instance is the
+        // whole point — but a singleton in a long-lived queue worker would hold
+        // that memo across jobs and keep serving the old values until the
+        // worker restarted. Scoped bindings are reset between jobs, which is
+        // exactly the lifetime the memo should have.
+        $this->app->scoped(\HrManager\Services\StandingsReferenceService::class);
+
         $this->add_database_seeders();
     }
 
@@ -183,8 +201,19 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             $bridge->registerCapability('hr-manager', 'hr.onMiningEvent', function ($eventName, $publisher, array $payload) {
                 $characterId = $payload['character_id'] ?? null;
 
-                // Persist the event for the player timeline (idempotent via
-                // source_reference)
+                // Persist the event for the player timeline, idempotent on the
+                // key Manager Core gives every registered topic, as the blueprint
+                // handler does. Mining Manager's event_id is its mining event's
+                // own id, the same on that event's created, started and
+                // completed, so keyed on it the last two were taken for repeats.
+                // A raised bill is keyed on the bill: Manager Core 1.0.3 and
+                // earlier key it on the month and the character, which both
+                // bills of a twice-monthly month share, and this key is kept
+                // for good.
+                $idempotencyKey = $eventName === 'mining.tax_created' && isset($payload['tax_id'])
+                    ? 'tax_created:' . $payload['tax_id']
+                    : ($payload['idempotency_key'] ?? $payload['source_reference'] ?? $payload['event_id'] ?? null);
+
                 app(\HrManager\Services\HistoryEventService::class)->record(
                     $eventName,
                     $payload,
@@ -193,9 +222,7 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                         'corporation_id'  => $payload['corporation_id'] ?? null,
                         'occurred_at'     => $payload['occurred_at'] ?? now(),
                         'source_plugin'   => $publisher,
-                        'idempotency_key' => $payload['source_reference']
-                            ?? $payload['event_id']
-                            ?? null,
+                        'idempotency_key' => $idempotencyKey,
                     ]
                 );
 
@@ -289,6 +316,16 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\BuybackEventHandler::class)->recordCompletion($payload)
             );
 
+            // Ratting Manager: a regular ratter gone quiet, and a ratter who
+            // left a tracked corp, both onto the player timeline. 3-arg
+            // signature.
+            $bridge->registerCapability('hr-manager', 'hr.onRattingGoneQuiet',
+                fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\RattingManagerService::class)->recordGoneQuiet($eventName, $publisher, $payload)
+            );
+            $bridge->registerCapability('hr-manager', 'hr.onRattingDeparted',
+                fn ($eventName, $publisher, array $payload) => app(\HrManager\Services\RattingManagerService::class)->recordDeparted($eventName, $publisher, $payload)
+            );
+
             // Persistent EventBus subscription. Re-subscribes on every boot via
             // MC's updateOrCreate (subscriber_plugin, event_pattern, handler).
             if (class_exists('ManagerCore\Services\EventBus')) {
@@ -372,10 +409,19 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 );
 
                 // Buyback Manager: offers (engagement) + completed contracts
-                // (realized contribution). Two exact subscriptions, two handlers.
+                // (realized contribution). Buyback stopped sending
+                // buyback.offer.published when quotes moved to appraisal keys;
+                // a contract that finds its quote is the offer now, sent as
+                // matched or, when it needs review, flagged. Never both.
                 $eventBus->subscribe(
                     'hr-manager',
-                    'buyback.offer.published',
+                    'buyback.contract.matched',
+                    'hr.onBuybackOffer',
+                    ['queued' => false, 'priority' => 0]
+                );
+                $eventBus->subscribe(
+                    'hr-manager',
+                    'buyback.contract.flagged',
                     'hr.onBuybackOffer',
                     ['queued' => false, 'priority' => 0]
                 );
@@ -386,63 +432,20 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                     ['queued' => false, 'priority' => 0]
                 );
 
-                // ===========================================================
-                // TODO: Future EventBus wiring candidates
-                // ===========================================================
-                // The events below are already PUBLISHED by other plugins in
-                // the suite (verified via MC's Topics registry) but HR doesn't
-                // subscribe yet. Each one could enrich the player/corp
-                // assessment cache, drive Corp Health classifier nudges, or
-                // surface on the Member Profile timeline. None are blocking
-                // for v1.0.x; document here so future-me has the candidate
-                // list when fleshing out the assessment domain.
-                //
-                // From Mining Manager (mining.* — already subscribed via
-                // wildcard above so these flow through hr.onMiningEvent;
-                // the handler currently only acts on a subset — extend it):
-                //   - mining.tax_created / .tax_paid / .tax_overdue / .invoice_sent
-                //       → Per-character tax timeline; could roll up into a
-                //         "tax health" sub-score on Corp Health
-                //   - mining.theft_detected
-                //       → Major signal for assessment + audit trail; the
-                //         single highest-impact wiring on this list
-                //   - mining.jackpot_detected
-                //       → Positive history (was at a jackpot fleet)
-                //   - mining.session_started / .session_ended
-                //       → Activity timeline; volume + frequency stats
-                //
-                // From Mining Manager (mining.extraction_*):
-                //   - mining.extraction_ready / .extraction_unstable / .extraction_expired
-                //       → Who was around for the moon op; correlate with
-                //         attendance on the Member Profile
-                //
-                // From Structure Manager (structure.alert.*): DONE. Subscribed
-                // above for INCIDENT COUNTING (StructureIncidentService feeds the
-                // Corp Health Structure Health trend: reinforcements / fuel-critical
-                // / lost over a window).
-                //   Still future: per-member DEFENSE PARTICIPATION (who acked /
-                //   responded / formed up) needs a Pings correlation; the alert
-                //   payload carries no responder identity, so this subscription
-                //   alone can't attribute who showed up.
-                //
-                // From SeAT Broadcast (pings.*): DONE — both pings.broadcast.sent
-                // (FC activity) and pings.formup.scheduled (FC planning /
-                // organizer) are wired above into FcActivityService.
-                //
-                // From Buyback Manager: DONE — buyback.offer.published +
-                // buyback.contract.completed are subscribed above into
-                // BuybackEventHandler, valued through the per-corp policy
-                // (BuybackContributionService) with alt/holding-corp -> main-corp
-                // attribution.
-                //
-                // Implementation pattern (mirror the existing subscriptions
-                // above): one bridge capability registration via
-                // PluginBridge + one EventBus::subscribe call. Handler
-                // method on WalletEventHandler (or a new dedicated
-                // FleetEventHandler / EconomicEventHandler service) that
-                // writes to a per-character timeline table and nudges
-                // the assessment cache. Each new wiring is independently
-                // valuable — don't need to add them all at once.
+                // Ratting Manager. Each is published once per change, so the
+                // timeline gets one entry each.
+                $eventBus->subscribe(
+                    'hr-manager',
+                    'ratting.gone_quiet',
+                    'hr.onRattingGoneQuiet',
+                    ['queued' => false, 'priority' => 0]
+                );
+                $eventBus->subscribe(
+                    'hr-manager',
+                    'ratting.departed',
+                    'hr.onRattingDeparted',
+                    ['queued' => false, 'priority' => 0]
+                );
             }
 
             // Manager Core ESI fast-poll: register the membership notification

@@ -10,19 +10,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">
-            {{ session('error') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     {{-- Page intro banner — "What this page does / When to use" so
          users instantly know the page's scope. See also the Members
          page for the per-character view. --}}

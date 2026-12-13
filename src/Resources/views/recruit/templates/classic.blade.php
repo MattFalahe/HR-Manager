@@ -31,8 +31,10 @@
     @endif
     <meta property="og:url" content="{{ url()->current() }}">
     <meta property="og:type" content="website">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    {{-- SeAT's own copies: a CDN link is refused under a strict
+         content-security policy, which left this page unstyled. --}}
+    <link rel="stylesheet" href="{{ asset('web/css/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('web/css/all.min.css') }}">
     <style>
         :root {
             --hr-primary: {{ $primary }};
@@ -54,6 +56,9 @@
             text-align: center;
             position: relative;
             min-height: 55vh;
+            /* The min-height lets the column squeeze the hero below its own
+               text, so a long headline ran over the Apply button. */
+            flex-shrink: 0;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -63,7 +68,7 @@
         /* When there's no body content, the hero swells to fill the
            page so the bottom doesn't show as a sparse grey strip. */
         .hero.hero-full {
-            flex: 1 1 auto;
+            flex: 1 0 auto;
             min-height: calc(100vh - 70px); /* leave the footer visible */
         }
         .hero h1 {

@@ -120,19 +120,6 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show">
-            {{ session('success') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="alert alert-danger alert-dismissible fade show">
-            {{ session('error') }}
-            <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-        </div>
-    @endif
-
     {{-- Sidebar nav + content split. Matches the layout convention
          used by Structure Manager / Mining Manager for operator
          familiarity across the plugin suite. Tabs become nav-pills
@@ -163,6 +150,16 @@
                         <li class="nav-item">
                             <a class="nav-link" data-toggle="tab" href="#tiers">
                                 <i class="fas fa-layer-group"></i> {{ trans('hr-manager::settings.tiers_tab') }}
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-toggle="tab" href="#standings">
+                                <i class="fas fa-handshake-slash"></i> {{ trans('hr-manager::settings.std_tab') }}
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-toggle="tab" href="#activity-tracking">
+                                <i class="fas fa-headset"></i> {{ trans('hr-manager::settings.at_tab') }}
                             </a>
                         </li>
                         <li class="nav-item">
@@ -1047,6 +1044,633 @@
                 </div>
 
                 {{-- Webhooks Tab --}}
+                {{-- Standings — the corp's view of who is hostile and how
+                     hostile, feeding the applicant assessment's contact
+                     check. Its own tab since 1.0.2; it used to be a cramped
+                     sub-form on Assessment. --}}
+                <div class="tab-pane" id="standings">
+
+                    <h4 class="mb-1">{{ trans('hr-manager::settings.std_tab') }}</h4>
+                    <p class="text-muted" style="font-size: 0.85rem;">{{ trans('hr-manager::settings.std_intro') }}</p>
+
+                    @php
+                        $stdSource  = $standingsSettings['source'];
+                        $stdUsesHr  = in_array($stdSource, ['own', 'hybrid'], true);
+                        $stdSummary = $standingsSettings['summary'];
+                    @endphp
+
+                    {{-- ==== Source mode ==== --}}
+                    <div class="card mb-3" style="background: var(--hr-dark-card); border: 1px solid var(--hr-border);">
+                        <div class="card-header">
+                            <h5 class="mb-0" style="color: var(--hr-text-white);">
+                                <i class="fas fa-code-branch"></i> {{ trans('hr-manager::settings.std_source_heading') }}
+                            </h5>
+                            <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_source_intro') }}</small>
+                        </div>
+                        <div class="card-body">
+                            <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                                @csrf
+                                <input type="hidden" name="standings_form" value="1">
+
+                                <div class="row">
+                                    <div class="col-md-6 form-group">
+                                        <label>{{ trans('hr-manager::settings.assess_std_source') }}</label>
+                                        <select name="assess_standings_source" class="form-control" id="std-source">
+                                            <option value="off"  {{ $stdSource === 'off' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_source_off') }}</option>
+                                            <option value="seat" {{ $stdSource === 'seat' ? 'selected' : '' }} {{ $standingsSettings['seat_available'] ? '' : 'disabled' }}>{{ trans('hr-manager::settings.assess_std_source_seat') }}@unless($standingsSettings['seat_available']) ({{ trans('hr-manager::settings.assess_std_seat_unavailable') }})@endunless</option>
+                                            <option value="own"  {{ $stdSource === 'own' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_source_own') }}</option>
+                                            <option value="hybrid" {{ $stdSource === 'hybrid' ? 'selected' : '' }} {{ $standingsSettings['seat_available'] ? '' : 'disabled' }}>{{ trans('hr-manager::settings.assess_std_source_hybrid') }}@unless($standingsSettings['seat_available']) ({{ trans('hr-manager::settings.assess_std_seat_unavailable') }})@endunless</option>
+                                        </select>
+                                        <small class="form-text" style="color: var(--hr-text-muted);" data-std-mode="off">{{ trans('hr-manager::settings.std_mode_help_off') }}</small>
+                                        <small class="form-text" style="color: var(--hr-text-muted);" data-std-mode="seat">{{ trans('hr-manager::settings.std_mode_help_seat') }}</small>
+                                        <small class="form-text" style="color: var(--hr-text-muted);" data-std-mode="own">{{ trans('hr-manager::settings.std_mode_help_own') }}</small>
+                                        <small class="form-text" style="color: var(--hr-text-muted);" data-std-mode="hybrid">{{ trans('hr-manager::settings.std_mode_help_hybrid') }}</small>
+                                    </div>
+
+                                    <div class="col-md-6 form-group" data-std-mode="seat hybrid">
+                                        <label>{{ trans('hr-manager::settings.assess_std_seat_profile') }}</label>
+                                        <select name="assess_standings_seat_profile" class="form-control">
+                                            <option value="0">{{ trans('hr-manager::settings.assess_std_seat_profile_none') }}</option>
+                                            @foreach($standingsSettings['seat_profiles'] as $p)
+                                                <option value="{{ $p->id }}" {{ (int) $standingsSettings['seat_profile'] === (int) $p->id ? 'selected' : '' }}>{{ $p->name }}</option>
+                                            @endforeach
+                                        </select>
+                                        <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_seat_profile_help') }}</small>
+                                    </div>
+                                </div>
+
+                                <div class="form-group">
+                                    <label>{{ trans('hr-manager::settings.assess_std_precedence') }}</label>
+                                    <select name="assess_standings_precedence" class="form-control">
+                                        <option value="corp"     {{ $standingsSettings['precedence'] === 'corp' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_precedence_corp') }}</option>
+                                        <option value="alliance" {{ $standingsSettings['precedence'] === 'alliance' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_precedence_alliance') }}</option>
+                                    </select>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_precedence_help') }}</small>
+                                </div>
+
+                                <button type="submit" class="btn btn-hr-primary btn-icon">
+                                    <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    {{-- Hybrid was chosen but SeAT has no baseline to layer
+                         under it: it still works, it is just doing nothing
+                         the plain HR mode would not. --}}
+                    @if($standingsSettings['hybrid_no_base'])
+                        <div class="alert" style="background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: var(--hr-text-light);">
+                            <i class="fas fa-exclamation-triangle text-warning"></i>
+                            {{ trans('hr-manager::settings.std_hybrid_no_baseline') }}
+                        </div>
+                    @endif
+
+                    {{-- ==== What the current mode actually resolves to ==== --}}
+                    <div class="card mb-3" style="background: var(--hr-dark-card); border: 1px solid var(--hr-border);">
+                        <div class="card-body py-2">
+                            <div class="d-flex flex-wrap align-items-center" style="gap: 18px;">
+                                <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                    <i class="fas fa-list-ol"></i> {{ trans('hr-manager::settings.std_sum_total') }}
+                                    <strong style="color: var(--hr-text-white);">{{ number_format($stdSummary['total']) }}</strong>
+                                </span>
+                                <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                    {{ trans('hr-manager::settings.std_sum_hostile') }}
+                                    <strong style="color: #f5a3ac;">{{ number_format($stdSummary['hostile']) }}</strong>
+                                </span>
+                                <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                    {{ trans('hr-manager::settings.std_sum_neutral') }}
+                                    <strong style="color: #c5cdd8;">{{ number_format($stdSummary['neutral']) }}</strong>
+                                </span>
+                                <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                    {{ trans('hr-manager::settings.std_sum_friendly') }}
+                                    <strong style="color: #9ec5fe;">{{ number_format($stdSummary['friendly']) }}</strong>
+                                </span>
+                                @if($stdSource === 'hybrid')
+                                    <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                        <i class="fas fa-pen"></i> {{ trans('hr-manager::settings.std_sum_from_hr') }}
+                                        <strong style="color: var(--hr-text-white);">{{ number_format($stdSummary['from_hr']) }}</strong>
+                                    </span>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- ==== HR's own entries ==== --}}
+                    <div class="card mb-3" style="background: var(--hr-dark-card); border: 1px solid var(--hr-border);">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
+                            <div>
+                                <h5 class="mb-0" style="color: var(--hr-text-white);">
+                                    <i class="fas fa-clipboard-list"></i> {{ trans('hr-manager::settings.std_list_heading') }}
+                                </h5>
+                                <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_list_intro') }}</small>
+                            </div>
+                            @if($stdSummary['unnamed'] > 0)
+                                <form method="POST" action="{{ route('hr-manager.settings.standings.resolve') }}" class="mb-0">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-hr-secondary btn-icon">
+                                        <i class="fas fa-search"></i>
+                                        {{ trans_choice('hr-manager::settings.std_resolve_names', $stdSummary['unnamed'], ['count' => $stdSummary['unnamed']]) }}
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                        <div class="card-body">
+
+                            {{-- The list is still editable in modes that do not
+                                 read it, so a corp can build it before switching
+                                 over. Say so rather than let it look broken. --}}
+                            @unless($stdUsesHr)
+                                <div class="alert" style="background: rgba(255,255,255,0.04); border: 1px solid var(--hr-border); color: var(--hr-text-muted);">
+                                    <i class="fas fa-info-circle"></i> {{ trans('hr-manager::settings.std_list_inactive') }}
+                                </div>
+                            @endunless
+
+                            {{-- Add entities --}}
+                            <form method="POST" action="{{ route('hr-manager.settings.standings.store') }}">
+                                @csrf
+                                <div class="row">
+                                    <div class="col-md-6 form-group">
+                                        <label>{{ trans('hr-manager::settings.std_add_entities') }}</label>
+                                        <textarea name="standings_entities" class="form-control" rows="5"
+                                                  placeholder="{{ trans('hr-manager::settings.std_add_placeholder') }}"></textarea>
+                                        <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_add_help') }}</small>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label>{{ trans('hr-manager::settings.std_add_value') }}</label>
+                                            <select name="standings_value" class="form-control">
+                                                @foreach(\HrManager\Models\StandingEntry::VALUES as $v)
+                                                    @php $pal = \HrManager\Models\StandingEntry::palette($v); @endphp
+                                                    <option value="{{ $v }}" {{ $v === -10 ? 'selected' : '' }}>{{ $pal['label'] }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>{{ trans('hr-manager::settings.std_add_type') }}</label>
+                                            <select name="standings_type" class="form-control">
+                                                <option value="auto">{{ trans('hr-manager::settings.std_type_auto') }}</option>
+                                                <option value="alliance">{{ trans('hr-manager::settings.std_type_alliance') }}</option>
+                                                <option value="corporation">{{ trans('hr-manager::settings.std_type_corporation') }}</option>
+                                                <option value="character">{{ trans('hr-manager::settings.std_type_character') }}</option>
+                                            </select>
+                                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_add_type_help') }}</small>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>{{ trans('hr-manager::settings.std_add_notes') }}</label>
+                                            <input type="text" name="standings_notes" class="form-control" maxlength="500"
+                                                   placeholder="{{ trans('hr-manager::settings.std_add_notes_ph') }}">
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-hr-primary btn-icon">
+                                    <i class="fas fa-plus"></i> {{ trans('hr-manager::settings.std_add_submit') }}
+                                </button>
+                            </form>
+
+                            <hr style="border-color: rgba(255,255,255,0.08); margin: 22px 0;">
+
+                            @if(empty($standingsSettings['rows']))
+                                <p style="color: var(--hr-text-muted);" class="mb-0">
+                                    <i class="fas fa-inbox"></i> {{ trans('hr-manager::settings.std_list_empty') }}
+                                </p>
+                            @else
+                                <form method="POST" action="{{ route('hr-manager.settings.standings.bulk') }}" id="std-bulk-form">
+                                    @csrf
+
+                                    <div class="d-flex flex-wrap align-items-end mb-2" style="gap: 10px;">
+                                        <div class="form-group mb-0">
+                                            <label style="font-size: 0.8rem;">{{ trans('hr-manager::settings.std_bulk_action') }}</label>
+                                            <select name="bulk_action" class="form-control form-control-sm" id="std-bulk-action">
+                                                <option value="set">{{ trans('hr-manager::settings.std_bulk_set') }}</option>
+                                                <option value="delete">{{ trans('hr-manager::settings.std_bulk_delete') }}</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group mb-0" id="std-bulk-value-wrap">
+                                            <label style="font-size: 0.8rem;">{{ trans('hr-manager::settings.std_bulk_value') }}</label>
+                                            <select name="bulk_value" class="form-control form-control-sm">
+                                                @foreach(\HrManager\Models\StandingEntry::VALUES as $v)
+                                                    @php $pal = \HrManager\Models\StandingEntry::palette($v); @endphp
+                                                    <option value="{{ $v }}">{{ $pal['label'] }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <button type="submit" class="btn btn-sm btn-hr-secondary btn-icon">
+                                            <i class="fas fa-check"></i> {{ trans('hr-manager::settings.std_bulk_apply') }}
+                                        </button>
+                                        <input type="text" class="form-control form-control-sm ml-auto" id="std-filter"
+                                               style="max-width: 240px;" placeholder="{{ trans('hr-manager::settings.std_filter_ph') }}">
+                                    </div>
+
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-hover" style="color: var(--hr-text-light);">
+                                            <thead>
+                                                <tr style="color: var(--hr-text-muted);">
+                                                    <th style="width: 32px;">
+                                                        <input type="checkbox" id="std-check-all" title="{{ trans('hr-manager::settings.std_select_all') }}">
+                                                    </th>
+                                                    <th>{{ trans('hr-manager::settings.std_col_entity') }}</th>
+                                                    <th style="width: 140px;">{{ trans('hr-manager::settings.std_col_type') }}</th>
+                                                    <th style="width: 150px;">{{ trans('hr-manager::settings.std_col_standing') }}</th>
+                                                    @if($stdSource === 'hybrid')
+                                                        <th style="width: 150px;">{{ trans('hr-manager::settings.std_col_seat') }}</th>
+                                                    @endif
+                                                    <th>{{ trans('hr-manager::settings.std_col_notes') }}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                            @foreach($standingsSettings['rows'] as $row)
+                                                <tr data-std-row data-std-search="{{ mb_strtolower(($row['entity_name'] ?? '') . ' ' . $row['entity_id'] . ' ' . $row['entity_type']) }}">
+                                                    <td>
+                                                        <input type="checkbox" name="standing_ids[]" value="{{ $row['id'] }}" class="std-row-check">
+                                                    </td>
+                                                    <td>
+                                                        @if($row['entity_name'])
+                                                            <span style="color: var(--hr-text-white);">{{ $row['entity_name'] }}</span>
+                                                            <br><small style="color: var(--hr-text-muted);">{{ $row['entity_id'] }}</small>
+                                                        @else
+                                                            <span style="color: var(--hr-text-muted);">#{{ $row['entity_id'] }}</span>
+                                                        @endif
+                                                    </td>
+                                                    <td>
+                                                        <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                                            {{ trans('hr-manager::settings.std_type_' . $row['entity_type']) }}
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge" style="background: {{ $row['palette']['bg'] }}; color: {{ $row['palette']['fg'] }};">
+                                                            {{ $row['palette']['label'] }}
+                                                        </span>
+                                                    </td>
+                                                    @if($stdSource === 'hybrid')
+                                                        <td>
+                                                            @if($row['seat_standing'] === null)
+                                                                <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_seat_none') }}</small>
+                                                            @else
+                                                                @php $seatPal = \HrManager\Models\StandingEntry::palette($row['seat_standing']); @endphp
+                                                                <span class="badge" style="background: {{ $seatPal['bg'] }}; color: {{ $seatPal['fg'] }}; opacity: 0.7;">
+                                                                    {{ $seatPal['label'] }}
+                                                                </span>
+                                                                @if($row['overrides'])
+                                                                    <br><small style="color: #ffc08a;">
+                                                                        <i class="fas fa-pen"></i> {{ trans('hr-manager::settings.std_overridden') }}
+                                                                    </small>
+                                                                @endif
+                                                            @endif
+                                                        </td>
+                                                    @endif
+                                                    <td><small style="color: var(--hr-text-muted);">{{ $row['notes'] }}</small></td>
+                                                </tr>
+                                            @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+
+                    {{-- ==== Donation flags ==== --}}
+                    {{-- Lives here rather than under Features because it is
+                         meaningless without standings: the whole check is
+                         "did money move to somebody we rate badly". --}}
+                    <div class="card mb-3" style="background: var(--hr-dark-card); border: 1px solid var(--hr-border);">
+                        <div class="card-header">
+                            <h5 class="mb-0" style="color: var(--hr-text-white);">
+                                <i class="fas fa-user-secret"></i> {{ trans('hr-manager::settings.don_heading') }}
+                            </h5>
+                            <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_intro') }}</small>
+                        </div>
+                        <div class="card-body">
+
+                            @if($donationSettings['enabled'] && $stdSource === 'off')
+                                <div class="alert" style="background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: var(--hr-text-light);">
+                                    <i class="fas fa-exclamation-triangle text-warning"></i>
+                                    {{ trans('hr-manager::settings.don_no_standings') }}
+                                </div>
+                            @endif
+
+                            <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                                @csrf
+                                <input type="hidden" name="donation_flags_form" value="1">
+
+                                <div class="form-group">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="don-enabled"
+                                               name="donation_flags_enabled" value="1"
+                                               {{ $donationSettings['enabled'] ? 'checked' : '' }}>
+                                        <label class="custom-control-label" for="don-enabled">
+                                            {{ trans('hr-manager::settings.don_enabled') }}
+                                        </label>
+                                    </div>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_enabled_help') }}</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label>{{ trans('hr-manager::settings.don_max_standing') }}</label>
+                                    <select name="donation_flags_max_standing" class="form-control">
+                                        @foreach([\HrManager\Models\StandingEntry::TERRIBLE, \HrManager\Models\StandingEntry::BAD] as $v)
+                                            @php $pal = \HrManager\Models\StandingEntry::palette($v); @endphp
+                                            <option value="{{ $v }}" {{ (int) $donationSettings['max_standing'] === $v ? 'selected' : '' }}>
+                                                {{ $pal['label'] }}{{ $v === \HrManager\Models\StandingEntry::BAD ? ' ' . trans('hr-manager::settings.don_and_worse') : '' }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_max_standing_help') }}</small>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6 form-group">
+                                        <label>{{ trans('hr-manager::settings.don_floor_suspect') }}</label>
+                                        <input type="number" name="donation_flags_floor_suspect" class="form-control"
+                                               min="0" step="1000000" value="{{ (int) $donationSettings['floor_suspect'] }}">
+                                        <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_floor_suspect_help') }}</small>
+                                    </div>
+                                    <div class="col-md-6 form-group">
+                                        <label>{{ trans('hr-manager::settings.don_floor_neutral') }}</label>
+                                        <input type="number" name="donation_flags_floor_neutral" class="form-control"
+                                               min="0" step="1000000" value="{{ (int) $donationSettings['floor_neutral'] }}">
+                                        <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_floor_neutral_help') }}</small>
+                                    </div>
+                                </div>
+
+                                <button type="submit" class="btn btn-hr-primary btn-icon">
+                                    <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
+                                </button>
+                            </form>
+
+                            @if($donationSettings['enabled'])
+                                <hr style="border-color: rgba(255,255,255,0.08); margin: 20px 0;">
+                                <div class="d-flex flex-wrap align-items-center" style="gap: 18px;">
+                                    <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                        <i class="fas fa-flag"></i> {{ trans('hr-manager::settings.don_stat_suspect') }}
+                                        <strong style="color: #ffc08a;">{{ number_format($donationSettings['suspect']) }}</strong>
+                                    </span>
+                                    <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                        {{ trans('hr-manager::settings.don_stat_neutral') }}
+                                        <strong style="color: var(--hr-text-white);">{{ number_format($donationSettings['neutral']) }}</strong>
+                                    </span>
+                                    <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                        <i class="fas fa-clock"></i> {{ trans('hr-manager::settings.don_stat_scanned') }}
+                                        <strong style="color: var(--hr-text-white);">
+                                            @if($donationSettings['last_scan'])
+                                                @hrDate($donationSettings['last_scan'])
+                                            @else
+                                                {{ trans('hr-manager::settings.don_stat_never') }}
+                                            @endif
+                                        </strong>
+                                    </span>
+                                    @if($donationSettings['pending'] > 0)
+                                        <span style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                            <i class="fas fa-hourglass-half"></i>
+                                            {{ trans_choice('hr-manager::settings.don_stat_pending', $donationSettings['pending'], ['count' => number_format($donationSettings['pending'])]) }}
+                                        </span>
+                                    @endif
+                                </div>
+                                <small class="form-text mt-2 mb-2" style="color: var(--hr-text-muted);">
+                                    {!! trans('hr-manager::settings.don_schedule_note') !!}
+                                </small>
+
+                                {{-- The scan never revisits a row it declined
+                                     to flag, so edits to the standings list
+                                     above only affect transfers scanned after
+                                     the edit. Settings changes rebuild on their
+                                     own; a standings edit has to be asked for. --}}
+                                <form method="POST" action="{{ route('hr-manager.settings.donations.rescan') }}"
+                                      onsubmit="return confirm(@json(trans('hr-manager::settings.don_rescan_confirm')));">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-hr-secondary btn-icon">
+                                        <i class="fas fa-sync-alt"></i> {{ trans('hr-manager::settings.don_rescan') }}
+                                    </button>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_rescan_help') }}</small>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+
+                    <script>
+                    (function () {
+                        // Mode-dependent fields. data-std-mode holds a
+                        // space-separated list of the modes it belongs to.
+                        var src = document.getElementById('std-source');
+                        if (src) {
+                            var syncMode = function () {
+                                var v = src.value;
+                                document.querySelectorAll('[data-std-mode]').forEach(function (el) {
+                                    var modes = el.getAttribute('data-std-mode').split(' ');
+                                    el.style.display = (modes.indexOf(v) !== -1) ? '' : 'none';
+                                });
+                            };
+                            src.addEventListener('change', syncMode);
+                            syncMode();
+                        }
+
+                        var act = document.getElementById('std-bulk-action');
+                        var valWrap = document.getElementById('std-bulk-value-wrap');
+                        if (act && valWrap) {
+                            var syncAct = function () {
+                                valWrap.style.display = (act.value === 'set') ? '' : 'none';
+                            };
+                            act.addEventListener('change', syncAct);
+                            syncAct();
+                        }
+
+                        var all = document.getElementById('std-check-all');
+                        if (all) {
+                            all.addEventListener('change', function () {
+                                document.querySelectorAll('.std-row-check').forEach(function (cb) {
+                                    // Only the rows the filter is currently
+                                    // showing, so "select all" cannot quietly
+                                    // catch entries that are scrolled out of
+                                    // existence by a search term.
+                                    var tr = cb.closest('tr');
+                                    if (tr && tr.style.display !== 'none') { cb.checked = all.checked; }
+                                });
+                            });
+                        }
+
+                        var filter = document.getElementById('std-filter');
+                        if (filter) {
+                            filter.addEventListener('input', function () {
+                                var q = filter.value.trim().toLowerCase();
+                                document.querySelectorAll('[data-std-row]').forEach(function (tr) {
+                                    var hay = tr.getAttribute('data-std-search') || '';
+                                    tr.style.display = (q === '' || hay.indexOf(q) !== -1) ? '' : 'none';
+                                });
+                            });
+                        }
+
+                        var bulk = document.getElementById('std-bulk-form');
+                        if (bulk) {
+                            bulk.addEventListener('submit', function (e) {
+                                if (!bulk.querySelector('.std-row-check:checked')) {
+                                    e.preventDefault();
+                                    alert(@json(trans('hr-manager::settings.std_bulk_none_selected')));
+                                    return;
+                                }
+                                if (act && act.value === 'delete'
+                                    && !confirm(@json(trans('hr-manager::settings.std_bulk_delete_confirm')))) {
+                                    e.preventDefault();
+                                }
+                            });
+                        }
+                    })();
+                    </script>
+                </div>
+                {{-- Activity Tracking: EVE sessions + Discord voice. --}}
+                <div class="tab-pane" id="activity-tracking">
+                    @php
+                        $at = $activityTracking ?? [];
+                        $atSizing = $at['sizing'] ?? null;
+                        $atRun = $at['last_run'] ?? null;
+                        $atVoiceOn = !empty($at['voice_enabled']);
+                        $atVerdictColor = match ($atSizing['verdict'] ?? 'ok') {
+                            'over'  => '#dc3545',
+                            'tight' => '#e0a800',
+                            default => '#3fb950',
+                        };
+                        $atRunLine = null;
+                        $atStopLine = null;
+                        if (is_array($atRun) && isset($atRun['at'])) {
+                            $atRunLine = trans('hr-manager::settings.at_last_run_detail', [
+                                'ago'      => \Carbon\Carbon::parse($atRun['at'])->diffForHumans(),
+                                'requests' => (int) ($atRun['requests'] ?? 0),
+                                'in_voice' => (int) ($atRun['in_voice'] ?? 0),
+                                'hidden'   => (int) ($atRun['hidden'] ?? 0),
+                                'errors'   => (int) ($atRun['errors'] ?? 0),
+                            ]);
+                            if (!empty($atRun['stopped'])) {
+                                $atReasonKey = 'hr-manager::settings.at_stop_' . $atRun['stopped'];
+                                $atReason = trans($atReasonKey);
+                                $atStopLine = trans('hr-manager::settings.at_last_run_stopped', ['reason' => $atReason === $atReasonKey ? $atRun['stopped'] : $atReason]);
+                            }
+                        }
+                    @endphp
+                    <div class="alert" style="background: rgba(102,126,234,0.12); border-left: 4px solid #667eea; color: var(--hr-text-light);">
+                        <strong><i class="fas fa-headset"></i> {{ trans('hr-manager::settings.at_heading') }}</strong>
+                        <p class="mb-0 mt-1" style="font-size: 0.9rem;">{{ trans('hr-manager::settings.at_intro') }}</p>
+                    </div>
+
+                    <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                        @csrf
+                        <input type="hidden" name="activity_tracking_form" value="1">
+
+                        <h5 style="color: var(--hr-text-white);"><i class="fas fa-rocket"></i> {{ trans('hr-manager::settings.at_eve_heading') }}</h5>
+                        <div class="form-group">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox" class="custom-control-input" id="activity_eve_sessions_enabled" name="activity_eve_sessions_enabled" value="1" {{ !empty($at['eve_enabled']) ? 'checked' : '' }}>
+                                <label class="custom-control-label" for="activity_eve_sessions_enabled">{{ trans('hr-manager::settings.at_eve_enabled') }}</label>
+                            </div>
+                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.at_eve_help') }}</small>
+                            @if(empty($at['eve_available']))
+                                <small class="form-text" style="color: var(--hr-warning, #ffc107);"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::settings.at_eve_missing') }}</small>
+                            @endif
+                        </div>
+
+                        <hr style="border-color: rgba(255,255,255,0.08); margin: 20px 0;">
+
+                        <h5 style="color: var(--hr-text-white);"><i class="fab fa-discord"></i> {{ trans('hr-manager::settings.at_voice_heading') }}</h5>
+                        <div class="form-group">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox" class="custom-control-input" id="activity_voice_enabled" name="activity_voice_enabled" value="1" {{ $atVoiceOn ? 'checked' : '' }}>
+                                <label class="custom-control-label" for="activity_voice_enabled">{{ trans('hr-manager::settings.at_voice_enabled') }}</label>
+                            </div>
+                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.at_voice_help') }}</small>
+                        </div>
+
+                        {{-- The switch above stays usable; only what it governs dims while off. --}}
+                        <div style="{{ $atVoiceOn ? '' : 'opacity: 0.55;' }}">
+                            @if(empty($at['connector']))
+                                <p style="color: var(--hr-warning, #ffc107); font-size: 0.9rem;"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::settings.at_connector_missing') }}</p>
+                            @elseif(empty($at['driver_configured']))
+                                <p style="color: var(--hr-warning, #ffc107); font-size: 0.9rem;"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::settings.at_driver_missing') }}</p>
+                            @else
+                                <p style="color: var(--hr-success, #3fb950); font-size: 0.9rem;">
+                                    <i class="fas fa-check-circle"></i> {{ trans('hr-manager::settings.at_connector_ok') }}
+                                    {{ trans('hr-manager::settings.at_linked', ['n' => (int) ($atSizing['linked'] ?? 0)]) }}
+                                </p>
+                            @endif
+                            <p style="color: var(--hr-text-muted); font-size: 0.85rem;"><i class="fas fa-info-circle"></i> {{ trans('hr-manager::settings.at_bot_permissions') }}</p>
+
+                            <div class="form-group">
+                                <label for="activity_voice_interval">{{ trans('hr-manager::settings.at_interval') }}</label>
+                                <select name="activity_voice_interval" id="activity_voice_interval" class="form-control" style="max-width: 360px;">
+                                    @foreach(\HrManager\Services\ActivityTrackingService::INTERVALS as $atOpt)
+                                        <option value="{{ $atOpt }}" {{ (int) ($at['interval'] ?? 5) === $atOpt ? 'selected' : '' }}>{{ trans('hr-manager::settings.at_interval_option', ['n' => $atOpt]) }}</option>
+                                    @endforeach
+                                </select>
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.at_interval_help') }}</small>
+                            </div>
+
+                            @if($atSizing)
+                                <div class="mb-3" style="border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid {{ $atVerdictColor }}; border-radius: 6px; padding: 12px 14px;">
+                                    <strong style="color: var(--hr-text-white);">{{ trans('hr-manager::settings.at_sizing_heading') }}</strong>
+                                    <p class="mb-2 mt-1" style="color: var(--hr-text-muted); font-size: 0.85rem;">{{ trans('hr-manager::settings.at_sizing_intro', ['rate' => \HrManager\Services\VoicePoller::MAX_REQUESTS_PER_SECOND, 'budget' => \HrManager\Services\VoicePoller::RUN_BUDGET_SECONDS]) }}</p>
+                                    <p class="mb-1" style="color: var(--hr-text-light);">
+                                        {{ trans('hr-manager::settings.at_sizing_now', ['linked' => $atSizing['linked'], 'interval' => $atSizing['interval'], 'per_minute' => $atSizing['per_minute'], 'per_hour' => number_format($atSizing['per_hour'])]) }}
+                                        <strong style="color: {{ $atVerdictColor }};">{{ trans('hr-manager::settings.at_sizing_' . $atSizing['verdict'], ['rec' => $atSizing['recommended']]) }}</strong>
+                                    </p>
+                                    <p class="mb-2" style="color: var(--hr-text-muted); font-size: 0.8rem;">
+                                        {{ $atSizing['rate_source'] === 'discord'
+                                            ? trans('hr-manager::settings.at_sizing_rate_discord', ['rate' => $atSizing['rate']])
+                                            : trans('hr-manager::settings.at_sizing_rate_hr', ['rate' => $atSizing['rate']]) }}
+                                    </p>
+                                    <table class="table table-sm mb-0" style="max-width: 420px; color: var(--hr-text-light);">
+                                        <thead>
+                                            <tr>
+                                                <th>{{ trans('hr-manager::settings.at_sizing_table_interval') }}</th>
+                                                <th>{{ trans('hr-manager::settings.at_sizing_table_max') }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($atSizing['max_members'] as $atInt => $atMax)
+                                                <tr style="{{ $atInt === $atSizing['recommended'] ? 'font-weight: 600; color: var(--hr-text-white);' : '' }}">
+                                                    <td>{{ trans('hr-manager::settings.at_interval_option', ['n' => $atInt]) }}</td>
+                                                    <td>{{ number_format($atMax) }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                    @if(!$atSizing['hidden_ok'])
+                                        <p class="mb-0 mt-2" style="color: var(--hr-warning, #ffc107); font-size: 0.85rem;"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::settings.at_sizing_hidden_warn', ['n' => number_format($atSizing['hidden_worst_10min'])]) }}</p>
+                                    @endif
+                                </div>
+                            @endif
+
+                            <div class="form-group">
+                                <div class="custom-control custom-switch">
+                                    <input type="checkbox" class="custom-control-input" id="activity_voice_classifier" name="activity_voice_classifier" value="1" {{ !empty($at['voice_classifier']) ? 'checked' : '' }}>
+                                    <label class="custom-control-label" for="activity_voice_classifier">{{ trans('hr-manager::settings.at_voice_classifier') }}</label>
+                                </div>
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.at_voice_classifier_help') }}</small>
+                            </div>
+
+                            <p class="mb-3" style="color: var(--hr-text-muted); font-size: 0.85rem;">
+                                <strong>{{ trans('hr-manager::settings.at_last_run') }}:</strong>
+                                {{ $atRunLine ?? trans('hr-manager::settings.at_last_run_none') }}
+                                @if($atStopLine)
+                                    <span style="color: var(--hr-warning, #ffc107);">{{ $atStopLine }}</span>
+                                @endif
+                            </p>
+                        </div>
+
+                        <hr style="border-color: rgba(255,255,255,0.08); margin: 20px 0;">
+
+                        <div class="form-group">
+                            <label for="activity_retention_days">{{ trans('hr-manager::settings.at_retention') }}</label>
+                            <select name="activity_retention_days" id="activity_retention_days" class="form-control" style="max-width: 360px;">
+                                @foreach(\HrManager\Services\ActivityTrackingService::RETENTION_OPTIONS as $atDays)
+                                    <option value="{{ $atDays }}" {{ (int) ($at['retention'] ?? 180) === $atDays ? 'selected' : '' }}>{{ trans('hr-manager::settings.at_retention_option', ['n' => $atDays]) }}</option>
+                                @endforeach
+                            </select>
+                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.at_retention_help') }}</small>
+                        </div>
+
+                        <button type="submit" class="btn btn-hr-primary btn-icon mt-2">
+                            <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
+                        </button>
+                    </form>
+                </div>
+
                 <div class="tab-pane" id="purge-squads">
                     @php $excludableSquads = array_values(array_filter($purgeSquads['all_squads'], fn ($s) => in_array($s['type'], ['manual', 'hidden'], true))); @endphp
                     <div class="alert" style="background: rgba(102,126,234,0.12); border-left: 4px solid #667eea; color: var(--hr-text-light);">
@@ -1815,85 +2439,18 @@
                         </button>
                     </form>
 
-                    {{-- Standings reference (spy / opsec) ------------------- --}}
+                    {{-- Standings moved out to its own tab ---------------- --}}
                     <hr style="border-color: rgba(255,255,255,0.08); margin: 26px 0;">
-                    <h5 style="color: var(--hr-text-white);"><i class="fas fa-handshake-slash"></i> {{ trans('hr-manager::settings.assess_std_heading') }}</h5>
-                    <p style="color: var(--hr-text-muted); font-size: 0.9rem;">{{ trans('hr-manager::settings.assess_std_intro') }}</p>
-
-                    <form method="POST" action="{{ route('hr-manager.settings.update') }}">
-                        @csrf
-                        <input type="hidden" name="assessment_standings_form" value="1">
-
-                        <div class="form-group">
-                            <label>{{ trans('hr-manager::settings.assess_std_source') }}</label>
-                            <select name="assess_standings_source" class="form-control" id="assess-std-source">
-                                <option value="off"  {{ $standingsSettings['source'] === 'off' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_source_off') }}</option>
-                                <option value="seat" {{ $standingsSettings['source'] === 'seat' ? 'selected' : '' }} {{ $standingsSettings['seat_available'] ? '' : 'disabled' }}>{{ trans('hr-manager::settings.assess_std_source_seat') }}@unless($standingsSettings['seat_available']) ({{ trans('hr-manager::settings.assess_std_seat_unavailable') }})@endunless</option>
-                                <option value="own"  {{ $standingsSettings['source'] === 'own' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_source_own') }}</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group" data-std-source="seat">
-                            <label>{{ trans('hr-manager::settings.assess_std_seat_profile') }}</label>
-                            <select name="assess_standings_seat_profile" class="form-control">
-                                <option value="0">{{ trans('hr-manager::settings.assess_std_seat_profile_none') }}</option>
-                                @foreach($standingsSettings['seat_profiles'] as $p)
-                                    <option value="{{ $p->id }}" {{ (int) $standingsSettings['seat_profile'] === (int) $p->id ? 'selected' : '' }}>{{ $p->name }}</option>
-                                @endforeach
-                            </select>
-                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_seat_profile_help') }}</small>
-                        </div>
-
-                        <div data-std-source="own">
-                            <div class="row">
-                                <div class="col-md-6 form-group">
-                                    <label>{{ trans('hr-manager::settings.assess_std_hostile_alliances') }}</label>
-                                    <textarea name="assess_hostile_alliances" class="form-control" rows="3" placeholder="99000001&#10;99000002">{{ $standingsSettings['hostile_alliances'] }}</textarea>
-                                </div>
-                                <div class="col-md-6 form-group">
-                                    <label>{{ trans('hr-manager::settings.assess_std_hostile_corps') }}</label>
-                                    <textarea name="assess_hostile_corps" class="form-control" rows="3" placeholder="98000001">{{ $standingsSettings['hostile_corps'] }}</textarea>
-                                </div>
-                                <div class="col-md-6 form-group">
-                                    <label>{{ trans('hr-manager::settings.assess_std_friendly_alliances') }}</label>
-                                    <textarea name="assess_friendly_alliances" class="form-control" rows="3">{{ $standingsSettings['friendly_alliances'] }}</textarea>
-                                </div>
-                                <div class="col-md-6 form-group">
-                                    <label>{{ trans('hr-manager::settings.assess_std_friendly_corps') }}</label>
-                                    <textarea name="assess_friendly_corps" class="form-control" rows="3">{{ $standingsSettings['friendly_corps'] }}</textarea>
-                                </div>
-                            </div>
-                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_ids_help') }}</small>
-                        </div>
-
-                        <div class="form-group mt-3">
-                            <label>{{ trans('hr-manager::settings.assess_std_precedence') }}</label>
-                            <select name="assess_standings_precedence" class="form-control">
-                                <option value="corp"     {{ $standingsSettings['precedence'] === 'corp' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_precedence_corp') }}</option>
-                                <option value="alliance" {{ $standingsSettings['precedence'] === 'alliance' ? 'selected' : '' }}>{{ trans('hr-manager::settings.assess_std_precedence_alliance') }}</option>
-                            </select>
-                            <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_precedence_help') }}</small>
-                        </div>
-
-                        <button type="submit" class="btn btn-hr-primary btn-icon">
-                            <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
-                        </button>
-                    </form>
-
-                    <script>
-                    (function () {
-                        var sel = document.getElementById('assess-std-source');
-                        if (!sel) return;
-                        function sync() {
-                            var v = sel.value;
-                            document.querySelectorAll('[data-std-source]').forEach(function (el) {
-                                el.style.display = (el.getAttribute('data-std-source') === v) ? '' : 'none';
-                            });
-                        }
-                        sel.addEventListener('change', sync);
-                        sync();
-                    })();
-                    </script>
+                    <div class="alert" style="background: rgba(102,126,234,0.08); border: 1px solid rgba(102,126,234,0.3); color: var(--hr-text-light);">
+                        <i class="fas fa-handshake-slash" style="color: #667eea;"></i>
+                        <strong>{{ trans('hr-manager::settings.assess_std_heading') }}</strong>
+                        <p class="mb-2 mt-1" style="color: var(--hr-text-muted); font-size: 0.9rem;">
+                            {{ trans('hr-manager::settings.std_moved_notice') }}
+                        </p>
+                        <a href="#standings" class="btn btn-sm btn-hr-primary btn-icon" data-goto-tab="standings">
+                            <i class="fas fa-arrow-right"></i> {{ trans('hr-manager::settings.std_moved_link') }}
+                        </a>
+                    </div>
                 </div>
 
                 {{-- Buyback Contribution — per-corp valuation policy. Only
@@ -2003,6 +2560,20 @@ window.addEventListener('load', function () {
     if (window.location.hash && window.jQuery) {
         var link = document.querySelector('.nav-link[href="' + window.location.hash + '"]');
         if (link) { window.jQuery(link).tab('show'); }
+    }
+});
+
+// Cross-links between tabs (the Assessment page's pointer to Standings, for
+// one). A plain #hash anchor would only move the scroll position, since the
+// target pane is hidden until its nav pill is activated.
+document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('[data-goto-tab]') : null;
+    if (!a || !window.jQuery) { return; }
+    var pill = document.querySelector('.nav-link[href="#' + a.getAttribute('data-goto-tab') + '"]');
+    if (pill) {
+        e.preventDefault();
+        window.jQuery(pill).tab('show');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 });
 

@@ -137,6 +137,7 @@ class TokenHealthService
 
         $charIds = DB::table($source)
             ->where('corporation_id', $corporationId)
+            ->whereNotIn('character_id', app(CorpPresenceService::class)->departedIds($corporationId))
             ->pluck('character_id')
             ->map(fn ($id) => (int) $id)
             ->all();
