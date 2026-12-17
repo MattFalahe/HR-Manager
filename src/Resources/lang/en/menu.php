@@ -15,4 +15,6 @@ return [
     'audit'        => 'Activity Log',
     'settings'     => 'Settings',
     'help'         => 'Help & Documentation',
+    'my_corp'      => 'My Corp',
+    'surveys'      => 'Surveys',
 ];

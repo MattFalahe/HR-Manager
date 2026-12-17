@@ -95,6 +95,30 @@ Route::group([
     ]);
 });
 
+// === My Corp: a member's own page ===
+// Outside the /hr-manager group on purpose. That group writes every page view
+// to HR's activity log, which records what HR staff do; a member opening their
+// own page or answering a survey is not that, and on an anonymous survey a log
+// of who sent answers when is exactly what must not exist.
+Route::group([
+    'namespace'  => 'HrManager\Http\Controllers',
+    'prefix'     => 'my-corp',
+    'middleware' => ['web', 'auth', 'locale', 'can:hr-manager.member'],
+], function () {
+    Route::get('/', [
+        'as'   => 'hr-manager.my-corp.index',
+        'uses' => 'MyCorpController@index',
+    ]);
+    Route::get('/surveys/{id}', [
+        'as'   => 'hr-manager.my-corp.survey',
+        'uses' => 'MyCorpController@survey',
+    ])->where('id', '[0-9]+');
+    Route::post('/surveys/{id}', [
+        'as'   => 'hr-manager.my-corp.survey.submit',
+        'uses' => 'MyCorpController@submitSurvey',
+    ])->where('id', '[0-9]+');
+});
+
 // === Internal HR Manager surface (recruiter / director / admin) ===
 Route::group([
     'namespace'  => 'HrManager\Http\Controllers',
@@ -176,6 +200,22 @@ Route::group([
         Route::get('/',      ['as' => 'hr-manager.former-members.index', 'uses' => 'FormerMemberController@index']);
         Route::get('/{key}', ['as' => 'hr-manager.former-members.show',  'uses' => 'FormerMemberController@show'])
             ->where('key', '[a-z]+:[0-9]+');
+    });
+
+    // Surveys for members, and the message on the members' page. Director-
+    // gated; which corporations a director may run them for is checked in the
+    // controller.
+    Route::group(['prefix' => 'surveys', 'middleware' => 'can:hr-manager.director'], function () {
+        Route::get('/',              ['as' => 'hr-manager.surveys.index',   'uses' => 'SurveyController@index']);
+        Route::post('/',             ['as' => 'hr-manager.surveys.store',   'uses' => 'SurveyController@store']);
+        Route::get('/{id}/edit',     ['as' => 'hr-manager.surveys.edit',    'uses' => 'SurveyController@edit'])->where('id', '[0-9]+');
+        Route::post('/{id}',         ['as' => 'hr-manager.surveys.update',  'uses' => 'SurveyController@update'])->where('id', '[0-9]+');
+        Route::post('/{id}/open',    ['as' => 'hr-manager.surveys.open',    'uses' => 'SurveyController@open'])->where('id', '[0-9]+');
+        Route::post('/{id}/close',   ['as' => 'hr-manager.surveys.close',   'uses' => 'SurveyController@close'])->where('id', '[0-9]+');
+        Route::post('/{id}/delete',  ['as' => 'hr-manager.surveys.destroy', 'uses' => 'SurveyController@destroy'])->where('id', '[0-9]+');
+        Route::get('/{id}/results',  ['as' => 'hr-manager.surveys.results', 'uses' => 'SurveyController@results'])->where('id', '[0-9]+');
+        Route::get('/{id}/export',   ['as' => 'hr-manager.surveys.export',  'uses' => 'SurveyController@export'])->where('id', '[0-9]+');
+        Route::post('/message',      ['as' => 'hr-manager.surveys.message', 'uses' => 'SurveyController@saveMessage']);
     });
 
     Route::group(['prefix' => 'players', 'middleware' => 'can:hr-manager.director'], function () {

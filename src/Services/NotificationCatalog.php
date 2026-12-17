@@ -35,6 +35,7 @@ class NotificationCatalog
             'health'       => ['inactive_director', 'silent_wallet_director', 'dead_weight', 'loa_marked', 'marked_for_purge', 'status_cleared'],
             'wallet'       => ['wallet_stalled', 'wallet_compliance_dropped', 'wallet_milestone'],
             'purge_tokens' => ['purge_reminder', 'token_coverage'],
+            'surveys'      => ['survey_opened', 'survey_closed'],
         ];
     }
 
@@ -82,6 +83,10 @@ class NotificationCatalog
             // Purge & tokens
             'purge_reminder'            => ['label' => 'notify_purge_reminder',            'desc' => 'notif_desc_purge_reminder',            'cadence' => false, 'fast_poll' => false],
             'token_coverage'            => ['label' => 'notify_token_coverage',            'desc' => 'notif_desc_token_coverage',            'cadence' => false, 'fast_poll' => false],
+
+            // Surveys
+            'survey_opened'             => ['label' => 'notify_survey_opened',             'desc' => 'notif_desc_survey_opened',             'cadence' => false, 'fast_poll' => false],
+            'survey_closed'             => ['label' => 'notify_survey_closed',             'desc' => 'notif_desc_survey_closed',             'cadence' => false, 'fast_poll' => false],
         ];
     }
 

@@ -2,6 +2,43 @@
 
 All notable changes to HR Manager will be documented in this file.
 
+## [1.1.0] - Unreleased - Year in Review
+
+**Compatibility: backwards compatible.** Eight new tables and two new columns on the webhook table; nothing already recorded is changed. The migrations only go forward. My Corp needs the new `hr-manager.member` permission, so nobody sees it until you give that to a role.
+
+### 🪪 My Corp: a page for every member
+
+- **HR finally has something for the people in the corp, not only the people running it.** My Corp sits in the sidebar for anybody with the new **Member** permission. It is separate from View because some servers hand View to people who are not members. It only ever shows somebody their own account; notes, flags, categories and intel never reach it.
+- **Your year in the corp.** Days in the corp, kills and final blows, losses, PvE ISK (bounties, ESS and missions) and what you mined. Best month for each, biggest kill, worst loss, the systems you ratted and mined in most, which alts joined that year, and the anniversary if there is one. Any year with figures can be picked.
+- **Month by month.** The last 24 months as bars, best month marked, all-time totals underneath.
+- **A time line** of when your main and each alt joined and left, where they came from and where they went. It reads EVE's corporation history, so it goes back further than SeAT does. First kill in the corp, biggest kill and best months sit on it too.
+- **Your characters**: which are in the corp and which still have a working key, with a button to link one again.
+- **A message from HR** at the top. Directors write it on the page itself, in Markdown.
+- **Each figure says how far back SeAT's data goes** for that member, so a short history is not read as a quiet one.
+
+### 🧮 How the numbers are counted
+
+- **Only SeAT's own tables.** No other plugin is needed.
+- **Kills and losses go by the corporation on the killmail.** A kill two of your characters were on counts once, and a kill on somebody in the same corporation is not a kill.
+- **PvE ISK and mining go by the corporation the character was in that day**, read from corporation history, so ratting done before somebody joined never counts for you. An ESS payout that went the other way is not income.
+- **Biggest kill and worst loss are the dearest hull**, never a pod. Hulls and ore are valued at SeAT's average prices, so those are estimates.
+- **The corp's year** is kills, losses, ISK in and out of the corp wallet by type, PvE ISK and mining by members, and how many members were active each month. Moves between your own wallet divisions are left out of the ISK in and out.
+- **Nothing is summed when a page opens.** `hr-manager:member-stats` builds the figures hourly and rebuilds each account once a day: in full the first time and whenever its characters change, otherwise the last three months. A run stops starting new accounts after five minutes and the next one carries on, so on a large server the first day fills in gradually. `--user=` builds one account now.
+- New tables `hr_manager_member_months`, `hr_manager_member_summaries` and `hr_manager_corp_months`.
+
+### 📋 Surveys
+
+- **Directors make them under HR Manager → Surveys**, one corporation at a time. Open surveys show at the top of My Corp with a button to answer.
+- **Year in Review is one click.** What you did this year, what to keep and what to change, your goals and whether you met them, a project you would lead, the focus for next year and your most memorable moment. Every question can be edited before it opens, or start blank.
+- **Headings, tick any, pick one, 1 to 5, short and long answers.**
+- **Anonymous or named, chosen per survey.** An anonymous answer is stored with no user, no character, no time and a random key, and who answered is kept in a separate table from what they said, so nobody can put the two together, directors and admins included. That is why an anonymous answer cannot be changed after it is sent. Named answers can be changed until the survey closes.
+- **The questions and the anonymous setting lock at the first answer.** Title, intro and dates can still change.
+- **The corp's year above the questions**, with each member's own year beside it. Frozen when the survey closes, so the results page shows what people were looking at when they answered.
+- **Results**: turnout against everybody in the corp with a SeAT account, a bar per choice, rating averages, every written answer, and a CSV download. You can let members see the tick-box counts once it closes.
+- **`hr-manager:surveys`** runs every 10 minutes to announce surveys whose open date has come and close the ones past their close date.
+- **Two webhook categories**, *Survey opened* for a channel members read and *Survey closed* for directors. Both off until you bind them.
+- New tables `hr_manager_surveys`, `hr_manager_survey_questions`, `hr_manager_survey_responses` and `hr_manager_survey_participants`; two columns on `hr_manager_webhook_configurations`.
+
 ## [1.0.2] - 2026-12-14 - Roll Call
 
 **Compatibility: backwards compatible.** Nothing already recorded is changed or recounted, apart from the repair that removes intel notes filed twice. The migrations only go forward, so there is no downgrade to 1.0.1 short of restoring a backup. Update Corp Wallet Manager to 3.0.3 before HR Manager or together with it. An older one still works, but the Diagnostic page reports a missing capability until then.

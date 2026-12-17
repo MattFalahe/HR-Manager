@@ -360,7 +360,6 @@
                         <li class="nav-item">
                             <a href="#" class="nav-link" data-section="plugins">
                                 <i class="fas fa-puzzle-piece"></i> {{ trans('hr-manager::help.plugins') }}
-                                <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -401,6 +400,12 @@
                         <li class="nav-item">
                             <a href="#" class="nav-link" data-section="players">
                                 <i class="fas fa-user-friends"></i> {{ trans('hr-manager::help.players_members') }}
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-section="my-corp">
+                                <i class="fas fa-id-badge"></i> {{ trans('hr-manager::help.my_corp') }}
+                                <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -588,8 +593,8 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                      What's New is written. --}}
                 <div class="recent-changes-box">
                     <h4>
-                        <span><i class="fas fa-history"></i> In this update (1.0.2)</span>
-                        <span class="recent-changes-tag">Roll Call</span>
+                        <span><i class="fas fa-history"></i> In this update (1.1.0)</span>
+                        <span class="recent-changes-tag">Year in Review</span>
                     </h4>
                     <p>
                         The changes in this release you will notice without going looking.
@@ -598,20 +603,29 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     </p>
                     <h5>New</h5>
                     <ul>
-                        <li><strong>Former Members.</strong> A page with everybody who left: how long they stayed, where they went and what they gave the corp, kept as it was on the day they left. See <a href="#players" data-goto="players">Players &amp; Members</a>.</li>
-                        <li><strong>Game and comms time.</strong> The player profile shows when somebody last played and when they were last in Discord voice, and Corp Health &rarr; Composition who does one but not the other. Voice needs SeAT Connector and is off until you switch it on under Settings &rarr; Activity Tracking. See <a href="#corp-health" data-goto="corp-health">Corp Health</a>.</li>
-                        <li><strong>Standings have a tab of their own</strong> in Settings and go from -10 to +10. Your hostile list came over as -10 and your friendly list as +10. They can come from SeAT's own standings, with yours on top.</li>
-                        <li><strong>Donation flags</strong> for ISK sent to entities you rate badly. Off until you switch them on. Both are under <a href="#applications" data-goto="applications">Applications</a>.</li>
-                        <li><strong>Send welcome and Ping handlers.</strong> Two buttons on an application, for when you would rather do it by hand. The automatic welcome skips whoever has had theirs.</li>
-                        <li><strong>Ratting from Ratting Manager</strong> on member and player pages, with ESS and members who have no wallet token.</li>
+                        <li><strong>My Corp, a page for every member.</strong> Their year in the corp, month by month, a time line of when each of their characters joined, and which characters still have a working key. Give the new <strong>Member</strong> permission to your member roles. See <a href="#my-corp" data-goto="my-corp">My Corp &amp; Surveys</a>.</li>
+                        <li><strong>Surveys</strong> under HR Manager &rarr; Surveys, anonymous or named, with a Year in Review template and the corp's year in figures above it. Two new webhook categories announce them.</li>
+                        <li><strong>A message from HR</strong> at the top of My Corp, written by directors on the page.</li>
                     </ul>
-                    <h5>Figures that will look different</h5>
-                    <ul>
-                        <li><strong>The TAX and VTX flags work.</strong> They never showed before. TAX moves an active player to At Risk and VTX to Inactive, even one who plays every day, so Corp Health can shift on the first night.</li>
-                        <li><strong>Tax compliance is one figure everywhere.</strong> It counts the bills that are paid or late, so a bill raised today no longer makes anybody look behind.</li>
-                        <li><strong>People who left are out of every count,</strong> and somebody who took their key back and then left is noticed too. The first pass may post a list of them.</li>
-                        <li><strong>Total Ratting Income is now Corp Cut of Ratting &amp; Missions,</strong> which is what it always was. Combined income on the Wallet Audit is what the member made in the last six months.</li>
-                    </ul>
+                    <details>
+                        <summary>Earlier in v1: 1.0.2 (Roll Call)</summary>
+                        <p class="mb-1"><strong>New</strong></p>
+                        <ul>
+                            <li><strong>Former Members.</strong> A page with everybody who left: how long they stayed, where they went and what they gave the corp, kept as it was on the day they left. See <a href="#players" data-goto="players">Players &amp; Members</a>.</li>
+                            <li><strong>Game and comms time.</strong> The player profile shows when somebody last played and when they were last in Discord voice, and Corp Health &rarr; Composition who does one but not the other. Voice needs SeAT Connector and is off until you switch it on under Settings &rarr; Activity Tracking. See <a href="#corp-health" data-goto="corp-health">Corp Health</a>.</li>
+                            <li><strong>Standings have a tab of their own</strong> in Settings and go from -10 to +10. Your hostile list came over as -10 and your friendly list as +10. They can come from SeAT's own standings, with yours on top.</li>
+                            <li><strong>Donation flags</strong> for ISK sent to entities you rate badly. Off until you switch them on. Both are under <a href="#applications" data-goto="applications">Applications</a>.</li>
+                            <li><strong>Send welcome and Ping handlers.</strong> Two buttons on an application, for when you would rather do it by hand. The automatic welcome skips whoever has had theirs.</li>
+                            <li><strong>Ratting from Ratting Manager</strong> on member and player pages, with ESS and members who have no wallet token.</li>
+                        </ul>
+                        <p class="mb-1"><strong>Figures that will look different</strong></p>
+                        <ul>
+                            <li><strong>The TAX and VTX flags work.</strong> They never showed before. TAX moves an active player to At Risk and VTX to Inactive, even one who plays every day, so Corp Health can shift on the first night.</li>
+                            <li><strong>Tax compliance is one figure everywhere.</strong> It counts the bills that are paid or late, so a bill raised today no longer makes anybody look behind.</li>
+                            <li><strong>People who left are out of every count,</strong> and somebody who took their key back and then left is noticed too. The first pass may post a list of them.</li>
+                            <li><strong>Total Ratting Income is now Corp Cut of Ratting &amp; Missions,</strong> which is what it always was. Combined income on the Wallet Audit is what the member made in the last six months.</li>
+                        </ul>
+                    </details>
                     <details>
                         <summary>Earlier in v1: 1.0.1</summary>
                         <ul>
@@ -734,6 +748,10 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                             <div class="feature-item">
                                 <span class="feature-icon"><i class="fas fa-history"></i></span>
                                 <div><strong>{{ trans('hr-manager::help.feat_activity_log') }}</strong><br><small>{{ trans('hr-manager::help.feat_activity_log_desc') }}</small></div>
+                            </div>
+                            <div class="feature-item">
+                                <span class="feature-icon"><i class="fas fa-poll"></i></span>
+                                <div><strong>{{ trans('hr-manager::help.feat_my_corp') }}</strong><br><small>{{ trans('hr-manager::help.feat_my_corp_desc') }}</small></div>
                             </div>
                         </div>
                     </div>
@@ -1441,7 +1459,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 <div class="help-card">
                     <h3>
                         <i class="fas fa-handshake-slash"></i> Standings
-                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                     </h3>
                     <p><strong>Settings &rarr; Standings</strong> holds your corp's view of who is hostile <em>and how hostile</em>, on EVE's own scale: <strong>-10 terrible, -5 bad, 0 neutral, +5 good, +10 excellent</strong>. It feeds the assessment's contact check, and anything else in HR that needs to know what you think of an entity.</p>
                     <p>Standings used to be a sub-form on the Assessment tab holding four flat lists of IDs, which could only ever answer <em>hostile: yes or no</em>. They now carry a real value, and have their own tab.</p>
@@ -1472,7 +1489,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 <div class="help-card">
                     <h3>
                         <i class="fas fa-user-secret"></i> Donation flags
-                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                     </h3>
                     <p>Once standings are set up, HR can watch for <strong>direct ISK transfers</strong> between your members and entities you rate badly. Off by default; the switch is on the <strong>Standings</strong> tab, because the check is meaningless without a standings source.</p>
 
@@ -1522,7 +1538,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h4>{{ trans('hr-manager::help.onboarding_when_title') }}</h4>
                     <p>{!! trans('hr-manager::help.onboarding_when_body') !!}</p>
 
-                    <h4>{{ trans('hr-manager::help.onboarding_manual_title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <h4>{{ trans('hr-manager::help.onboarding_manual_title') }}</h4>
                     <p>{!! trans('hr-manager::help.onboarding_manual_body') !!}</p>
 
                     <h4>{{ trans('hr-manager::help.onboarding_setup_title') }}</h4>
@@ -1684,7 +1700,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                 {{-- Game and comms tracking (EVE sessions always; voice needs SeAT Connector) --}}
                 <div class="help-card">
-                    <h3><i class="fas fa-headset"></i> Game and comms tracking <span style="font-size:0.7rem; opacity:0.7;">(voice needs SeAT Connector)</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-headset"></i> Game and comms tracking <span style="font-size:0.7rem; opacity:0.7;">(voice needs SeAT Connector)</span></h3>
                     <p>HR keeps a history of when members play EVE and when they sit in Discord voice. The player profile gets a <strong>Game and comms time</strong> panel (last in EVE, last in voice, hours in each over 7 and 30 days), and the Corp Health <strong>Composition</strong> tab splits the roster into <strong>playing and on comms</strong>, <strong>playing, not on comms</strong>, <strong>on comms, not playing</strong>, and <strong>neither</strong>, with the two middle groups listed by name. Everything is per human: all of a player's characters count together, so time on an alt is time played.</p>
 
                     <h4>Where the data comes from</h4>
@@ -1849,7 +1865,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-user-clock"></i> {{ trans('hr-manager::former.title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-user-clock"></i> {{ trans('hr-manager::former.title') }}</h3>
                     <p>Everybody who used to be in your corporations, one row per person with their characters inside it. Directors find it in the menu next to Members and Players.</p>
                     <ul>
                         <li><strong>Kept as it was on the day they left.</strong> Leavers often take their ESI key back on the way out, so the record is taken then and never worked out again: how long they were in, where they went, whether they left or were purged, their tier and status, and what they paid in and mined while they were there. It says so when the key was already gone.</li>
@@ -1858,6 +1874,41 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>People who left before this page existed</strong> are not on it until you run <code>hr-manager:backfill-member-archives</code>. It puts together what SeAT still has and marks each one as reconstructed, because most figures are usually gone by then.</li>
                     </ul>
                     <p><strong>Leaving is noticed without a key.</strong> SeAT's member list only moves while a director of the corp has a working key. For members SeAT can no longer follow, HR asks EVE's public corporation history, so somebody who took their key back and then left is recorded with the day it really happened. Several found at once arrive as one message.</p>
+                </div>
+            </div>
+
+            {{-- ============================================================
+                 MY CORP & SURVEYS
+                 ============================================================ --}}
+            <div id="my-corp" class="help-section">
+                <div class="help-card">
+                    <h3><i class="fas fa-id-badge"></i> My Corp <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>The one page in HR that is for every member rather than the people running the corp. It needs the <strong>Member</strong> permission, which is separate from View because some servers give View to people who are not members. Give it to every member role, directors included. It only ever shows somebody their own account: nothing HR keeps about people, notes, flags, categories or intel, reaches it.</p>
+                    <ul>
+                        <li><strong>Their year in the corp.</strong> Days in the corp, kills and final blows, losses, PvE ISK (bounties, ESS and missions) and what they mined. The best month for each, the biggest kill and worst loss, where they ratted and mined most, which alts joined that year and the anniversary if there is one. Any year they have figures for can be picked.</li>
+                        <li><strong>Month by month</strong>: the last 24 months as bars with the best month marked, and all-time totals under them.</li>
+                        <li><strong>A time line</strong> of when the main and each alt joined and left, where they came from and where they went. It is read from EVE's corporation history, so it goes back further than SeAT does. The first kill in the corp, the biggest kill and the best months are on it too.</li>
+                        <li><strong>Their characters</strong>: which are in the corp and whether each still has a working key, with a button to link one again.</li>
+                        <li><strong>A message from HR</strong> at the top. Directors write it on the page itself, in Markdown.</li>
+                    </ul>
+                    <h4>Where the figures come from</h4>
+                    <p>Only SeAT's own tables; no other plugin is needed. Kills and losses go by the corporation on the killmail. PvE ISK and mining go by the corporation the character was in that day, so ratting done before they joined never counts for you. A kill two of their characters were on counts once, and a kill on somebody in the same corporation does not count. Hulls and ore are valued at SeAT's average prices, so those values are estimates.</p>
+                    <p>Each figure says how far back SeAT's data goes for that member, so a short history is not mistaken for a quiet one. The figures are built once a day per account by <code>hr-manager:member-stats</code>, never when the page opens: in full the first time and whenever the account's characters change, otherwise the last three months.</p>
+                </div>
+
+                <div class="help-card">
+                    <h3><i class="fas fa-poll"></i> Surveys <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>Directors make them under <strong>HR Manager &rarr; Surveys</strong>, for one corporation at a time. Members see open surveys at the top of My Corp.</p>
+                    <ul>
+                        <li><strong>Year in Review</strong> is one click: what they did this year, what to keep and change, their goals and whether they met them, a project they would lead, the focus for next year and their most memorable moment. Every question can be changed before it opens. Or start from a blank survey.</li>
+                        <li><strong>Questions</strong>: headings, tick any, pick one, 1 to 5, short and long answers.</li>
+                        <li><strong>Anonymous or named</strong>, chosen per survey. An anonymous answer is stored with no user, no character, no time and a random key, and who answered is kept apart from what they said, so nobody can match the two, directors and admins included. That is also why an anonymous answer cannot be changed once sent. Named answers can be changed until the survey closes.</li>
+                        <li><strong>Locked once anybody answers</strong>: the questions and the anonymous setting. The title, intro and dates can still change.</li>
+                        <li><strong>Dates</strong>: leave the open date empty to open it straight away. <code>hr-manager:surveys</code> announces a survey when its open date comes and closes it on time.</li>
+                        <li><strong>The corp's year above it</strong>: kills, losses, ISK in and out of the corp wallet (moves between your own divisions left out), PvE ISK and mining by members, with each member's own year beside it. Frozen when the survey closes.</li>
+                        <li><strong>Results</strong>: turnout against everybody in the corp with a SeAT account, a bar per choice, rating averages, every written answer and a CSV download. You can let members see the tick-box counts once it closes.</li>
+                        <li><strong>Webhooks</strong>: <em>Survey opened</em> for a channel members read, <em>Survey closed</em> for directors. Both off until you bind them under Settings &rarr; Notifications.</li>
+                    </ul>
                 </div>
             </div>
 
@@ -1989,7 +2040,6 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h4>
                         <i class="fas fa-crosshairs"></i> Ratting Manager
-                        <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                     </h4>
                     <p><strong>HR receives:</strong> each character's ratting (<code>ratting.getCharacterSummaries</code>) and everyone who ratted for a corp (<code>ratting.getCorpRatters</code>) over the bridge, plus <code>ratting.gone_quiet</code> and <code>ratting.departed</code> events. <strong>Feeds:</strong> the Activity breakdown on member and player pages, where <em>Ratting received</em> is what the member got, ESS and members with no wallet token included, and <em>Ratting tax paid to corp</em> is what they paid the corp; the Ratter badge; the Corp Health Ratters count; and the player timeline. It answers only for the corps Ratting Manager tracks, counting the ratting done for that corp. For anyone else <em>Ratting received</em> is the bounties and ESS in the character's own wallet, and the tax is read from the corp wallet, with or without Corp Wallet Manager. Needs Ratting Manager 1.0.1, and Manager Core 1.2.1 for the events.</p>
                     <p><em>Corp cut of ratting &amp; missions</em> on the member profile, the player impact panel and the Wallet Audit is that same tax plus the corp's share of mission rewards, which Ratting Manager does not count. It was labelled <em>Ratting income</em> before.</p>
@@ -2024,6 +2074,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         </thead>
                         <tbody>
                             <tr><td><span class="badge badge-secondary">View</span></td><td>{{ trans('hr-manager::help.perm_view_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Member</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_member_desc') }}</td></tr>
                             <tr><td><span class="badge badge-info">Recruiter</span></td><td>{{ trans('hr-manager::help.perm_recruiter_desc') }}</td></tr>
                             <tr><td><span class="badge badge-primary">Personnel Manager</span></td><td>{{ trans('hr-manager::help.perm_personnel_desc') }}</td></tr>
                             <tr><td><span class="badge badge-warning">Director</span></td><td>{{ trans('hr-manager::help.perm_director_desc') }}</td></tr>
@@ -2131,6 +2182,14 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h4><code>hr-manager:poll-voice</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_poll_voice') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--sync</code> poll this minute's slice in the console instead of the queue, and print what Discord answered &nbsp;|&nbsp; <strong>Runs:</strong> every minute (no-op until voice tracking is on and SeAT Connector's Discord driver is configured)</small></p>
+
+                    <h4><code>hr-manager:member-stats</code> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <p>{{ trans('hr-manager::help.cmd_member_stats') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--full</code> rebuild every month of every account it reaches &middot; <code>--user=ID</code> only this SeAT user, now &middot; <code>--minutes=5</code> how long a run may keep starting accounts &middot; <code>--force</code> rebuild accounts done in the last day too &nbsp;|&nbsp; <strong>Runs:</strong> hourly</small></p>
+
+                    <h4><code>hr-manager:surveys</code> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <p>{{ trans('hr-manager::help.cmd_surveys') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> every 10 minutes</small></p>
 
                     <div class="info-box">
                         <i class="fas fa-info-circle"></i>

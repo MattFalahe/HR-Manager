@@ -43,6 +43,7 @@ return [
     'routing_group_retention'          => 'Retention + purge',
     'routing_group_membership'         => 'Corp membership',
     'routing_group_wallet'             => 'Wallet signals',
+    'routing_group_surveys'            => 'Surveys',
 
     // Per-category labels (must match the bool column on
     // WebhookConfiguration so routing_map can look them up).
@@ -63,6 +64,10 @@ return [
     'notify_status_cleared'            => 'Player Status Cleared',
     'notify_token_revoked'             => 'SeAT Token Revoked (SECURITY)',
     'notify_token_coverage'            => 'Token Coverage Digest (weekly)',
+    'notify_survey_opened'             => 'Survey opened',
+    'notify_survey_closed'             => 'Survey closed',
+    'notify_survey_opened_help'        => 'Tells members a survey is open, with a link to answer it. Bind it to a channel your members read.',
+    'notify_survey_closed_help'        => 'Tells directors a survey has closed, how many answered and where the results are.',
     'notify_member_joined'             => 'Member Joined (alt of member / applied)',
     'notify_member_left'               => 'Member Left',
     'notify_join_no_application'       => 'Joined Without Application (SECURITY)',
@@ -84,6 +89,7 @@ return [
     'notif_group_health'       => 'Corp health',
     'notif_group_wallet'       => 'Wallet & tax',
     'notif_group_purge_tokens' => 'Purge & tokens',
+    'notif_group_surveys'      => 'Surveys',
     // Labels for the two types that had no dedicated webhook category
     'notif_watchlist_detection' => 'Watchlist Detection (blacklist join)',
     'notif_intel_match'         => 'Intel Match (flagged member spotted)',
@@ -110,6 +116,8 @@ return [
     'notif_desc_wallet_milestone'          => 'A member reaches a contribution milestone.',
     'notif_desc_purge_reminder'            => 'The T-7 / T-3 / T-48h / T-0 reminder ladder for a scheduled purge.',
     'notif_desc_token_coverage'            => 'The opt-in weekly token & scope coverage digest.',
+    'notif_desc_survey_opened'             => 'A survey opens to members, once, when its open date comes.',
+    'notif_desc_survey_closed'             => 'A survey closes, by hand or on its close date, with the response count.',
 
     // General
     'stale_days'        => 'Stale Application Days',
@@ -229,6 +237,7 @@ return [
     'webhook_box_retention'     => 'Corp health, retention & purge',
     'webhook_box_membership'    => 'Corp membership',
     'webhook_box_wallet'        => 'Wallet & tax',
+    'webhook_box_surveys'       => 'Surveys',
 
     // The separate "notify the player" purge category (@-mentions the flagged
     // player instead of the role, for a member-facing channel).

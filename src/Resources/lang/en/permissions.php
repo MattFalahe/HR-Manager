@@ -4,6 +4,9 @@ return [
     'view_label'        => 'View',
     'view_description'  => 'Access the HR Manager help page',
 
+    'member_label'       => 'Member',
+    'member_description' => 'Open My Corp: your own year and time in the corp, and the corp\'s surveys. Only ever shows a member their own account. Give it to every member role, directors included.',
+
     'recruiter_label'       => 'Recruiter',
     'recruiter_description' => 'View and process applications, manage notes, perform character checks',
 

@@ -75,6 +75,8 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 Console\Commands\InitCommand::class,
                 Console\Commands\RecordEveSessionsCommand::class,
                 Console\Commands\PollVoiceCommand::class,
+                Console\Commands\MemberStatsCommand::class,
+                Console\Commands\SurveysCommand::class,
             ]);
         }
 
@@ -148,6 +150,9 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             \HrManager\Services\PublicCorpLookupService::class,
             \HrManager\Services\PurgeBoardService::class,
             \HrManager\Services\SeatSquadService::class,
+            \HrManager\Services\CorpStintService::class,
+            \HrManager\Services\MemberStatsService::class,
+            \HrManager\Services\SurveyService::class,
         ] as $service) {
             $this->app->singleton($service);
         }

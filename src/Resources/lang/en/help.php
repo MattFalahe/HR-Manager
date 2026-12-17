@@ -18,10 +18,11 @@ return [
     'notifications'      => 'Notifications',
     'integrations'       => 'Integrations',
     'plugins'            => 'Plugins & Ecosystem',
+    'my_corp'            => 'My Corp & Surveys',
 
     // On what the latest release adds. Change the version here and move the
     // badges with every release.
-    'new_badge'          => 'New in 1.0.2',
+    'new_badge'          => 'New in 1.1.0',
 
     'permissions'        => 'Permissions',
     'commands'           => 'Commands',
@@ -147,6 +148,8 @@ return [
     'feat_alignment_desc'       => 'Do a player\'s alts hold the same in-game corp titles + roles as their main? Drift between main and alts (and between SeAT and in-game) is flagged.',
     'feat_activity_log'         => 'Activity log',
     'feat_activity_log_desc'    => 'Opt-in director audit trail — who viewed and did what: page views, privilege grants, decisions, security actions, notifications. 180-day retention.',
+    'feat_my_corp'              => 'My Corp & surveys',
+    'feat_my_corp_desc'         => 'A page for every member: their year in the corp, a time line of their characters, and surveys with the corp\'s year in figures.',
     'feat_token_coverage'       => 'ESI token &amp; scope coverage',
     'feat_token_coverage_desc'  => 'Every member\'s ESI key graded OK / missing-scopes / lost / never-linked, with loss alerts and a corp coverage card — spot a dead or delinked key fast.',
     'feat_discord'              => 'Discord identity',
@@ -676,6 +679,7 @@ return [
     'permission_level'   => 'Permission Level',
     'permission_access'  => 'Access',
     'perm_view_desc'      => 'Help page only.',
+    'perm_member_desc'    => 'My Corp: their own year, time line and characters, and the corp\'s surveys. Only ever their own account. Give it to every member role.',
     'perm_recruiter_desc' => 'View and process applications (move through interview stages), manage own notes, character checks, watchlist + intel. The final accept/reject needs Personnel Manager or Director. (Member + player profiles are director-only.)',
     'perm_personnel_desc' => 'Everything a Recruiter can do, <strong>plus accept / reject applications</strong> — the hire/decline decision. Mirrors EVE\'s in-game <em>Personnel Manager</em> role: no member/player profiles, no kicks, no sensitive data. Grant it <strong>alongside</strong> Recruiter to a senior recruiter who should close applications but doesn\'t need Director.',
     'perm_director_desc'  => 'All recruiter access + member + player profiles (sensitive data), Corp Health, manage templates, assign recruiters, accept/reject applications, schedule purges, Activity Log.',
@@ -708,6 +712,8 @@ return [
     'cmd_diagnose'          => 'Print a self-test summary to stdout for support tickets. Run on demand.',
     'cmd_backfill_buyback'  => 'One-time seed of historical Buyback Manager offers and completed contracts into HR\'s buyback activity, so the contribution panels have history immediately. It only adds what is missing and never changes a row already recorded. Needs Buyback Manager 1.0.0 or newer. Run by hand after enabling the Buyback integration; live data flows via the EventBus thereafter.',
     'cmd_backfill_member_archives' => 'Rebuilds Former Member records for people who left <strong>before</strong> that page existed, from SeAT\'s corporation histories. Departures from here on are captured on the day they happen and need nothing run by hand. Everything this writes is badged <em>reconstructed</em>, because it holds only what survived in SeAT: contribution figures and the reason somebody left are usually gone, so it is a pointer rather than a full account. It never overwrites a record that was captured properly, and re-running it is safe.',
+    'cmd_member_stats'      => 'Builds the figures on My Corp: kills, losses, PvE ISK and mining for each member and corporation, by month. Each account is rebuilt once a day, in full the first time and whenever its characters change, otherwise the last three months. A run stops starting new accounts after five minutes and the next one carries on, so the first days after installing fill in gradually.',
+    'cmd_surveys'           => 'Announces surveys whose open date has come and closes those past their close date, freezing the corp figures shown above them.',
     'cmd_record_eve_sessions' => 'Copies EVE logins and logouts out of the online status SeAT keeps for each character into HR\'s own session history, which the profile and Corp Health game and comms views read. Makes no ESI calls; SeAT refreshes that status about once an hour, so running this more often than every 15 minutes gains nothing.',
     'cmd_poll_voice'        => 'Asks Discord, through SeAT Connector\'s bot, which linked members are in a voice channel. Each run covers one slice of the members, so everybody is asked once per poll interval, and the actual polling happens on the queue so a slow Discord never holds up SeAT\'s scheduler. Stops early and says why if Discord asks it to slow down.',
 

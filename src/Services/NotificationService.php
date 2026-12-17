@@ -982,6 +982,88 @@ class NotificationService
      * A character left the corp. Routes to notify_member_left, noting whether
      * the account still has another character in the corp.
      */
+    /**
+     * A survey has opened. Meant for a channel members read, so it says what
+     * the survey is and where to answer, and nothing about who has answered.
+     */
+    public function notifySurveyOpened(\HrManager\Models\Survey $survey): void
+    {
+        if (!$this->typeActive('survey_opened')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($survey->corporation_id)
+            ->where('notify_survey_opened', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        $description = "**{$survey->title}** is open.";
+        if ($survey->intro) {
+            $description .= "\n\n" . \Illuminate\Support\Str::limit($survey->intro, 600);
+        }
+        $fields = [
+            ['name' => 'Answers', 'value' => $survey->anonymous ? 'Anonymous' : 'With your name', 'inline' => true],
+        ];
+        if ($survey->closes_at) {
+            $fields[] = ['name' => 'Closes', 'value' => $survey->closes_at->format('j M Y H:i') . ' EVE', 'inline' => true];
+        }
+
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'survey_opened', [
+                'link'        => $this->surveyAnswerLink($survey->id),
+                'link_label'  => 'Answer the survey',
+                'description' => $description,
+                'fields'      => $fields,
+            ]);
+        }
+    }
+
+    /** A survey has closed: for directors, with the turnout and a link to the results. */
+    public function notifySurveyClosed(\HrManager\Models\Survey $survey, int $responses, int $roster): void
+    {
+        if (!$this->typeActive('survey_closed')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($survey->corporation_id)
+            ->where('notify_survey_closed', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        $turnout = $roster > 0 ? " ({$responses} of {$roster} members)" : '';
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'survey_closed', [
+                'link'        => $this->surveyResultsLink($survey->id),
+                'link_label'  => 'See the results',
+                'description' => "**{$survey->title}** has closed with {$responses} " . ($responses === 1 ? 'answer' : 'answers') . "{$turnout}.",
+            ]);
+        }
+    }
+
+    private function surveyAnswerLink(int $surveyId): ?string
+    {
+        try {
+            return route('hr-manager.my-corp.survey', $surveyId);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function surveyResultsLink(int $surveyId): ?string
+    {
+        try {
+            return route('hr-manager.surveys.results', $surveyId);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     public function notifyMemberLeft(int $corporationId, int $characterId, ?int $mainCharacterId = null, bool $playerStillPresent = false): void
     {
         if (!$this->typeActive('member_left')) {

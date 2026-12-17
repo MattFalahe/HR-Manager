@@ -109,6 +109,8 @@ class WebhookService
             'token_revoked_director' => 0x8b0000,
             'token_restored' => 0x28a745,
             'token_coverage' => 0x17a2b8,
+            'survey_opened' => 0x667eea,
+            'survey_closed' => 0x764ba2,
         ];
 
         // Human-readable embed titles. The raw event key (e.g.
@@ -134,6 +136,8 @@ class WebhookService
             'token_revoked_director'         => 'SECURITY BREACH: Director token revoked',
             'token_restored'                 => 'Resolved: SeAT token restored',
             'token_coverage'                 => 'Token coverage digest',
+            'survey_opened'                  => 'New survey',
+            'survey_closed'                  => 'Survey closed',
         ];
         $title = $titles[$event]
             ?? ucfirst(trim(str_replace(['player_status_', '_'], ['', ' '], $event)));

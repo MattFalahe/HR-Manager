@@ -1746,6 +1746,7 @@
                             'health'       => 'fa-heartbeat',
                             'wallet'       => 'fa-wallet',
                             'purge_tokens' => 'fa-user-slash',
+                            'surveys'      => 'fa-poll',
                         ];
                     @endphp
                     <form method="POST" action="{{ route('hr-manager.settings.update') }}">

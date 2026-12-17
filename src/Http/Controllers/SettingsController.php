@@ -196,6 +196,13 @@ class SettingsController extends Controller
                     ['key' => 'notify_wallet_milestone',          'label' => trans('hr-manager::settings.notify_wallet_milestone')],
                 ],
             ],
+            'surveys' => [
+                'label' => trans('hr-manager::settings.routing_group_surveys'),
+                'items' => [
+                    ['key' => 'notify_survey_opened', 'label' => trans('hr-manager::settings.notify_survey_opened')],
+                    ['key' => 'notify_survey_closed', 'label' => trans('hr-manager::settings.notify_survey_closed')],
+                ],
+            ],
         ];
 
         $corpNameLookup = $corporations->pluck('name', 'corporation_id')->toArray();
@@ -984,6 +991,8 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => 'nullable|boolean',
             'notify_member_joined'         => 'nullable|boolean',
             'notify_member_left'           => 'nullable|boolean',
+            'notify_survey_opened'         => 'nullable|boolean',
+            'notify_survey_closed'         => 'nullable|boolean',
             'notify_join_no_application'   => 'nullable|boolean',
             'notify_member_unregistered'   => 'nullable|boolean',
             'notify_onboarding_welcome'    => 'nullable|boolean',
@@ -1022,6 +1031,8 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => (bool) $request->input('notify_wallet_milestone', false),
             'notify_member_joined'         => (bool) $request->input('notify_member_joined', false),
             'notify_member_left'           => (bool) $request->input('notify_member_left', false),
+            'notify_survey_opened'         => (bool) $request->input('notify_survey_opened', false),
+            'notify_survey_closed'         => (bool) $request->input('notify_survey_closed', false),
             'notify_join_no_application'   => (bool) $request->input('notify_join_no_application', false),
             'notify_member_unregistered'   => (bool) $request->input('notify_member_unregistered', false),
             'notify_onboarding_welcome'    => (bool) $request->input('notify_onboarding_welcome', false),
@@ -1063,6 +1074,8 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => 'nullable|boolean',
             'notify_member_joined'         => 'nullable|boolean',
             'notify_member_left'           => 'nullable|boolean',
+            'notify_survey_opened'         => 'nullable|boolean',
+            'notify_survey_closed'         => 'nullable|boolean',
             'notify_join_no_application'   => 'nullable|boolean',
             'notify_member_unregistered'   => 'nullable|boolean',
             'notify_onboarding_welcome'    => 'nullable|boolean',
@@ -1105,6 +1118,8 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => (bool) $request->input('notify_wallet_milestone', false),
             'notify_member_joined'         => (bool) $request->input('notify_member_joined', false),
             'notify_member_left'           => (bool) $request->input('notify_member_left', false),
+            'notify_survey_opened'         => (bool) $request->input('notify_survey_opened', false),
+            'notify_survey_closed'         => (bool) $request->input('notify_survey_closed', false),
             'notify_join_no_application'   => (bool) $request->input('notify_join_no_application', false),
             'notify_member_unregistered'   => (bool) $request->input('notify_member_unregistered', false),
             'notify_onboarding_welcome'    => (bool) $request->input('notify_onboarding_welcome', false),

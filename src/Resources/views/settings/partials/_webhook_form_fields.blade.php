@@ -37,6 +37,8 @@
         'notify_member_unregistered'        => true,
         'notify_onboarding_welcome'         => false,
         'notify_flagged_applicant'          => true,
+        'notify_survey_opened'              => false,
+        'notify_survey_closed'              => false,
     ];
     $whChecked = function ($key) use ($webhook, $whDefaults) {
         return $webhook ? (bool) $webhook->{$key} : ($whDefaults[$key] ?? false);
@@ -70,6 +72,11 @@
             'icon'  => 'fa-coins',
             'keys'  => ['notify_wallet_stalled', 'notify_wallet_compliance_dropped', 'notify_wallet_milestone'],
         ],
+        [
+            'title' => trans('hr-manager::settings.webhook_box_surveys'),
+            'icon'  => 'fa-poll',
+            'keys'  => ['notify_survey_opened', 'notify_survey_closed'],
+        ],
     ];
 
     // Keys that render an extra help line under the checkbox.
@@ -77,6 +84,8 @@
         'notify_purge_personal'         => trans('hr-manager::settings.notify_purge_personal_help'),
         'notify_handler_note'           => trans('hr-manager::settings.notify_handler_note_help'),
         'notify_silent_wallet_director' => trans('hr-manager::settings.notify_silent_wallet_director_help'),
+        'notify_survey_opened'          => trans('hr-manager::settings.notify_survey_opened_help'),
+        'notify_survey_closed'          => trans('hr-manager::settings.notify_survey_closed_help'),
     ];
 
     // Categories the MC fast-poll accelerates, and whether it's live. Marked with

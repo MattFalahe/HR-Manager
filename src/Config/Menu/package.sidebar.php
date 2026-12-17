@@ -52,6 +52,13 @@ return [
                 'permission' => 'hr-manager.director',
             ],
             [
+                'name'       => 'Surveys',
+                'label'      => 'hr-manager::menu.surveys',
+                'icon'       => 'fas fa-poll',
+                'route'      => 'hr-manager.surveys.index',
+                'permission' => 'hr-manager.director',
+            ],
+            [
                 'name'       => 'Recruitment Pages',
                 'label'      => 'hr-manager::menu.landings',
                 'icon'       => 'fas fa-bullhorn',
@@ -101,5 +108,17 @@ return [
                 'permission' => 'hr-manager.view',
             ],
         ],
+    ],
+
+    // A menu of its own, outside HR Manager: that menu needs the recruiter
+    // permission to show at all, and a member has none of HR's own
+    // permissions. A single entry with no sub-menu links straight to the page.
+    'hr-manager-my-corp' => [
+        'name'          => 'My Corp',
+        'label'         => 'hr-manager::menu.my_corp',
+        'icon'          => 'fas fa-id-badge',
+        'route_segment' => 'my-corp',
+        'route'         => 'hr-manager.my-corp.index',
+        'permission'    => 'hr-manager.member',
     ],
 ];

@@ -268,6 +268,32 @@ class ScheduleSeeder extends AbstractScheduleSeeder
                 'ping_before'       => null,
                 'ping_after'        => null,
             ],
+
+            // Members' page figures - hourly at :41, away from the quarter
+            // hours. Each account is rebuilt once a day and a run gives up
+            // starting new ones after five minutes, so an hourly slot spreads
+            // a large corporation's first build instead of holding the
+            // scheduler for it.
+            [
+                'command'           => 'hr-manager:member-stats',
+                'expression'        => '41 * * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
+
+            // Surveys - every 10 minutes: announce the ones whose open date
+            // has come, close the ones past their close date. Reads one small
+            // table when there is nothing to do.
+            [
+                'command'           => 'hr-manager:surveys',
+                'expression'        => '3,13,23,33,43,53 * * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
         ];
     }
 

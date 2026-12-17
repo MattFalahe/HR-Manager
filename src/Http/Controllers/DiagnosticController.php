@@ -47,6 +47,9 @@ class DiagnosticController extends Controller
         'hr_manager_onboarding_templates',
         'hr_manager_suspected_alt_links',
         'hr_manager_eve_sessions', 'hr_manager_voice_sessions',
+        'hr_manager_member_months', 'hr_manager_member_summaries', 'hr_manager_corp_months',
+        'hr_manager_surveys', 'hr_manager_survey_questions', 'hr_manager_survey_responses',
+        'hr_manager_survey_participants',
     ];
 
     /** Manager Core capabilities HR consumes (plugin:capability). */
@@ -136,6 +139,7 @@ class DiagnosticController extends Controller
         'hr-manager:reconcile-suspected-alts', 'hr-manager:warm-player-profiles',
         'hr-manager:sync-external-rosters', 'hr-manager:scan-donations',
         'hr-manager:record-eve-sessions', 'hr-manager:poll-voice',
+        'hr-manager:member-stats', 'hr-manager:surveys',
     ];
 
     private const VALID_TABS = ['health', 'master', 'validation', 'ecosystem', 'settings', 'integrity', 'notifications', 'trace'];
@@ -544,6 +548,36 @@ class DiagnosticController extends Controller
                     ? (count($listed) . ' corp(s), each with a Director token that keeps the list up to date')
                     : ('no Director token with the corp membership scope for ' . (implode(', ', $names) ?: count($frozen) . ' corp(s)')
                         . ', so SeAT no longer updates the list. HR finds who left through EVE\'s public records, but only sees new members who register.')
+            );
+        }
+
+        // My Corp reads only what the hourly build wrote. Accounts left behind
+        // mean the five-minute budget no longer covers the server.
+        if (Schema::hasTable('hr_manager_member_summaries')) {
+            $built = DB::table('hr_manager_member_summaries')->count();
+            $latest = DB::table('hr_manager_member_summaries')->max('computed_at');
+            $behind = DB::table('hr_manager_member_summaries')->where('computed_at', '<', now()->subDays(2))->count();
+            $out[] = $this->result(
+                'My Corp figures',
+                $built === 0 || $behind > 0 ? 'warn' : 'ok',
+                $built === 0
+                    ? 'not built yet. hr-manager:member-stats builds them every hour, a few hundred accounts at a time'
+                    : ($behind > 0
+                        ? ($behind . ' of ' . $built . ' accounts not rebuilt for over two days. Each run stops after five minutes; run hr-manager:member-stats --minutes=30 once to catch up')
+                        : ($built . ' accounts, last built ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans()))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_surveys')) {
+            $open = DB::table('hr_manager_surveys')->where('status', 'open')->count();
+            $overdue = DB::table('hr_manager_surveys')->where('status', 'open')
+                ->whereNotNull('closes_at')->where('closes_at', '<', now()->subMinutes(30))->count();
+            $out[] = $this->result(
+                'Surveys',
+                $overdue > 0 ? 'warn' : 'ok',
+                $overdue > 0
+                    ? ($overdue . ' survey(s) past their close date and still open: is hr-manager:surveys on the schedule?')
+                    : ($open . ' open')
             );
         }
 

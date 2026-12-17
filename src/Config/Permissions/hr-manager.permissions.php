@@ -5,6 +5,9 @@
  *
  * 5-tier permission model:
  *   view      - Base access (help page only)
+ *   member    - My Corp: a member's own year and time in the corp, and the
+ *               corp's surveys. Separate from view, which some installs give
+ *               to people who are not members.
  *   recruiter - View/process applications, manage notes, character checks
  *   personnel - Recruiter + accept/reject applications (mirrors EVE's Personnel
  *               Manager role: the hire/decline decision, no kick). Grant it
@@ -18,6 +21,12 @@ return [
     'view' => [
         'label' => 'hr-manager::permissions.view_label',
         'description' => 'hr-manager::permissions.view_description',
+        'division' => 'corporation',
+    ],
+
+    'member' => [
+        'label' => 'hr-manager::permissions.member_label',
+        'description' => 'hr-manager::permissions.member_description',
         'division' => 'corporation',
     ],
 
