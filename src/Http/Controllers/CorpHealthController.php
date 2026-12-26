@@ -9,7 +9,6 @@ use HrManager\Services\CorpStatusService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 class CorpHealthController extends Controller
 {
@@ -48,7 +47,7 @@ class CorpHealthController extends Controller
         $classifierNames = !empty($classifierUserIds)
             ? app(\HrManager\Services\NameResolutionService::class)->getUserNames($classifierUserIds)
             : [];
-        $classifierMains = !empty($classifierUserIds) && \Illuminate\Support\Facades\Schema::hasTable('users')
+        $classifierMains = !empty($classifierUserIds) && \HrManager\Support\Schema::hasTable('users')
             ? DB::table('users')->whereIn('id', $classifierUserIds)->pluck('main_character_id', 'id')->toArray()
             : [];
 
@@ -56,7 +55,7 @@ class CorpHealthController extends Controller
         // per-row breakdown. The classifier is already per-player; this just lets
         // a director see WHICH characters make up the human behind the row.
         $classifierAlts = [];
-        if (!empty($classifierUserIds) && \Illuminate\Support\Facades\Schema::hasTable('refresh_tokens')) {
+        if (!empty($classifierUserIds) && \HrManager\Support\Schema::hasTable('refresh_tokens')) {
             $altRows = DB::table('refresh_tokens')
                 ->whereIn('user_id', $classifierUserIds)
                 ->whereNull('deleted_at')
@@ -95,7 +94,7 @@ class CorpHealthController extends Controller
             'unusual_recipient'  => 0,
             'milestone'          => 0,
         ];
-        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_member_history_events')) {
+        if (\HrManager\Support\Schema::hasTable('hr_manager_member_history_events')) {
             $signalCounts = DB::table('hr_manager_member_history_events')
                 ->where('corporation_id', $corporationId)
                 ->where('occurred_at', '>=', now()->subDays(30))
@@ -120,7 +119,7 @@ class CorpHealthController extends Controller
         $coherence = $this->personnelManagerCoherence($corporationId);
         $accessMap = $this->buildAccessMap($corporationId);
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
         $latestClassifiedAt = $classifications->max('classified_at');
 
         // Tabbed Corp Health. Only the active tab's sections build (lazy)
@@ -362,7 +361,7 @@ class CorpHealthController extends Controller
             // corporation_roles is the director-token table (covers every
             // member, carries corporation_id). type='roles' = base corp-wide
             // grant, so only members who actually hold Personnel_Manager count.
-            if (\Illuminate\Support\Facades\Schema::hasTable('corporation_roles')) {
+            if (\HrManager\Support\Schema::hasTable('corporation_roles')) {
                 $charactersWithRole = DB::table('corporation_roles')
                     ->where('corporation_id', $corporationId)
                     ->where('type', 'roles')
@@ -426,7 +425,7 @@ class CorpHealthController extends Controller
         // In-game Personnel Manager / Director role holders in this corp -> users.
         $ingameByUser = [];
         try {
-            if (\Illuminate\Support\Facades\Schema::hasTable('corporation_roles')) {
+            if (\HrManager\Support\Schema::hasTable('corporation_roles')) {
                 $roleRows = DB::table('corporation_roles')
                     ->join('refresh_tokens', function ($j) {
                         $j->on('refresh_tokens.character_id', '=', 'corporation_roles.character_id')
@@ -558,9 +557,9 @@ class CorpHealthController extends Controller
     private function hrPermissionUserIds(string $title): array
     {
         try {
-            if (!\Illuminate\Support\Facades\Schema::hasTable('permissions')
-                || !\Illuminate\Support\Facades\Schema::hasTable('permission_role')
-                || !\Illuminate\Support\Facades\Schema::hasTable('role_user')) {
+            if (!\HrManager\Support\Schema::hasTable('permissions')
+                || !\HrManager\Support\Schema::hasTable('permission_role')
+                || !\HrManager\Support\Schema::hasTable('role_user')) {
                 return [];
             }
 
@@ -603,15 +602,5 @@ class CorpHealthController extends Controller
         }
 
         return (int) $allowedCorps[0];
-    }
-
-    private function corporationPickerOptions(?array $allowedCorps)
-    {
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowedCorps !== null) {
-            if (empty($allowedCorps)) return collect();
-            $query->whereIn('corporation_id', $allowedCorps);
-        }
-        return $query->get();
     }
 }

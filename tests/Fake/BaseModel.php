@@ -36,12 +36,44 @@ abstract class BaseModel
         return new static($values);
     }
 
+    public static function updateOrCreate(array $match, array $values): static
+    {
+        $found = static::__callStatic('where', [array_key_first($match), reset($match)]);
+        foreach (array_slice($match, 1, null, true) as $column => $value) {
+            $found = $found->where($column, $value);
+        }
+        $found = $found->first();
+        if ($found === null) {
+            return static::create($match + $values);
+        }
+        $found->update($values);
+
+        return $found;
+    }
+
     public function update(array $values): bool
     {
         $this->values = array_merge($this->values, array_map([ModelQuery::class, 'plain'], $values));
         static::where('id', $this->values['id'])->update($values);
 
         return true;
+    }
+
+    /** A new row the first time, the same row after that. */
+    public function save(): bool
+    {
+        if (!isset($this->values['id'])) {
+            $this->values = static::create($this->values)->values;
+
+            return true;
+        }
+
+        return $this->update($this->values);
+    }
+
+    public function hasMany(string $related, string $foreignKey): ModelQuery
+    {
+        return $related::where($foreignKey, $this->values['id'] ?? null);
     }
 
     public function delete(): bool
@@ -69,11 +101,17 @@ abstract class BaseModel
 
         return match ($this->casts[$name] ?? null) {
             'datetime' => Carbon::parse($value),
+            'date' => Carbon::parse($value)->startOfDay(),
             'boolean'  => (bool) $value,
             'integer'  => (int) $value,
             'array'    => is_array($value) ? $value : json_decode($value, true),
             default    => $value,
         };
+    }
+
+    public function __set(string $name, $value): void
+    {
+        $this->values[$name] = ModelQuery::plain($value);
     }
 
     public function __isset(string $name): bool

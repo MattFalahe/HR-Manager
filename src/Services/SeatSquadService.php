@@ -3,7 +3,7 @@
 namespace HrManager\Services;
 
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Thin read + cleanup bridge over SeAT's core Squads.

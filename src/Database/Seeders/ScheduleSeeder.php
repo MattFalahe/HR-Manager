@@ -172,16 +172,30 @@ class ScheduleSeeder extends AbstractScheduleSeeder
                 'ping_after'        => null,
             ],
 
-            // Flag member ISK transfers to badly-rated entities - daily at
+            // Flag member ISK transfers with hostile entities - daily at
             // 05:40. Incremental: reads only journal rows newer than the last
             // pass, so a nightly run is a handful of indexed queries per
             // character with a wallet token. The exception is the first run
             // after enabling, which reads each journal from the beginning once
             // (--limit can spread that over several nights). Does nothing at
-            // all while the feature is off or no standings are configured.
+            // all while the feature is off, or while it goes by standings and
+            // none are configured.
             [
                 'command'           => 'hr-manager:scan-donations',
                 'expression'        => '40 5 * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
+
+            // Forbidden ships on members' contracts - every 15 minutes, as
+            // often as SeAT asks ESI for contracts, so a listing can be caught
+            // while it is still up. Reads 45 days of contracts of the corps
+            // SeAT has a member list for, and nothing while it is off.
+            [
+                'command'           => 'hr-manager:scan-contracts',
+                'expression'        => '9,24,39,54 * * * *',
                 'allow_overlap'     => false,
                 'allow_maintenance' => false,
                 'ping_before'       => null,
@@ -263,6 +277,32 @@ class ScheduleSeeder extends AbstractScheduleSeeder
             [
                 'command'           => 'hr-manager:poll-voice',
                 'expression'        => '* * * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
+
+            // Members' page figures - hourly at :41, away from the quarter
+            // hours. Each account is rebuilt once a day and a run gives up
+            // starting new ones after five minutes, so an hourly slot spreads
+            // a large corporation's first build instead of holding the
+            // scheduler for it.
+            [
+                'command'           => 'hr-manager:member-stats',
+                'expression'        => '41 * * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
+
+            // Surveys - every 10 minutes: announce the ones whose open date
+            // has come, close the ones past their close date. Reads one small
+            // table when there is nothing to do.
+            [
+                'command'           => 'hr-manager:surveys',
+                'expression'        => '3,13,23,33,43,53 * * * *',
                 'allow_overlap'     => false,
                 'allow_maintenance' => false,
                 'ping_before'       => null,

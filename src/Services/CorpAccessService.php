@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use HrManager\Models\PlayerClassification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Corp-wide access-depth aggregation for the Corp Health "Access" tab.

@@ -29,12 +29,14 @@ class NotificationCatalog
     public static function groups(): array
     {
         return [
-            'applications' => ['application_submitted', 'status_change', 'flagged_applicant', 'handler_note'],
+            'applications' => ['application_submitted', 'status_change', 'flagged_applicant', 'handler_note', 'handler_status'],
             'membership'   => ['member_joined', 'member_left', 'join_no_application', 'member_unregistered'],
-            'security'     => ['watchlist_detection', 'intel_match', 'token_revoked'],
+            'security'     => ['watchlist_detection', 'intel_match', 'token_revoked', 'hostile_transfer', 'ship_contract', 'blacklist_proposed'],
             'health'       => ['inactive_director', 'silent_wallet_director', 'dead_weight', 'loa_marked', 'marked_for_purge', 'status_cleared'],
             'wallet'       => ['wallet_stalled', 'wallet_compliance_dropped', 'wallet_milestone'],
             'purge_tokens' => ['purge_reminder', 'token_coverage'],
+            'surveys'      => ['survey_opened', 'survey_closed'],
+            'reports'      => ['issue_reported', 'technical_reported', 'incident_reported', 'alt_requested'],
         ];
     }
 
@@ -53,6 +55,7 @@ class NotificationCatalog
             'application_submitted'     => ['label' => 'notify_application_submitted',     'desc' => 'notif_desc_application_submitted',     'cadence' => false, 'fast_poll' => false],
             'status_change'             => ['label' => 'notify_status_change',             'desc' => 'notif_desc_status_change',             'cadence' => false, 'fast_poll' => false],
             'flagged_applicant'         => ['label' => 'notify_flagged_applicant',         'desc' => 'notif_desc_flagged_applicant',         'cadence' => false, 'fast_poll' => false],
+            'handler_status'            => ['label' => 'notify_handler_status',            'desc' => 'notif_desc_handler_status',            'cadence' => false, 'fast_poll' => false],
             'handler_note'              => ['label' => 'notify_handler_note',              'desc' => 'notif_desc_handler_note',              'cadence' => false, 'fast_poll' => false],
 
             // Membership
@@ -65,6 +68,9 @@ class NotificationCatalog
             'watchlist_detection'       => ['label' => 'notif_watchlist_detection',        'desc' => 'notif_desc_watchlist_detection',       'cadence' => false, 'fast_poll' => false],
             'intel_match'               => ['label' => 'notif_intel_match',                'desc' => 'notif_desc_intel_match',               'cadence' => false, 'fast_poll' => false],
             'token_revoked'             => ['label' => 'notify_token_revoked',             'desc' => 'notif_desc_token_revoked',             'cadence' => false, 'fast_poll' => false],
+            'hostile_transfer'          => ['label' => 'notify_hostile_transfer',          'desc' => 'notif_desc_hostile_transfer',          'cadence' => false, 'fast_poll' => false],
+            'ship_contract'             => ['label' => 'notify_ship_contract',             'desc' => 'notif_desc_ship_contract',             'cadence' => false, 'fast_poll' => false],
+            'blacklist_proposed'        => ['label' => 'notify_blacklist_proposed',        'desc' => 'notif_desc_blacklist_proposed',        'cadence' => false, 'fast_poll' => false],
 
             // Corp health
             'inactive_director'         => ['label' => 'notify_inactive_director',         'desc' => 'notif_desc_inactive_director',         'cadence' => false, 'fast_poll' => false],
@@ -82,6 +88,16 @@ class NotificationCatalog
             // Purge & tokens
             'purge_reminder'            => ['label' => 'notify_purge_reminder',            'desc' => 'notif_desc_purge_reminder',            'cadence' => false, 'fast_poll' => false],
             'token_coverage'            => ['label' => 'notify_token_coverage',            'desc' => 'notif_desc_token_coverage',            'cadence' => false, 'fast_poll' => false],
+
+            // Surveys
+            'survey_opened'             => ['label' => 'notify_survey_opened',             'desc' => 'notif_desc_survey_opened',             'cadence' => false, 'fast_poll' => false],
+            'survey_closed'             => ['label' => 'notify_survey_closed',             'desc' => 'notif_desc_survey_closed',             'cadence' => false, 'fast_poll' => false],
+
+            // From members
+            'issue_reported'            => ['label' => 'notify_issue_reported',            'desc' => 'notif_desc_issue_reported',            'cadence' => false, 'fast_poll' => false],
+            'technical_reported'        => ['label' => 'notify_technical_reported',        'desc' => 'notif_desc_technical_reported',        'cadence' => false, 'fast_poll' => false],
+            'incident_reported'         => ['label' => 'notify_incident_reported',         'desc' => 'notif_desc_incident_reported',         'cadence' => false, 'fast_poll' => false],
+            'alt_requested'             => ['label' => 'notify_alt_requested',             'desc' => 'notif_desc_alt_requested',             'cadence' => false, 'fast_poll' => false],
         ];
     }
 
@@ -89,6 +105,12 @@ class NotificationCatalog
     public static function keys(): array
     {
         return array_keys(self::types());
+    }
+
+    /** Enable Webhooks in Settings, Features: off means nothing goes out by itself. */
+    public static function webhooksOn(): bool
+    {
+        return (bool) Setting::getValue('enable_webhooks', config('hr-manager.features.enable_webhooks', true));
     }
 
     /** Master switch for a type. Unknown keys default to enabled (fail-open). */

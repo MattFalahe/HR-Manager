@@ -4,35 +4,9 @@
 @section('page_header', trans('hr-manager::corp-health.corp_health'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.3">
+@include('hr-manager::partials._stylesheet')
+@include('hr-manager::partials._card_tabs_styles')
 <style>
-    /* Corp Health uses the canonical AdminLTE .card-tabs structure (matches
-       CWM / Mining Manager). The .hr-corp-tabs hook class makes HR-specific
-       style overrides easy to pinpoint. Base dark tab colours come from
-       hr-manager.css (.hr-manager-wrapper .nav-tabs). Keep this block thin. */
-    .hr-manager-wrapper .hr-corp-tabs > .card-header { background: transparent; border-bottom: none; }
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs { padding: 0 6px; }
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-link { padding: 10px 16px; color: var(--hr-text-muted, #9ca3af); border: 1px solid transparent; }
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-link i { margin-right: 6px; }
-    /* Inactive tabs lift slightly on hover so the row reads as clickable. */
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-link:not(.active):hover {
-        color: var(--hr-text-light, #e5e7eb) !important;
-        background: rgba(255,255,255,0.04) !important;
-        border-color: transparent !important;
-    }
-    /* Active tab: high-contrast so it's unmistakable which section you're on.
-       Tinted indigo fill, bright text, and a solid accent top-bar. Overrides the
-       AdminLTE / dark-theme default that rendered the active tab dimmer than the
-       inactive ones. */
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-link.active,
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-item.show .nav-link {
-        color: #ffffff !important;
-        font-weight: 600;
-        background: rgba(102,126,234,0.22) !important;
-        border-color: transparent !important;
-        border-top: 3px solid var(--hr-accent, #667eea) !important;
-    }
-    .hr-manager-wrapper .hr-corp-tabs .nav-tabs .nav-link.active i { color: #8fa3ff !important; }
     /* Collapsible structure-compliance cards (native details element) */
     .hr-manager-wrapper details.sc-structure > summary.sc-summary { list-style: none; }
     .hr-manager-wrapper details.sc-structure > summary.sc-summary::-webkit-details-marker { display: none; }
@@ -64,11 +38,7 @@
             <form method="GET" action="{{ route('hr-manager.corp-health.index') }}" class="form-inline" style="gap: 8px;">
                 <label class="mb-0 mr-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.corporation_context') }}:</label>
                 <select name="corporation_id" class="form-control form-control-sm" style="min-width: 320px;" onchange="this.form.submit()">
-                    @foreach($corporations as $corp)
-                        <option value="{{ $corp->corporation_id }}" {{ (int) $corp->corporation_id === (int) $corporationId ? 'selected' : '' }}>
-                            @if(!empty($corp->ticker))[{{ $corp->ticker }}] @endif{{ $corp->name }}
-                        </option>
-                    @endforeach
+                    @include('hr-manager::partials._corporation_options', ['picked' => (int) $corporationId, 'tickers' => true])
                 </select>
                 {{-- Preserve the active tab when switching corp --}}
                 <input type="hidden" name="ch_tab" value="{{ $activeTab }}">
@@ -447,6 +417,40 @@
                             </div>
                         </div>
                     @endif
+                    @if(!empty($tc['by_scope']))
+                        <div class="mt-3">
+                            <small style="color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.4px; font-size: 0.7rem;"><i class="fas fa-sort-amount-down"></i> {{ trans('hr-manager::corp-health.token_cov_by_scope') }}</small>
+                            @include('hr-manager::corp-health.partials._missed_scopes', ['byScope' => $tc['by_scope'], 'pluginScopes' => $tc['plugin_scopes']])
+                        </div>
+                    @endif
+                    @if(!empty($tc['tracked']))
+                        <div class="mt-3">
+                            <small style="color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.4px; font-size: 0.7rem;"><i class="fas fa-eye"></i> {{ trans('hr-manager::corp-health.token_cov_tracked') }}</small>
+                            @foreach($tc['tracked'] as $t)
+                                @php $tPct = $tc['linked'] > 0 ? (int) round($t['covered'] / $tc['linked'] * 100) : 0; @endphp
+                                <div class="mt-2">
+                                    <div class="d-flex justify-content-between flex-wrap" style="font-size: 0.85rem;">
+                                        <strong style="color: var(--hr-text-white);">{{ $t['name'] }}</strong>
+                                        <span style="color: var(--hr-text-light);">{{ trans('hr-manager::corp-health.token_cov_tracked_of', ['n' => $t['covered'], 'linked' => $tc['linked'], 'pct' => $tPct]) }}</span>
+                                    </div>
+                                    <div style="height: 6px; border-radius: 4px; background: rgba(255,255,255,0.06); overflow: hidden;">
+                                        <div style="height: 100%; width: {{ $tPct }}%; background: #667eea;"></div>
+                                    </div>
+                                    @if($t['list'])
+                                        <details class="mt-1">
+                                            <summary style="cursor: pointer; color: #8fa3ff; font-size: 0.8rem;">{{ trans_choice('hr-manager::corp-health.token_cov_tracked_short', count($t['list'])) }}</summary>
+                                            @include('hr-manager::corp-health.partials._missed_scopes', ['byScope' => $t['by_scope'], 'pluginScopes' => $tc['plugin_scopes']])
+                                            <div class="mt-1" style="display: flex; flex-wrap: wrap; gap: 6px;">
+                                                @foreach($t['list'] as $m)
+                                                    <span class="badge" style="background: rgba(102,126,234,0.14); color: #c7d2fe; border: 1px solid rgba(102,126,234,0.35); font-weight: normal;" title="{{ trans('hr-manager::corp-health.token_cov_missing') }}: {{ implode(', ', $m['missing']) }}">{{ $m['name'] }}</span>
+                                                @endforeach
+                                            </div>
+                                        </details>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                     @if(!empty($tc['lists']['lost']))
                         <div class="mt-2">
                             <small style="color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.4px; font-size: 0.7rem;"><i class="fas fa-unlink"></i> {{ trans('hr-manager::corp-health.token_cov_lost_list') }}</small>
@@ -474,7 +478,7 @@
             </div>
         @endif
 
-        {{-- Corp-wide activity — ALL members by last login (registered or not) --}}
+        {{-- Corp-wide activity: everybody in the corp by last login, registered or not --}}
         @php $ra = $rosterActivity ?? ['available' => false]; @endphp
         @if(!empty($ra['available']))
             <div class="card card-dark mb-3" style="border-left: 4px solid #667eea;">
@@ -515,7 +519,11 @@
                                     @php $rc = $raCatColor[$fm['category']] ?? '#8a929b'; @endphp
                                     <div class="d-flex align-items-center" style="gap: 0.5rem; padding: 0.35rem 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.05);">
                                         <span style="width: 8px; height: 8px; border-radius: 50%; background: {{ $rc }}; flex-shrink: 0;"></span>
-                                        <span style="flex: 1; color: var(--hr-text-light); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ $fm['name'] }}</span>
+                                        <span style="flex: 1; color: var(--hr-text-light); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ $fm['name'] }}
+                                            @if($fm['characters'] > 1)
+                                                <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.ra_more_characters', ['n' => $fm['characters'] - 1]) }}</small>
+                                            @endif
+                                        </span>
                                         <span class="badge" style="background: {{ $rc }}22; color: {{ $rc }};">{{ $raCatLabel[$fm['category']] ?? $fm['category'] }}</span>
                                         <span style="color: var(--hr-text-muted); font-size: 0.78rem; min-width: 64px; text-align: right;">{{ trans('hr-manager::corp-health.ra_days_dark', ['days' => $fm['days']]) }}</span>
                                         @if(!empty($fm['registered']) && !empty($fm['user_id']))
@@ -1026,25 +1034,26 @@
                     </div>
                     <small class="d-block mt-2" style="color: var(--hr-text-muted); font-size: 0.78rem;">
                         <i class="fas fa-info-circle"></i> {{ trans('hr-manager::corp-health.composition_footnote') }}
-                        @unless($rdist['cwm_present'])
-                            <br>{{ trans('hr-manager::corp-health.composition_no_cwm') }}
-                        @endunless
+                        @if(!empty($rdist['miners_from_seat']))
+                            <br>{{ trans('hr-manager::corp-health.composition_seat_miners') }}
+                        @endif
                     </small>
                 </div>
             </div>
         @endif
 
-        {{-- Active vs dormant characters — one stacked bar over the same
-             buckets the Corp-wide activity panel prints as numbers. Reads off
+        {{-- Active vs dormant characters: one stacked bar over the character
+             counts that come with the Corp-wide activity panel. Reads off
              $rosterActivity, which the page has already built and cached, so
              this costs no extra queries however big the roster is.
 
              CHARACTER-level on purpose: this is about how much of the character
              base is dormant (the dormant-alt load), which is a different
-             question from "is this person active" — that one is answered by the
-             classifier, per account, and drives purge + notifications. --}}
-        @php $ca = $rosterActivity ?? ['available' => false]; @endphp
-        @if(!empty($ca['available']) && ($ca['total'] ?? 0) > 0)
+             question from "is this person active". The panel above answers that
+             by login, and the classifier, per account, drives purge and
+             notifications. --}}
+        @php $ca = $rosterActivity['characters'] ?? []; @endphp
+        @if(($ca['total'] ?? 0) > 0)
             @php
                 $caTotal   = (int) $ca['total'];
                 $caB       = $ca['buckets'];
@@ -1103,9 +1112,9 @@
                     <small class="d-block mt-2" style="color: var(--hr-text-muted); font-size: 0.78rem;">
                         <i class="fas fa-info-circle"></i>
                         {{ trans('hr-manager::corp-health.char_activity_footnote', [
-                            'active'   => $ca['active_days'],
-                            'at_risk'  => $ca['at_risk_days'],
-                            'inactive' => $ca['inactive_days'],
+                            'active'   => $rosterActivity['active_days'],
+                            'at_risk'  => $rosterActivity['at_risk_days'],
+                            'inactive' => $rosterActivity['inactive_days'],
                         ]) }}
                     </small>
                 </div>
@@ -1526,7 +1535,10 @@
             <div class="card-body">
                 @php $wc = $corpStatus['wallet_corp_totals']; @endphp
                 @if(empty($wc['available']))
-                    <p class="text-muted mb-0">{{ trans('hr-manager::corp-health.wallet_corp_unavailable') }}</p>
+                    @php $walletNeeds = \HrManager\Services\Ecosystem\PluginStatus::missing('wallet-signals'); @endphp
+                    <p class="text-muted mb-0">{{ $walletNeeds ? trans('hr-manager::corp-health.wallet_corp_needs', ['plugins' => $walletNeeds]) : trans('hr-manager::corp-health.wallet_corp_unavailable') }}
+                        @includeWhen($walletNeeds, 'hr-manager::partials._more_plugins_link')
+                    </p>
                 @else
                     <div class="row text-center">
                         <div class="col">
@@ -2288,7 +2300,10 @@
         @php $sc = $structureCompliance ?? ['available' => false]; @endphp
 
         @if(($sc['reason'] ?? '') === 'sm_absent')
-            <div class="warning-box"><i class="fas fa-cube"></i> {{ trans('hr-manager::corp-health.sc_needs_sm') }}</div>
+            @php $scNeeds = \HrManager\Services\Ecosystem\PluginStatus::missing('structure-compliance'); @endphp
+            <div class="warning-box"><i class="fas fa-cube"></i> {{ $scNeeds ? trans('hr-manager::corp-health.sc_needs', ['plugins' => $scNeeds]) : trans('hr-manager::corp-health.sc_no_answer') }}
+                @includeWhen($scNeeds, 'hr-manager::partials._more_plugins_link')
+            </div>
         @else
 
         <div class="alert" style="background: rgba(23,162,184,0.12); border: 1px solid rgba(23,162,184,0.3); color: var(--hr-text-light);">
@@ -2548,6 +2563,15 @@
                 </div>
             </div>
 
+            @if(($mem['alts_waiting'] ?? 0) > 0)
+                <div class="card card-dark mb-3" style="border-left: 4px solid var(--hr-warning, #ffc107);">
+                    <div class="card-body d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
+                        <span><i class="fas fa-user-tag"></i> {{ trans_choice('hr-manager::alts.unexplained', $mem['alts_waiting'], ['n' => $mem['alts_waiting']]) }}</span>
+                        <a href="{{ route('hr-manager.alt-requests.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::alts.open_list') }}</a>
+                    </div>
+                </div>
+            @endif
+
             {{-- Pending registration: current members not linked to SeAT --}}
             <div class="card card-dark mb-3" style="border-left: 4px solid {{ ($mem['pending_count'] ?? 0) > 0 ? 'var(--hr-warning, #ffc107)' : 'var(--hr-success, #28a745)' }};">
                 <div class="card-header">
@@ -2587,6 +2611,7 @@
                                 'no_application' => ['badge-danger', trans('hr-manager::corp-health.mem_cls_no_app')],
                                 'unregistered'   => ['badge-danger', trans('hr-manager::corp-health.mem_cls_unregistered')],
                                 'known_alt'      => ['badge-info', trans('hr-manager::corp-health.mem_cls_alt')],
+                                'alt_no_request' => ['badge-warning', trans('hr-manager::corp-health.mem_cls_alt_no_request')],
                                 'applied'        => ['badge-success', trans('hr-manager::corp-health.mem_cls_applied')],
                                 default          => [null, null],
                             };
@@ -2605,7 +2630,9 @@
                                 <span class="text-muted" style="font-size: 0.75rem;">({{ trans('hr-manager::corp-health.mem_alt_left') }})</span>
                             @endif
                             @if($ev->reviewed_at)
-                                <span class="text-muted" style="font-size: 0.72rem;"><i class="fas fa-check"></i> {{ trans('hr-manager::corp-health.mem_reviewed_tag') }}</span>
+                                <span class="text-muted" style="font-size: 0.72rem;"><i class="fas fa-check"></i>
+                                    {{ isset($mem['reviewers'][$ev->reviewed_by]) ? trans('hr-manager::corp-health.mem_reviewed_by', ['name' => $memName($mem['reviewers'][$ev->reviewed_by])]) : trans('hr-manager::corp-health.mem_reviewed_tag') }}@if($ev->review_note): {{ $ev->review_note }} @endif
+                                </span>
                             @endif
                             <span class="ml-auto text-muted" style="font-size: 0.78rem;">@hrDate($ev->occurred_at)</span>
                         </div>
@@ -2900,6 +2927,8 @@
 
         </div>{{-- /.card-body --}}
     </div>{{-- /.card.card-tabs --}}
+
+    @include('hr-manager::partials._more_plugins', ['page' => 'corp-health'])
 
 </div>
 @endsection

@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use HrManager\Models\StructureIncident;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Records Structure Manager `structure.alert.*` events into HR's own

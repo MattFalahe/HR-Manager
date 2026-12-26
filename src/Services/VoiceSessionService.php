@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Turns voice samples into sessions, and reads them back.

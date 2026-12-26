@@ -2,7 +2,11 @@
 
 namespace HrManager\Http\Controllers\Traits;
 
+use HrManager\Services\MemberAreaService;
+use HrManager\Services\MembershipChangeService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 /**
  * Provides data-level corporation scoping for HR Manager controllers.
@@ -154,5 +158,64 @@ trait ScopesCorporationAccess
         }
 
         return $mainCorp;
+    }
+
+    /**
+     * The corporations this person can speak or look up figures for: ones HR
+     * looks after, narrowed to the ones they can see.
+     *
+     * @return array<int, string> names by id
+     */
+    protected function managedCorporations(): array
+    {
+        $ids = app(MembershipChangeService::class)->monitoredCorporations();
+        $allowed = $this->getAllowedCorpIds();
+        if ($allowed !== null) {
+            $ids = array_values(array_intersect($ids, array_map('intval', $allowed)));
+        }
+
+        $names = app(MemberAreaService::class)->corporationNames($ids);
+        $out = [];
+        foreach ($ids as $id) {
+            $out[(int) $id] = $names[$id] ?? ('#' . $id);
+        }
+        asort($out);
+
+        return $out;
+    }
+
+    /**
+     * Every corporation this person can pick, the ones HR looks after marked
+     * so a list can start with them. SeAT keeps each corporation it ever came
+     * across, and the few that matter get lost among hundreds.
+     *
+     * @param array<int>|null $allowedCorps null = admin (all corps)
+     */
+    protected function corporationOptions(?array $allowedCorps)
+    {
+        $query = CorporationInfo::orderBy('name');
+        if ($allowedCorps !== null) {
+            if (empty($allowedCorps)) {
+                return collect();
+            }
+            $query->whereIn('corporation_id', $allowedCorps);
+        }
+        $lookedAfter = array_flip(app(MembershipChangeService::class)->monitoredCorporations());
+
+        return $query->get(['corporation_id', 'name', 'ticker'])->each(function ($corp) use ($lookedAfter) {
+            $corp->looked_after = isset($lookedAfter[(int) $corp->corporation_id]);
+        });
+    }
+
+    /** The one asked for, else their own, else the first. Null when there is none. */
+    protected function pickedCorporation(Request $request, array $corporations): ?int
+    {
+        foreach ([(int) $request->input('corporation_id'), (int) $this->defaultCorporationId($this->getAllowedCorpIds())] as $id) {
+            if (isset($corporations[$id])) {
+                return $id;
+            }
+        }
+
+        return array_key_first($corporations);
     }
 }

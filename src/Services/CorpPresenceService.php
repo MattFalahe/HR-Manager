@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Who is in a corp, whatever has happened to their token.

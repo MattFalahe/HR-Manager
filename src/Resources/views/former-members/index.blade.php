@@ -4,10 +4,17 @@
 @section('page_header', trans('hr-manager::former.title'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
+@php
+    $index      = fn (array $query) => route('hr-manager.former-members.index', array_filter($query, fn ($value) => $value !== ''));
+    $record     = fn (string $key) => route('hr-manager.former-members.show', array_filter(
+        ['key' => $key, 'corporation_id' => $picker['choice'], 'search' => $search], fn ($value) => $value !== ''
+    ));
+    $corpGroups = array_filter(['group_used' => $picker['used'], 'group_others' => $picker['others']]);
+@endphp
 <div class="hr-manager-wrapper">
 
     <div class="page-intro-banner">
@@ -26,6 +33,7 @@
                 <span class="badge badge-hr badge-applied ml-2">{{ count($people) }}</span>
             </h3>
             <form method="GET" action="{{ route('hr-manager.former-members.index') }}" class="form-inline mb-0">
+                <input type="hidden" name="corporation_id" value="{{ $picker['choice'] }}">
                 <input type="text" name="search" class="form-control form-control-sm mr-2"
                        value="{{ $search }}" placeholder="{{ trans('hr-manager::former.search_placeholder') }}">
                 <button type="submit" class="btn btn-sm btn-hr-secondary btn-icon">
@@ -33,6 +41,32 @@
                 </button>
             </form>
         </div>
+
+        @if(count($picker['used']) + count($picker['others']) > 1)
+            <div class="card-body p-2" style="background: var(--hr-dark-card); border-bottom: 1px solid var(--hr-border);">
+                <form method="GET" action="{{ route('hr-manager.former-members.index') }}" class="form-inline" style="gap: 8px;">
+                    <label for="former-corp" class="mb-0 mr-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::former.corporation_context') }}:</label>
+                    <select name="corporation_id" id="former-corp" class="form-control form-control-sm" style="min-width: 280px;" onchange="this.form.submit()">
+                        @if(count($picker['used']) > 1)
+                            <option value="used" {{ $picker['choice'] === 'used' ? 'selected' : '' }}>{{ trans('hr-manager::former.pick_used') }}</option>
+                        @endif
+                        <option value="all" {{ $picker['choice'] === 'all' ? 'selected' : '' }}>{{ trans('hr-manager::former.pick_all') }}</option>
+                        @foreach($corpGroups as $label => $ids)
+                            <optgroup label="{{ trans('hr-manager::former.' . $label) }}">
+                                @foreach($ids as $cid)
+                                    <option value="{{ $cid }}" {{ $picker['choice'] === (string) $cid ? 'selected' : '' }}>{{ $corpNames[$cid] ?? ('#' . $cid) }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endforeach
+                    </select>
+                    @if($search !== '')
+                        <input type="hidden" name="search" value="{{ $search }}">
+                    @endif
+                    <noscript><button type="submit" class="btn btn-sm btn-hr-primary ml-2">Go</button></noscript>
+                </form>
+            </div>
+        @endif
+
         <div class="card-body">
 
             {{-- A reconstructed row is only as complete as whatever survived,
@@ -44,7 +78,30 @@
                 </div>
             @endif
 
-            @if(empty($people))
+            @if($cut)
+                <p style="color: var(--hr-text-muted);">
+                    <i class="fas fa-info-circle"></i> {{ trans('hr-manager::former.cut_notice', ['count' => count($people)]) }}
+                </p>
+            @endif
+
+            @if(empty($people) && $search !== '')
+                <p style="color: var(--hr-text-muted);" class="mb-2">
+                    <i class="fas fa-search"></i> {{ trans('hr-manager::former.no_match', ['search' => $search]) }}
+                </p>
+                @if($picker['elsewhere'] > 0)
+                    <a href="{{ $index(['corporation_id' => 'all', 'search' => $search]) }}" class="btn btn-sm btn-hr-secondary btn-icon">
+                        <i class="fas fa-search"></i> {{ trans('hr-manager::former.search_all') }}
+                    </a>
+                @endif
+            @elseif(empty($people) && $picker['elsewhere'] > 0)
+                <p style="color: var(--hr-text-muted);" class="mb-2">
+                    <i class="fas fa-inbox"></i> {{ trans('hr-manager::former.none_here') }}
+                    {{ trans_choice('hr-manager::former.others_have_records', $picker['elsewhere'], ['count' => $picker['elsewhere']]) }}
+                </p>
+                <a href="{{ $index(['corporation_id' => 'all']) }}" class="btn btn-sm btn-hr-secondary btn-icon">
+                    <i class="fas fa-list"></i> {{ trans('hr-manager::former.show_all') }}
+                </a>
+            @elseif(empty($people))
                 <p style="color: var(--hr-text-muted);" class="mb-2">
                     <i class="fas fa-inbox"></i> {{ trans('hr-manager::former.empty') }}
                 </p>
@@ -69,7 +126,7 @@
                                     <img src="https://images.evetech.net/characters/{{ $person['lead_character'] }}/portrait?size=32"
                                          class="rounded-circle mr-2" width="32" height="32" alt=""
                                          onerror="this.style.display='none'">
-                                    <a href="{{ route('hr-manager.former-members.show', $person['key']) }}" style="color: var(--hr-text-white); text-decoration: none;">
+                                    <a href="{{ $record($person['key']) }}" style="color: var(--hr-text-white); text-decoration: none;">
                                         <strong>{{ $person['display_name'] }}</strong>
                                     </a>
                                     @if(count($person['characters']) > 1)
@@ -123,7 +180,7 @@
                                     </span>
                                 </td>
                                 <td class="text-right">
-                                    <a href="{{ route('hr-manager.former-members.show', $person['key']) }}"
+                                    <a href="{{ $record($person['key']) }}"
                                        class="btn btn-sm btn-hr-secondary btn-icon" style="white-space: nowrap;">
                                         <i class="fas fa-folder-open"></i> {{ trans('hr-manager::former.open') }}
                                     </a>

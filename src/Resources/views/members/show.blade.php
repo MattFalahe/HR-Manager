@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::members.member_profile'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.10">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -185,8 +185,13 @@
                                 if ($a >= 1e3)  return number_format($v / 1e3, 1)  . ' k';
                                 return number_format((float) $v, 0);
                             };
+                            // An assessment holds 0 where Mining Manager could not
+                            // be asked, and that is not the same as nothing mined.
+                            $minedKnown = (float) $assessment->total_mining_value > 0
+                                || \HrManager\Services\Ecosystem\PluginStatus::missing('mining') === null;
                         @endphp
                         <div class="stats-grid">
+                            @if($minedKnown)
                             <div class="stat-item">
                                 <div class="stat-value" title="{{ number_format($assessment->total_mining_value, 0) }} ISK">{{ $iskShort($assessment->total_mining_value) }}</div>
                                 <div class="stat-label">{{ trans('hr-manager::members.total_mining_value') }} (ISK)</div>
@@ -199,6 +204,7 @@
                                 <div class="stat-value">{{ $compliancePct !== null ? number_format($compliancePct, 1) . '%' : '-' }}</div>
                                 <div class="stat-label">{{ trans('hr-manager::members.compliance_rate') }}</div>
                             </div>
+                            @endif
                             <div class="stat-item">
                                 <div class="stat-value" title="{{ number_format($corpCut, 0) }} ISK">{{ $iskShort($corpCut) }}</div>
                                 <div class="stat-label">{{ trans('hr-manager::members.total_ratting_income') }} (ISK)</div>
@@ -317,9 +323,10 @@
                  attendance for this character. Shared with the player view. --}}
             @include('hr-manager::players.partials._mining_engagement', ['engagement' => $miningEngagement])
 
-            {{-- Mining detail — favourite ores + systems (via Mining
-                 Manager). Recruiter+ visible. Hidden when MM isn't
-                 installed or the character has no mining ledger. --}}
+            {{-- Mining detail — favourite ores + systems, from Mining Manager
+                 or without it from SeAT's own ledger. Recruiter+ visible.
+                 Hidden when the character mined nothing. --}}
+            @php $minedFromSeat = !empty($miningEngagement['from_seat']); @endphp
             @php
                 $mdOres = $miningDetail['ores'] ?? ['available' => false];
                 $mdSys  = $miningDetail['systems'] ?? ['available' => false];
@@ -370,14 +377,14 @@
                                             <div style="width: 70px; background: rgba(255,255,255,0.05); height: 8px; border-radius: 3px; overflow: hidden;">
                                                 <div style="width: {{ ($sys['quantity'] / $maxSys) * 100 }}%; background: #9b7ed5; height: 100%;"></div>
                                             </div>
-                                            <small style="color: var(--hr-text-muted); min-width: 48px; text-align: right;">{{ $sys['entries'] }} ops</small>
+                                            <small style="color: var(--hr-text-muted); min-width: 48px; text-align: right;">{{ $sys['entries'] }} {{ trans('hr-manager::members.' . ($minedFromSeat ? 'mining_days' : 'mining_ops')) }}</small>
                                         </div>
                                     @endforeach
                                 </div>
                             @endif
                         </div>
                         <small class="d-block mt-2" style="color: var(--hr-text-muted); font-size: 0.78rem;">
-                            <i class="fas fa-info-circle"></i> {{ trans('hr-manager::members.mining_detail_footnote') }}
+                            <i class="fas fa-info-circle"></i> {{ trans('hr-manager::members.' . ($minedFromSeat ? 'mining_detail_seat' : 'mining_detail_footnote')) }}
                         </small>
                     </div>
                 </div>
@@ -515,6 +522,8 @@
             </a>
         </div>
     </div>
+
+    @include('hr-manager::partials._more_plugins', ['page' => 'member'])
 
 </div>
 

@@ -26,18 +26,19 @@ final class PluginStatus
      * The plugins Help lists. Crucial: full functionality needs it. Optional:
      * a feature needs it. ready is false while HR Manager does not connect to
      * it yet. via names the plugin it is reached through, for all or the
-     * larger part of what it adds, which then has to be there too.
+     * larger part of what it adds, which then has to be there too. url is
+     * where it says how to install it.
      */
     public const PLUGINS = [
-        'manager-core' => ['name' => 'Manager Core', 'role' => self::CRUCIAL, 'ready' => true, 'via' => null],
-        'corp-wallet-manager' => ['name' => 'Corp Wallet Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'mining-manager' => ['name' => 'Mining Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => null],
-        'ratting-manager' => ['name' => 'Ratting Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'blueprint-manager' => ['name' => 'Blueprint Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'structure-manager' => ['name' => 'Structure Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'buyback-manager' => ['name' => 'Buyback Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'seat-broadcast' => ['name' => 'SeAT Broadcast', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core'],
-        'seat-connector' => ['name' => 'SeAT Connector', 'role' => self::OPTIONAL, 'ready' => true, 'via' => null],
+        'manager-core' => ['name' => 'Manager Core', 'role' => self::CRUCIAL, 'ready' => true, 'via' => null, 'url' => 'https://github.com/MattFalahe/manager-core'],
+        'corp-wallet-manager' => ['name' => 'Corp Wallet Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/Corp-Wallet-Manager'],
+        'mining-manager' => ['name' => 'Mining Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => null, 'url' => 'https://github.com/MattFalahe/Mining-Manager'],
+        'ratting-manager' => ['name' => 'Ratting Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/Ratting-Manager'],
+        'blueprint-manager' => ['name' => 'Blueprint Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/Blueprint-Manager'],
+        'structure-manager' => ['name' => 'Structure Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/Structure-Manager'],
+        'buyback-manager' => ['name' => 'Buyback Manager', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/Buyback-Manager'],
+        'seat-broadcast' => ['name' => 'SeAT Broadcast', 'role' => self::OPTIONAL, 'ready' => true, 'via' => 'manager-core', 'url' => 'https://github.com/MattFalahe/SeAT-Discord-Pings'],
+        'seat-connector' => ['name' => 'SeAT Connector', 'role' => self::OPTIONAL, 'ready' => true, 'via' => null, 'url' => 'https://github.com/zenobio93/seat-connector'],
     ];
 
     /**
@@ -53,6 +54,10 @@ final class PluginStatus
             ['role' => self::OPTIONAL, 'any' => ['corp-wallet-manager-figures']],
         ],
         'mining' => [['role' => self::OPTIONAL, 'any' => ['mining-manager']]],
+        'moon-mining' => [
+            ['role' => self::CRUCIAL, 'any' => ['manager-core']],
+            ['role' => self::OPTIONAL, 'any' => ['mining-manager-moons']],
+        ],
         'tax-flags' => [
             ['role' => self::CRUCIAL, 'any' => ['manager-core']],
             ['role' => self::OPTIONAL, 'any' => ['corp-wallet-manager-figures']],
@@ -61,6 +66,10 @@ final class PluginStatus
         'ratting' => [
             ['role' => self::CRUCIAL, 'any' => ['manager-core']],
             ['role' => self::OPTIONAL, 'any' => ['ratting-manager-figures']],
+        ],
+        'ratting-months' => [
+            ['role' => self::CRUCIAL, 'any' => ['manager-core']],
+            ['role' => self::OPTIONAL, 'any' => ['ratting-manager-months']],
         ],
         'blueprints' => [
             ['role' => self::CRUCIAL, 'any' => ['manager-core']],
@@ -79,14 +88,43 @@ final class PluginStatus
             ['role' => self::CRUCIAL, 'any' => ['manager-core']],
             ['role' => self::OPTIONAL, 'any' => ['seat-broadcast-events']],
         ],
+        // Mining Manager alone is enough. The other two are asked through
+        // Manager Core, which a list of groups can only say in two steps.
+        'vote-value' => [
+            ['role' => self::OPTIONAL, 'any' => ['mining-manager', 'manager-core']],
+            ['role' => self::OPTIONAL, 'any' => ['mining-manager', 'ratting-manager-figures', 'seat-broadcast-events']],
+        ],
         'discord-identity' => [['role' => self::OPTIONAL, 'any' => ['seat-connector']]],
         'role-names' => [['role' => self::OPTIONAL, 'any' => ['seat-broadcast', 'seat-connector', 'warlof-discord']]],
+    ];
+
+    /**
+     * The features each page shows something of, for the box at its end that
+     * says which plugin would add what. The words are in lang plugins.adds.
+     */
+    public const PAGES = [
+        'player' => [
+            'wallet-signals', 'tax-flags', 'mining', 'moon-mining', 'ratting',
+            'blueprints', 'buyback', 'fleet-commanders', 'discord-identity',
+        ],
+        'member' => ['wallet-signals', 'mining', 'ratting', 'discord-identity'],
+        'my-corp' => [
+            'wallet-signals', 'mining', 'moon-mining', 'ratting', 'ratting-months',
+            'blueprints', 'buyback', 'fleet-commanders', 'discord-identity',
+        ],
+        'corp-year' => ['mining', 'ratting-months'],
+        'corp-health' => [
+            'wallet-signals', 'tax-flags', 'mining', 'ratting', 'blueprints', 'structure-compliance',
+            'structure-health', 'buyback', 'fleet-commanders', 'discord-identity',
+        ],
     ];
 
     /** What a feature needs where that is more exact than the plugin being installed. */
     private const UNLISTED_NAMES = [
         'corp-wallet-manager-figures' => 'Corp Wallet Manager 3.0.0 or newer',
+        'mining-manager-moons' => 'Mining Manager 3.0.1 or newer',
         'ratting-manager-figures' => 'Ratting Manager 1.0.1 or newer',
+        'ratting-manager-months' => 'Ratting Manager 1.0.2 or newer',
         'blueprint-manager-figures' => 'Blueprint Manager 2.0.0 or newer',
         'structure-manager-compliance' => 'Structure Manager 2.0.3 or newer',
         'seat-broadcast-events' => 'SeAT Broadcast 2.0.0 or newer',
@@ -96,7 +134,9 @@ final class PluginStatus
     /** Which plugin each of those belongs to. */
     private const PART_OF = [
         'corp-wallet-manager-figures' => 'corp-wallet-manager',
+        'mining-manager-moons' => 'mining-manager',
         'ratting-manager-figures' => 'ratting-manager',
+        'ratting-manager-months' => 'ratting-manager',
         'blueprint-manager-figures' => 'blueprint-manager',
         'structure-manager-compliance' => 'structure-manager',
         'seat-broadcast-events' => 'seat-broadcast',
@@ -105,6 +145,84 @@ final class PluginStatus
     public static function forHelp(): array
     {
         return self::resolve(self::detect());
+    }
+
+    /**
+     * What a feature still waits for, in words, or null when it has everything.
+     * For a page to say which plugin is missing, not name the one it happens
+     * to know about.
+     */
+    public static function missing(string $feature): ?string
+    {
+        return (self::resolve(self::detect())['features'][$feature]['needs'] ?? '') ?: null;
+    }
+
+    /**
+     * The plugins that would add something to a page, and what.
+     *
+     * adds is by feature, true where Manager Core has to be there too and is
+     * not. update names the release a plugin that is installed has to reach.
+     *
+     * @return array<int, array{key: string, name: string, url: string, hub: bool, update: ?string, adds: array<string, bool>}>
+     */
+    public static function forPage(string $page): array
+    {
+        return self::lacking(self::PAGES[$page] ?? [], self::detect());
+    }
+
+    /**
+     * What Manager Core alone holds back goes with Manager Core. Anything else
+     * goes with the plugin that shows it, so nothing is listed twice.
+     *
+     * @param string[]            $features
+     * @param array<string, bool> $installed by plugin
+     */
+    public static function lacking(array $features, array $installed): array
+    {
+        $adds = [];
+        $update = [];
+        $hubMissing = false;
+
+        foreach ($features as $feature) {
+            $missing = [];
+            foreach (self::FEATURES[$feature] ?? [] as $group) {
+                if (array_filter($group['any'], fn (string $key) => $installed[$key] ?? false) === []) {
+                    $missing[] = $group['any'][0];
+                }
+            }
+
+            $waitsForHub = in_array(self::HUB, $missing, true);
+            $hubMissing = $hubMissing || $waitsForHub;
+            $others = array_diff($missing, [self::HUB]);
+            foreach ($others as $key) {
+                $plugin = self::PART_OF[$key] ?? $key;
+                $adds[$plugin][$feature] = $waitsForHub;
+                if ($installed[$plugin] ?? false) {
+                    $update[$plugin] = self::UNLISTED_NAMES[$key] ?? null;
+                }
+            }
+            if ($waitsForHub && $others === []) {
+                $adds[self::HUB][$feature] = false;
+            }
+        }
+
+        $rows = [];
+        foreach (self::PLUGINS as $key => $plugin) {
+            $isHub = $key === self::HUB;
+            if (!isset($adds[$key]) && !($isHub && $hubMissing)) {
+                continue;
+            }
+            $rows[] = [
+                'key' => $key,
+                'name' => $plugin['name'],
+                'url' => $plugin['url'],
+                'hub' => $isHub,
+                'update' => $update[$key] ?? null,
+                'adds' => $adds[$key] ?? [],
+            ];
+        }
+
+        return $rows;
     }
 
     /** @return array<string, bool> by plugin */
@@ -116,6 +234,7 @@ final class PluginStatus
             : null;
 
         $corpWallet = class_exists('CorpWalletManager\CorpWalletManagerServiceProvider');
+        $mining = app(CrossPluginDataService::class)->isPluginAvailable('mining-manager');
         $ratting = class_exists('RattingManager\RattingManagerServiceProvider');
         $blueprint = class_exists('BlueprintManager\BlueprintManagerServiceProvider');
         // The check the Structure Health card makes.
@@ -125,9 +244,11 @@ final class PluginStatus
             'manager-core' => $bridge !== null,
             'corp-wallet-manager' => $corpWallet,
             'corp-wallet-manager-figures' => self::serves($bridge, 'corp-wallet-manager', 'contribution.getLifetimeSummary', $corpWallet),
-            'mining-manager' => app(CrossPluginDataService::class)->isPluginAvailable('mining-manager'),
+            'mining-manager' => $mining,
+            'mining-manager-moons' => self::serves($bridge, 'mining-manager', 'mining.getCharacterMoonMining', $mining),
             'ratting-manager' => $ratting,
             'ratting-manager-figures' => self::serves($bridge, 'ratting-manager', 'ratting.getCharacterSummaries', $ratting),
+            'ratting-manager-months' => self::serves($bridge, 'ratting-manager', 'ratting.getCharacterMonths', $ratting),
             'blueprint-manager' => $blueprint,
             'blueprint-manager-figures' => self::serves($bridge, 'blueprint-manager', 'blueprint.getCharacterStats', $blueprint),
             'structure-manager' => $structure,
@@ -231,7 +352,7 @@ final class PluginStatus
         }
 
         $needed = self::listed(array_merge($missing[self::CRUCIAL], $missing[self::OPTIONAL]));
-        $using = self::listed($using);
+        $using = self::listed(array_values(array_unique($using)));
 
         if ($comingSoon) {
             return ['state' => 'red', 'banner' => 'Coming soon', 'needs' => $needed, 'using' => $using];

@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::recruit.no_template_heading'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.0">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')

@@ -9,7 +9,7 @@ use HrManager\Models\Setting;
 use HrManager\Support\TierLevel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -281,6 +281,13 @@ class ClassifierService
         // aren't expected to be contributing yet.
         $walletFlags = [];
         $category = $baseCategory;
+
+        $prior = PlayerClassification::where('user_id', $userId)
+            ->where('corporation_id', $corporationId)
+            ->first();
+        $priorFlags = (array) ($prior->wallet_flags ?? []);
+        $this->crossPlugin->forgetFailures();
+
         if (!$loaActive && $thresholdDays && $characters->isNotEmpty()) {
             [$category, $walletFlags] = $this->applyWalletSignals(
                 $userId,
@@ -289,6 +296,13 @@ class ClassifierService
                 $baseCategory,
                 $tierLevel
             );
+
+            // One bad night at Corp Wallet Manager is not news about the member.
+            // Scoring half an answer, or none, clears their flags and calls them
+            // active, and the next good night then announces it all again.
+            if ($this->crossPlugin->failedToAnswer('corp-wallet-manager')) {
+                [$category, $walletFlags] = $this->keepWalletSignals($baseCategory, $priorFlags);
+            }
         }
 
         // Blueprint engagement pass — a POSITIVE signal (Blueprint Manager
@@ -307,6 +321,11 @@ class ClassifierService
                 $category,
                 $thresholdDays
             );
+            if ($blueprintFlags === [] && in_array('blueprint_hold', $priorFlags, true)
+                && $this->crossPlugin->failedToAnswer('blueprint-manager')) {
+                $blueprintFlags = ['blueprint_hold' => true];
+                $category = PlayerClassification::CATEGORY_ACTIVE;
+            }
             // Fold the engagement flag into the persisted "why" flag set so
             // Corp Health can render the badge. emitWalletFlagEvents ignores
             // it (not in its event map), exactly like loyalty_hold.
@@ -371,7 +390,8 @@ class ClassifierService
         $silentWalletDirector = false;
         if ($tierLevel === TierLevel::DIRECTOR && $characters->isNotEmpty()) {
             $silentWalletDirector = $this->detectSilentWalletDirector($corporationId, $characters);
-            if ($silentWalletDirector) {
+            if ($silentWalletDirector || (in_array('silent_wallet_director', $priorFlags, true)
+                && $this->crossPlugin->failedToAnswer('corp-wallet-manager'))) {
                 $walletFlags['silent_wallet_director'] = true;
             }
         }
@@ -386,11 +406,6 @@ class ClassifierService
             && $thresholdDays !== null
             && $daysInactive >= $thresholdDays
             && in_array($category, [PlayerClassification::CATEGORY_INACTIVE, PlayerClassification::CATEGORY_DEAD_WEIGHT], true);
-
-        // Detect transition vs prior persisted state
-        $prior = PlayerClassification::where('user_id', $userId)
-            ->where('corporation_id', $corporationId)
-            ->first();
 
         $writeData = [
             'tier_level'           => $tierLevel,
@@ -408,7 +423,7 @@ class ClassifierService
 
         // Drop wallet_flags from the write if the column is missing on
         // disk (stale install pre-2026_06_01_000002 migration).
-        if (!\Illuminate\Support\Facades\Schema::hasColumn('hr_manager_player_classifications', 'wallet_flags')) {
+        if (!\HrManager\Support\Schema::hasColumn('hr_manager_player_classifications', 'wallet_flags')) {
             unset($writeData['wallet_flags']);
         }
 
@@ -437,7 +452,7 @@ class ClassifierService
             // Wallet-specific events fire on first occurrence of each flag,
             // independent of category-transition events. The flags the last
             // pass left say what has already been told.
-            $this->emitWalletFlagEvents($userId, $corporationId, $classification, $walletFlags, (array) ($prior->wallet_flags ?? []));
+            $this->emitWalletFlagEvents($userId, $corporationId, $classification, $walletFlags, $priorFlags);
 
             // Inactive director alert: first detection, then re-remind on the
             // operator's chosen cadence for as long as they stay dark.
@@ -814,6 +829,37 @@ class ClassifierService
         if ($category === PlayerClassification::CATEGORY_AT_RISK
             && $lifetimeContributed >= 5_000_000_000
             && $recentSlope !== null && $recentSlope > 0) {
+            $flags['loyalty_hold'] = true;
+            $category = PlayerClassification::CATEGORY_ACTIVE;
+        }
+
+        return [$category, $flags];
+    }
+
+    /**
+     * The wallet flags the last pass left, applied to today's login category.
+     * The same steps as applyWalletSignals, for a night Corp Wallet Manager
+     * failed to answer.
+     *
+     * @param  array<int,string>  $priorFlags
+     * @return array{0:string, 1:array<string,bool>}
+     */
+    private function keepWalletSignals(string $category, array $priorFlags): array
+    {
+        $flags = [];
+        foreach ([
+            'stalled'               => PlayerClassification::CATEGORY_AT_RISK,
+            'negative_contribution' => PlayerClassification::CATEGORY_AT_RISK,
+            'compliance_low'        => PlayerClassification::CATEGORY_AT_RISK,
+            'compliance_very_low'   => PlayerClassification::CATEGORY_INACTIVE,
+        ] as $flag => $target) {
+            if (in_array($flag, $priorFlags, true)) {
+                $flags[$flag] = true;
+                $category = $this->stepCategoryDown($category, $target);
+            }
+        }
+
+        if ($category === PlayerClassification::CATEGORY_AT_RISK && in_array('loyalty_hold', $priorFlags, true)) {
             $flags['loyalty_hold'] = true;
             $category = PlayerClassification::CATEGORY_ACTIVE;
         }

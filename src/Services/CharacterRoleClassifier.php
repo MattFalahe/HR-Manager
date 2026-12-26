@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Infers what a character is USED FOR from observed activity signals.
@@ -139,11 +139,13 @@ class CharacterRoleClassifier
             $weights['mission'] = $mission;
         }
 
-        // --- Mining (MM) ---
+        // --- Mining (MM, or SeAT's own ledger without it) ---
         try {
             $mining = $this->cross->getMiningHistory($characterId, $months);
-            $mineVal = (float) ($mining['total_value'] ?? 0);
-            if (($mining['available'] ?? false) && $mineVal >= self::ISK_FLOOR) {
+            $mineVal = ($mining['available'] ?? false)
+                ? (float) ($mining['total_value'] ?? 0)
+                : (float) $this->cross->getMiningEngagement([$characterId], 0, $months)['ore_value'];
+            if ($mineVal >= self::ISK_FLOOR) {
                 $roles['miner'] = $this->role('miner', 'Miner', 'fa-gem',
                     $this->iskShort($mineVal) . ' ore value');
                 $weights['miner'] = $mineVal;

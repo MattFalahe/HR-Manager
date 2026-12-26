@@ -11,11 +11,11 @@ return [
     // string short — both classic and minimal templates render this on a
     // single muted footer line. Holds raw HTML so the templates load it
     // with {!! trans(...) !!}, not {{ trans(...) }}.
-    'footer_credit'         => 'Recruitment powered by <a href="https://github.com/MattFalahe/HR-Manager" target="_blank" rel="noopener" style="color:inherit; text-decoration: underline; opacity: 0.85;">HR Manager</a> · Built for SeAT v5 · Recruit. Assess. Retain.',
+    'footer_credit'         => 'Recruitment powered by <a href="https://github.com/MattFalahe/HR-Manager" target="_blank" rel="noopener" style="color:inherit; text-decoration: underline; opacity: 0.85;">HR Manager</a> · Built for SeAT v5 · Recruit. Assess. Retain. Listen.',
     // Legacy alias retained so any published override of the templates
     // from an earlier dev install does not break before its owner pulls
     // the renamed key.
-    'powered_by_seat'       => 'Recruitment powered by <a href="https://github.com/MattFalahe/HR-Manager" target="_blank" rel="noopener" style="color:inherit; text-decoration: underline; opacity: 0.85;">HR Manager</a> · Built for SeAT v5 · Recruit. Assess. Retain.',
+    'powered_by_seat'       => 'Recruitment powered by <a href="https://github.com/MattFalahe/HR-Manager" target="_blank" rel="noopener" style="color:inherit; text-decoration: underline; opacity: 0.85;">HR Manager</a> · Built for SeAT v5 · Recruit. Assess. Retain. Listen.',
 
     // Apply page (post-auth)
     'apply_title'           => 'Application',

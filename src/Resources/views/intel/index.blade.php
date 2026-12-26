@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::intel.title'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -63,11 +63,7 @@
                                 <label>{{ trans('hr-manager::intel.scope_label') }}</label>
                                 <select name="scope_corporation_id" class="form-control">
                                     <option value="">{{ trans('hr-manager::intel.scope_global') }}</option>
-                                    @foreach($corporations as $corp)
-                                        <option value="{{ $corp->corporation_id }}" {{ (int) old('scope_corporation_id') === (int) $corp->corporation_id ? 'selected' : '' }}>
-                                            @if(!empty($corp->ticker))[{{ $corp->ticker }}] @endif{{ $corp->name }}
-                                        </option>
-                                    @endforeach
+                                    @include('hr-manager::partials._corporation_options', ['picked' => (int) old('scope_corporation_id'), 'tickers' => true])
                                 </select>
                             </div>
                         </div>
@@ -144,6 +140,8 @@
             </div>
         </div>
     @endcan
+
+    @include('hr-manager::watchlist.partials._propose_button', ['wrap' => 'mb-3'])
 
     {{-- Filter + index --}}
     <div class="card card-dark">

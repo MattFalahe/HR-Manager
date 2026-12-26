@@ -18,10 +18,63 @@ return [
     'notifications'      => 'Notifications',
     'integrations'       => 'Integrations',
     'plugins'            => 'Plugins & Ecosystem',
+    'my_corp'            => 'My Corp, Surveys & Reports',
 
     // On what the latest release adds. Change the version here and move the
     // badges with every release.
-    'new_badge'          => 'New in 1.0.2',
+    'diagnostics'        => 'Diagnostics',
+    'diagnostics_intro'  => 'For finding out why something does not work. It changes nothing; the only thing it sends is a test message, when you press the button for it.',
+    'diagnostics_where'  => 'It is in the menu above Settings, at <code>/hr-manager/diagnostic</code>. Only SeAT admins see it and can open it, HR Manager\'s own Admin permission is not enough. That goes for this page of Help too.',
+    'diagnostics_open'   => 'Open Diagnostics',
+    'diagnostics_tabs'   => [
+        'Health Checks'     => 'A quick look at everything. Start here.',
+        'Master Test'       => 'Runs all checks at once and counts what passed. After an install or an upgrade.',
+        'System Validation' => 'Tables, scheduled commands, the link to Manager Core, and what HR did with the events other plugins sent.',
+        'Ecosystem Map'     => 'What HR sends to other plugins, and what it gets from them.',
+        'Settings Health'   => 'Switches that are on but cannot do anything, the token watchdog among them.',
+        'Data Integrity'    => 'Member lists that stopped updating, figures left behind, and surveys, reports, alt invites and blacklist proposals that wait too long.',
+        'Notification Test' => 'A test message to a webhook you pick.',
+        'Application Trace' => 'One application from start to finish: who did what, and when.',
+    ],
+    'performance'        => 'Performance',
+    'performance_title'  => 'Performance: memory for the database',
+    'performance_intro'  => 'A suggestion, not something you have to do: HR Manager and SeAT work without it. MariaDB keeps what it uses most in memory, and takes <strong>128 MB</strong> for that when nobody tells it otherwise. After a few years SeAT\'s data no longer fits, so it reads the same rows from disk over and over, and pages wait for it. Giving it more can make all of SeAT faster.',
+    'performance_tests' => '<strong>In my tests HR Manager\'s slow pages took 45 to 90% less time</strong>, with 8 GB in place of 128 MB, a few years of data and nothing else changed. Pages that were quick already stayed about the same. Yours can gain more, less or nothing: it depends on the server, its disk, how much data there is and what else runs on it.',
+    'performance_here'   => 'This server',
+    'performance_set'    => 'The database may use <strong>:size</strong> of memory.',
+    'performance_data'   => 'SeAT has <strong>:size</strong> of data, its lists of old jobs not counted.',
+    'performance_ram'    => 'The server has <strong>:size</strong> of RAM.',
+    'performance_ram_elsewhere' => 'The database is on another machine, so HR Manager cannot see how much RAM there is. Go by that machine\'s RAM in the table below.',
+    'performance_enough' => '<strong>That is enough.</strong> There is nothing to do here.',
+    'performance_suggested' => '<strong>Suggested: :size.</strong> The lines further down already have it filled in.',
+    'performance_unknown' => 'The database did not say how much it uses. Go by the table below.',
+    'performance_how_much' => 'How much to give it',
+    'performance_rule'   => '<strong>A quarter of the server\'s RAM</strong>, as long as SeAT, its workers and the database share that server, which is the usual setup. A worker takes about 200 MB, and there are more of them when a lot is going on. With 2 GB it is less than a quarter, because SeAT hardly has enough itself.',
+    'performance_col_ram' => 'The server\'s RAM',
+    'performance_col_set' => 'For the database',
+    'performance_col_left' => 'Left for everything else',
+    'performance_no_more' => '<strong>Twice your data is plenty.</strong> Once all of it fits, more brings nothing. On a big server with a small SeAT, take that instead of a quarter.',
+    'performance_shared' => '<strong>Something else heavy on the same server?</strong> Take a quarter of what it leaves free, not of all the RAM.',
+    'performance_alone'  => '<strong>The database has a machine to itself?</strong> It can have a lot more there, <a href="https://mariadb.com/docs/server/ha-and-performance/mariadb-memory-allocation" target="_blank" rel="noopener">60 to 70% of the RAM</a> by MariaDB\'s own guide.',
+    'performance_too_much' => '<strong>More is not safer.</strong> When a server runs out of memory, Linux usually stops the biggest program on it, and that is the database. If you are not sure, start one step lower.',
+    'performance_docker' => 'With Docker',
+    'performance_docker_file' => 'In the folder SeAT\'s compose files are in, <code>/opt/seat-docker</code> as a rule, put this in <code>docker-compose.override.yml</code>. Make the file if there is none.',
+    'performance_docker_merge' => 'If you have that file already, copy it somewhere first and add only the <code>mariadb</code> part, under the <code>services:</code> that is there.',
+    'performance_docker_restart' => 'Take SeAT down and start it again, with the new file named too. SeAT is away for a minute or two, and picks up plugin updates as it does on every start.',
+    'performance_docker_name_it' => 'With a proxy of your own it is <code>docker-compose.proxy.yml</code> instead of the traefik one. <strong>Keep naming <code>docker-compose.override.yml</code> from now on</strong>: Docker leaves it out when it is not in the command, and the database is back to 128 MB.',
+    'performance_check'  => 'Look at <strong>Diagnostics &rarr; Health Checks</strong>, or at the top of this page. Both show what the database has now. The first pages after a start are still slow, until its memory has filled up.',
+    'performance_docker_update' => '<strong>Updating SeAT does not undo it.</strong> <code>pull</code> gets new images and leaves your files alone, and SeAT never ships an override file.',
+    'performance_bare'   => 'Without Docker',
+    'performance_bare_file' => 'On Debian and Ubuntu, put this in a new file, <code>/etc/mysql/mariadb.conf.d/90-seat.cnf</code>. A file of its own stays when MariaDB is updated.',
+    'performance_bare_check' => 'Stop SeAT\'s workers, restart MariaDB and start the workers again. Then look at Diagnostics.',
+    'performance_watch' => 'Afterwards: watch it for at least 7 days',
+    'performance_watch_why' => 'A quick look right after the change says little. The database takes its time to fill the memory, and the busy evenings, the nightly jobs and the weekend each load the server differently. Give it a week before you decide whether it stays.',
+    'performance_watch_memory' => '<strong>Free memory and swap</strong>, also during the nightly jobs. Memory that keeps running low, or swap that keeps growing, means the database has too much.',
+    'performance_watch_restarts' => '<strong>Restarts nobody asked for.</strong> A database that stops by itself was most likely stopped because the memory ran out.',
+    'performance_watch_pages' => '<strong>The pages you use most</strong>, at a quiet hour and at a busy one, compared with how they were before.',
+    'performance_watch_back' => 'If the server gets into trouble or nothing gets better, go a step lower or take the lines out again, and start SeAT once more. Your data is the same either way.',
+
+    'new_badge'          => 'New in 1.1.0',
 
     'permissions'        => 'Permissions',
     'commands'           => 'Commands',
@@ -33,6 +86,7 @@ return [
 
     // Misc
     'search_placeholder' => 'Search help...',
+    'search_nothing'     => 'Nothing in Help has those words. Try a shorter or a different one.',
     'tip_label'          => 'Tip',
 
     // ============================================================
@@ -45,6 +99,11 @@ return [
     'report_issues'     => 'Report Issues',
     'readme'            => 'README',
     'discord'           => 'SeAT Discord',
+    'partner_title'     => 'Support my work',
+    'partner_desc'      => 'I\'m an EVE Online Partner. HR Manager is free and stays free, but if you want to support my work on it and the other plugins, enter my creator code at checkout when you buy something in the <a href="https://store.eveonline.com/" target="_blank" rel="noopener">EVE Online store</a>. It costs you nothing extra.',
+    'partner_copy'      => 'Copy',
+    'partner_copied'    => 'Copied',
+    'partner_case'      => 'Capitals or not, either works.',
     'support_project'   => 'Support the Project',
 
     // Version Status card
@@ -75,28 +134,29 @@ return [
     </ul>',
 
     'welcome_title' => 'Welcome to HR Manager — Two Faces',
-    'welcome_desc'  => 'The new era of recruitment for SeAT v5. A public recruitment funnel for applicants, a director-side assessment console for leadership — both faces of the same plugin, sharing the same data model.',
+    'welcome_desc'  => 'The new era of recruitment and corporation management for SeAT v5. One face is for the people who run a corporation, the other for everybody in it, and both read the same data.',
 
     'what_is_title' => 'What is HR Manager?',
-    'what_is_desc'  => 'HR Manager is a two-sided recruitment and member-management plugin for EVE Online corporations on SeAT v5. The <strong>Recruiter Face</strong> (public landing pages, customizable forms, eligibility gates, IP-hashed analytics, public tracking link) brings prospects in. The <strong>Director Face</strong> (player-centric view, Corp Health classifier, purge workflow with 24h cooldown warnings, history timeline) keeps them once they\'re here. The plugin runs standalone and lights up extra signals when sibling plugins (Manager Core, Mining Manager, Corp Wallet Manager, SeAT Connector) are installed.',
+    'what_is_desc'  => 'HR Manager is a plugin for EVE Online corporations on SeAT v5. It helps the people who run a corporation decide <strong>who gets in</strong>, with public recruitment pages, eligibility gates, applications and background checks, and look after <strong>who stays</strong>, with one page per player and all their alts, Corp Health, the purge workflow, surveys and Corp Year. And it gives everybody in the corporation a page of their own, <strong>My Corp</strong>. It runs on its own and shows more when sibling plugins (Manager Core, Mining Manager, Ratting Manager, Corp Wallet Manager, SeAT Connector) are installed.',
 
     'key_benefit'      => 'Key benefit',
-    'key_benefit_desc' => 'Recruiting and retention live in the same tool. You see the entire history of every human — from first landing-page visit through every alt, status change, and note — without leaving SeAT.',
+    'key_benefit_desc' => 'It is all in one place. You see the whole history of every human, from the first visit to a landing page through every alt, status change and note, and your members see what they did for the corp, without anybody leaving SeAT.',
 
-    // Two Faces is the plugin's branding — public recruitment funnel +
-    // director assessment console. Promoted to the headline card on the
-    // Help Overview tab with a gradient-framed hero treatment.
-    'brand_tagline'        => 'HR Manager · The new era of recruitment',
+    // Two Faces is the plugin's branding: one face for the people who run a
+    // corp, one for its members. Promoted to the headline card on the Help
+    // Overview tab with a gradient-framed hero treatment.
+    'brand_tagline'        => 'HR Manager · The new era of recruitment and corporation management',
     'two_faces_title'      => 'Two Faces',
-    'two_faces_intro'      => 'Most HR plugins solve half the problem. HR Manager treats recruitment and retention as <strong>one closed loop</strong>: a public funnel that brings prospects in, a director console that keeps them once they\'re here. Same data, two faces, one promise.',
-    'face_recruiter_title' => 'The Recruiter Face',
-    'face_recruiter_body'  => 'What your prospects see, without a SeAT account. Public landing pages at <code>/recruit/{ticker}/{slug}</code>, four visual templates, an eligibility engine that gates weak applications, four post-submission modes, IP-hashed analytics, and a public tracking page applicants can bookmark to check status.',
-    'face_director_title'  => 'The Director Face',
-    'face_director_body'   => 'What leadership sees while doing the actual work. Player-centric view (one row per human), Corp Health classifier, purge workflow with 24-hour cooldown warnings, in-game titles + roles surfacing, history timeline, wallet signals via Corp Wallet Manager when installed.',
+    'two_faces_intro'      => 'HR Manager began as a tool for the people who run a corp: one half brought people in, the other looked after them. Since version 1.1 that is one face, and the other belongs to <strong>everybody in the corp</strong>. Same data, two faces, one promise.',
+    'face_corp_title'      => 'For the corporation',
+    'face_corp_body'       => '<strong>Who gets in, who stays.</strong> Public recruitment pages at <code>/recruit/{ticker}/{slug}</code> that need no SeAT account, applications with background checks, and a tracking page for the applicant. Then one row per human with all their alts, Corp Health, the purge workflow with its 24-hour cooldown warnings, surveys, and every year of the corp kept.',
+    'face_member_title'    => 'For its members',
+    'face_member_body'     => '<strong>What\'s in it for me?</strong> <strong>My Corp</strong> shows members their own months and years in the corp, with all their characters together or each apart. They answer surveys, report a problem and read the answer, ask for an alt to be invited and apply for squads. They only ever see their own account there, and nothing HR keeps about them: no notes, no flags, no intel.',
 
     'brand_motto_part_1'   => 'Recruit',
     'brand_motto_part_2'   => 'Assess',
     'brand_motto_part_3'   => 'Retain',
+    'brand_motto_part_4'   => 'Listen',
 
     // ============================================================
     // GETTING STARTED
@@ -106,9 +166,9 @@ return [
 
     'first_run_title'         => 'First-run checklist',
     'step_template_title'     => 'Create at least one form template',
-    'step_template_body'      => 'Go to <strong>Templates</strong> and create a recruitment form. Tie it to your corp so applications are routed to your recruiters.',
+    'step_template_body'      => 'Go to <strong>Recruitment Pages &rarr; Form Templates</strong> and create a recruitment form. Tie it to your corp so applications are routed to your recruiters.',
     'step_landing_title'      => 'Create a recruitment landing',
-    'step_landing_body'       => 'Open <strong>Recruitment → Landings</strong>, pick a visual template, set eligibility (sec status, SP, age, blacklists, etc.), and publish. The public URL becomes <code>/recruit/{ticker}/{slug}</code>.',
+    'step_landing_body'       => 'Open <strong>Recruitment Pages</strong>, create a page, pick a visual template, set eligibility (sec status, SP, age, blacklists, etc.), and publish. The public URL becomes <code>/recruit/{ticker}/{slug}</code>.',
     'step_tiers_title'        => 'Map your activity tiers',
     'step_tiers_body'         => 'Go to <strong>Tiers</strong> and pick the default thresholds for L0 / L1 / L2 / L3, or override them per corp. These thresholds drive Corp Health classification.',
     'step_webhooks_title'     => 'Wire up Discord webhooks',
@@ -147,6 +207,8 @@ return [
     'feat_alignment_desc'       => 'Do a player\'s alts hold the same in-game corp titles + roles as their main? Drift between main and alts (and between SeAT and in-game) is flagged.',
     'feat_activity_log'         => 'Activity log',
     'feat_activity_log_desc'    => 'Opt-in director audit trail — who viewed and did what: page views, privilege grants, decisions, security actions, notifications. 180-day retention.',
+    'feat_my_corp'              => 'My Corp, surveys & reports',
+    'feat_my_corp_desc'         => 'A page for every member: their year in the corp, a time line of their characters, surveys, squads to join, reports to HR and alt invites.',
     'feat_token_coverage'       => 'ESI token &amp; scope coverage',
     'feat_token_coverage_desc'  => 'Every member\'s ESI key graded OK / missing-scopes / lost / never-linked, with loss alerts and a corp coverage card — spot a dead or delinked key fast.',
     'feat_discord'              => 'Discord identity',
@@ -165,7 +227,7 @@ return [
     'feat_rf_cap_4' => '<strong>Four post-submission modes</strong>: show a Discord invite, hand off to SeAT Connector for auto-roling, render custom Markdown, or a deliberate None (show nothing extra). Pair any of them with the always-visible <em>Next steps notes</em> field for free-form director-authored messages.',
     'feat_rf_cap_5' => '<strong>IP-hashed analytics</strong> dashboard per landing: visits, conversion to apply-click, conversion to submission, top referrers. No raw IPs stored; analytics survive privacy audits.',
     'feat_rf_cap_6' => '<strong>Register-all-characters on the apply form</strong>: the applicant sees which characters recruiters will review and is told to link <em>every</em> character and alt (not just their main) via SeAT\'s add-character SSO. A <strong>returning member</strong> who has characters HR already knows (from the player-identity record) but has not re-authed gets a blinking red warning listing the missing ones, so they re-add everything before submitting. A warning, never a hard gate.',
-    'feat_rf_where' => 'Sidebar &rarr; <strong>Recruitment Pages</strong> for landing CRUD. Sidebar &rarr; <strong>Templates</strong> for the application forms each landing uses. The public URL is shown at the top of every landing edit page.',
+    'feat_rf_where' => 'Sidebar &rarr; <strong>Recruitment Pages</strong> for the pages, and its <strong>Form Templates</strong> tab for the application forms they use. The public URL is shown at the top of every landing edit page.',
 
     // 2. Application workflow
     'feat_app_workflow'      => 'Application Workflow',
@@ -248,8 +310,8 @@ return [
     'feat_w_whitelist_heading' => 'Whitelist',
     'feat_w_whitelist_body'    => 'Former members who left on good terms — 5-year veterans gone for IRL, retired corp leaders, friends from other corps you want to prioritize. When their character applies, a <strong>green "welcome back" gradient banner</strong> renders so recruiters fast-track them. Mutually exclusive with the blacklist for the same scope: adding to one list removes any existing entry on the other.',
     'feat_w_resolution_heading' => 'Name ↔ ID resolution',
-    'feat_w_resolution_body'    => 'The resolution chain runs in four steps: (1) SeAT <code>character_infos</code> for registered chars, (2) <code>universe_names</code> cache, (3) 24h self-cache, (4) CCP ESI public endpoint (<code>/universe/ids/</code> or <code>/characters/{id}/</code>) with a 3-second timeout. The resolved (id, name) pair is snapshotted on the entry so it survives even if SeAT loses the row later or the character is renamed in-game.',
-    'feat_w_where' => 'Sidebar &rarr; <strong>Watchlist</strong>. Two tabs at the top (Blacklist / Whitelist) with headline counts. Add Entry card is director-only.',
+    'feat_w_resolution_body'    => 'The resolution chain runs in four steps: (1) SeAT <code>character_infos</code> for registered chars, (2) <code>universe_names</code> cache, (3) 24h self-cache, (4) CCP ESI public endpoint (<code>/universe/ids/</code> or <code>/universe/names/</code>, which knows deleted characters too) with a 5-second timeout. The resolved (id, name) pair is snapshotted on the entry so it survives even if SeAT loses the row later or the character is renamed in-game.',
+    'feat_w_where' => 'Sidebar &rarr; <strong>Watchlist</strong>. Tabs at the top for the blacklist, the whitelist, cleared entries and proposals. Add Entry card is director-only.',
 
     // 7. History timeline
     'feat_history_section'      => 'History Timeline',
@@ -291,7 +353,7 @@ return [
     'feat_i_mm_heading' => 'Mining Manager',
     'feat_i_mm_body'    => 'HR reads Mining Manager\'s ledger and tax bills directly, so this works without Manager Core. With Manager Core it also subscribes to the <code>mining.*</code> events, which put bills, payments and theft incidents on the player\'s History. Drives the Mining Statistics block on member profiles, the tax compliance percentage on assessments, and ore-preference signals on player history. Tax compliance is the share paid of the bills that are paid in full or past their due date: a bill still inside its time to pay does not count yet, and nothing a director waived is counted as owed.',
     'feat_i_mc_heading' => 'Manager Core',
-    'feat_i_mc_body'    => 'The optional integration hub. Provides PluginBridge capability registry (HR registers its own publish-side capabilities here for other plugins), EventBus pub/sub (HR publishes <code>hr.application.*</code> / <code>hr.player.*</code> / <code>hr.purge.*</code> and subscribes to what the other plugins publish), ESI fast-poll for joins and leaves, and the diagnostic page that lists every cross-plugin subscription. Without MC, HR runs on its own: nothing comes from the other plugins except what it reads directly, and every page still renders.',
+    'feat_i_mc_body'    => 'The optional integration hub. Provides PluginBridge capability registry (HR registers its own publish-side capabilities here for other plugins), EventBus pub/sub (HR publishes <code>hr.application.*</code> / <code>hr.player.*</code> / <code>hr.purge.*</code> and subscribes to what the other plugins publish), and the ESI fast-poll for joins and leaves. Without MC, HR runs on its own: nothing comes from the other plugins except what it reads directly, and every page still renders.',
     'feat_i_bp_heading' => 'Blueprint Manager',
     'feat_i_bp_body'    => 'A two-channel integration through Manager Core. HR subscribes to <code>blueprint.request.*</code> on the EventBus (each created / approved / rejected / fulfilled request lands on the requester history timeline) and reads Blueprint Manager\'s <code>blueprint.getCharacterStats</code> / <code>getCorpSummary</code> capabilities on demand. Surfaces as a Blueprint Activity panel on the player profile (requests / fulfilled / rejected / pending, rejection-rate badge, favourite blueprint types, aggregated across alts) and a Blueprint Engagement card on Corp Health Economy. Fulfilled corp sourcing also strengthens the Industrialist role badge and acts as a positive engagement modifier.',
     'feat_i_buyback_heading' => 'Buyback Manager',
@@ -425,7 +487,7 @@ return [
     'sso_updates_buckets' => '<strong>Update buckets</strong> (SeAT spreads character ESI updates across time): untouched. New applicant tokens are created and assigned to buckets by SeAT\'s own login controller, exactly like any other character. HR never writes the bucket tables.',
     'sso_updates_tokens'  => '<strong>Refresh tokens</strong>: HR only ever reads them, it never creates, edits, or deletes a token. Logging in / linking is handled entirely by SeAT.',
     'sso_updates_recruiter' => '<strong>Recruiter Access</strong> grants only touch SeAT\'s permission tables (roles), which are about who can see which page, completely separate from ESI scopes and tokens. They have zero effect on updates.',
-    'sso_updates_caveat'  => '<strong>The one caveat</strong> is the scope overwrite described above, and it only happens if you deliberately route the funnel through a narrower profile. The tab + diagnostic both warn you before it can.',
+    'sso_updates_caveat'  => '<strong>The one caveat</strong> is the scope overwrite described above, and it only happens if you deliberately route the funnel through a narrower profile. The tab warns you before it can.',
 
     'access_recruiter_ux_title' => 'What the handler sees',
     'access_recruiter_ux_body'  => 'A pinned panel at the top of the application detail page titled <strong>Your temporary SeAT access</strong>, with an "expires in" badge in the header. Each of the applicant\'s characters &mdash; main and alts &mdash; gets its own row with one deep-link button per granted permission (so the buttons match the set you configured). A <strong>Re-sync characters</strong> link refreshes the panel if the applicant registered a new alt or you changed the permission set after the grant was created. Clicking a link opens SeAT\'s native page in a new tab &mdash; the recruiter does their due diligence in SeAT\'s own UI, not a copy in HR Manager. The panel disappears when the grant is revoked.',
@@ -458,7 +520,7 @@ return [
     'transitions_body' => 'Every status change is logged in the application history with timestamp, actor, and optional note. The applicant receives an in-SeAT notification when their status changes if they have a SeAT account.',
 
     'templates_title' => 'Form Templates',
-    'templates_intro' => 'Form templates define the questions asked in application forms. Directors can create custom templates for different recruitment scenarios (PvP, industrial, alliance probationer, etc.).',
+    'templates_intro' => 'Form templates define the questions asked in application forms. They are a tab on <strong>Recruitment Pages</strong>, next to the pages that use them. Directors can create custom templates for different recruitment scenarios (PvP, industrial, alliance probationer, etc.).',
     'template_lock_title' => 'Editing a template that has been used',
     'template_lock_body'  => 'Once a template has collected any application, its <strong>questions lock</strong>. The details (name, active, corp) stay editable, but the questions become read-only. This is deliberate: each answer snapshots its question text at submit time, so past applications always keep their original Q&A no matter what, and locking avoids a confusing record where the live template no longer matches what applicants saw. To change the questions, use <strong>Duplicate</strong> to make a fresh editable copy and point your landing at it. Used templates can\'t be deleted either (deactivate or duplicate instead); a hard delete is also blocked at the database level so it can never remove applications.',
     'question_types_title' => 'Supported question types',
@@ -519,12 +581,12 @@ return [
     'wi_intro'  => 'When Corp Wallet Manager is installed, the Corp Health page surfaces a cluster of director-only cards that roll up the per-member wallet data HR caches into corp-wide radar. Each card self-hides when the underlying data is absent, and the whole cluster vanishes if no card has anything to show. Reads from the 5-minute-cached status struct so it adds no per-render query cost.',
     'wi_card_col' => 'Card',
     'wi_what_col' => 'What it surfaces',
-    'wi_untaxed'    => 'Members who earned 100M+ ISK in the last six months, from what they mined plus the corp\'s cut of their ratting, but pay under 50% tax. The clearest tax-dodge signal — affirmative evidence rather than mere silence. A miner who never paid the corp anything is listed too. Cross-check each on their member profile.',
+    'wi_untaxed'    => 'Members who earned 100M+ ISK in the last six months, from what they mined plus what ratting and missions paid them since they joined the corp, but pay under 50% tax. The clearest tax-dodge signal — affirmative evidence rather than mere silence. A miner who never paid the corp anything is listed too. Cross-check each on their member profile.',
     'wi_anomalies'  => 'Members who took out more than they gave or whose compliance is under 50%. NEG / VTX / LOW chips, by the same rules as the flags on the player table. The "which 5 of 200 need a second look" radar.',
-    'wi_freeloaders' => 'Current members with near-zero lifetime contribution. An EARNING chip flags anyone who pulled 100M+ from ratting/mining in the last six months but contributed almost nothing — active but not paying.',
+    'wi_freeloaders' => 'Current members with near-zero lifetime contribution. An EARNING chip flags anyone who mined 100M+ in the last six months but contributed almost nothing: active but not paying. Ratting does not set it, because the corp takes its share before the pilot is paid.',
     'wi_loyalty'    => 'Top positive net-position members over 6 months. The counterweight to the punitive sections: who to thank, who to promote.',
     'wi_outflows'   => 'Where the corp wallet\'s ISK is going, grouped by recipient, over the last 3 months. Top 10 destinations + an unattributed bucket (CCP rarely structures the acting director on outgoing entries).',
-    'wi_footnote'   => 'Cards 1-4 list the people in the corp now, a player\'s characters counted as one. They read Corp Wallet Manager\'s figures for the whole corp through Manager Core\'s PluginBridge, registered or not, and fall back to HR\'s own assessments of registered members without it. Tax comes from Mining Manager\'s bills, the same count every compliance figure in HR uses. Corporations the wallet paid are on card 5 (outflows). All five are gated behind the <code>hr-manager.director</code> permission.',
+    'wi_footnote'   => 'Cards 1-4 list the people in the corp now, a player\'s characters counted as one. They read Corp Wallet Manager\'s figures for the whole corp through Manager Core\'s PluginBridge, registered or not. Without either of the two only cards 1 and 2 stay, for the tax of registered members, and a card with nothing to check is left out. Tax comes from Mining Manager\'s bills, the same count every compliance figure in HR uses. Corporations the wallet paid are on card 5 (outflows). All five are gated behind the <code>hr-manager.director</code> permission.',
 
     // Character roles + FC activity
     'roles_title'      => 'Character roles & FC activity',
@@ -618,6 +680,9 @@ return [
 
     'onboarding_troubleshoot' => '<strong>Nothing arriving?</strong> Run <code>hr-manager:send-onboarding-welcomes</code> and read the counts. <em>Still waiting</em> is normal for a member who has not linked Discord yet; it also means no webhook subscribes, which is the usual cause. <em>Given up on</em> means welcomes waited 7 days without their conditions being met — check the webhook category first. A welcome counts as sent only once Discord or Slack has accepted it; otherwise it stays queued until the member has left or it expires.',
     // ── Handler-note pings (1.0.1) + pointer to the Onboarding section ──────
+    'handler_status_title' => 'Status change, ping its handlers',
+    'handler_status_body'  => 'When an application <strong>changes status</strong>, a director <strong>undoes a change</strong> or the applicant <strong>withdraws</strong>, HR @-mentions the people handling it and nobody else: not the webhook\'s role, and not whoever made the change. An application you handle alone therefore only pings you when somebody else moves it. The message says who moved it, from what to what, and the comment they left. It goes quiet once the application is decided. <strong>Status Changed</strong> is the category that tells the whole channel; tick both on a webhook to get both messages. Off by default on every webhook. Without SeAT Connector, or for a handler who has not linked Discord, it still posts and names them in plain text.',
+
     'handler_note_title' => 'Handler note on an application',
     'handler_note_body'  => 'Adding a <strong>public</strong> note to an application @-mentions the <strong>handlers on that application</strong> — and deliberately <strong>suppresses the webhook\'s role mention</strong>, because the channel is not the audience, the handlers are. Whoever wrote the note is never pinged and does not have to be a handler: anybody\'s note pings whoever is handling the application, and a lone handler writing their own notes pings nobody. After saving, HR says how many handlers were pinged, or that there was nobody to ping. <strong>Ping handlers</strong> on a note pings them about it again, or for the first time when the automatic ping is switched off under Settings &rarr; Notifications. <strong>Private notes never notify</strong> — a private note is a recruiter thinking aloud, and pinging somebody about text they may not be allowed to read is worse than silence. Off by default on every webhook; without SeAT Connector it still posts, naming the handlers in plain text.',
 
@@ -635,6 +700,7 @@ return [
     'toggle_app_rejected'      => 'Application rejected',
     'toggle_status_change'     => 'Application status change',
     'toggle_handler_note' => 'Handler note on an application — pings only the handlers on that application, never its author or the channel role (public notes only; off by default)',
+    'toggle_handler_status' => 'Status change, ping its handlers — pings only the people handling that application, never whoever made the change or the channel role (off by default)',
     'toggle_silent_wallet_director' => 'Director with no wallet activity — still logging in, but nothing attributed to them (needs Corp Wallet Manager; off by default)',
     'toggle_inactive_director' => 'Inactive director alert (critical)',
     'toggle_dead_weight'       => 'Dead-weight member detected',
@@ -645,7 +711,7 @@ return [
     'toggle_purge_personal'    => 'Player marked for purge — notify the player (@-mentions the flagged member instead of the role, for a member-facing channel; needs SeAT Connector)',
     'toggle_token_revoked'     => 'SeAT token revoked (security)',
     'toggle_token_coverage'    => 'Weekly token + scope coverage digest',
-    'toggle_member_joined'     => 'Member joined (alt of a member, or applied; names the main)',
+    'toggle_member_joined'     => 'Member joined (alt of a member, or applied; names the main, and who sent the invite or that nobody is on record)',
     'toggle_member_left'       => 'Member left the corp',
     'toggle_join_no_application' => 'Joined without a valid application (security flag)',
     'toggle_member_unregistered' => 'Joined while unregistered — no SeAT account (security flag, auto-clears on registration)',
@@ -671,15 +737,22 @@ return [
     // PERMISSIONS
     // ============================================================
     'permissions_title' => 'Permission Model',
-    'permissions_intro' => 'HR Manager uses a 5-tier permission model. Higher tiers inherit all lower-tier access, except <strong>Personnel Manager</strong> — a targeted add-on you grant <em>alongside</em> Recruiter to hand out the accept/reject decision without the full Director role. Role permissions only gate page access — data is further scoped by corporation_id at the controller level.',
+    'permissions_intro' => 'HR Manager uses a 5-tier permission model. Higher tiers inherit all lower-tier access, except <strong>Personnel Manager</strong> — a targeted add-on you grant <em>alongside</em> Recruiter to hand out the accept/reject decision without the full Director role. <strong>Surveys</strong> is an add-on too, and works on its own. Role permissions only gate page access — data is further scoped by corporation_id at the controller level.',
 
     'permission_level'   => 'Permission Level',
     'permission_access'  => 'Access',
     'perm_view_desc'      => 'Help page only.',
-    'perm_recruiter_desc' => 'View and process applications (move through interview stages), manage own notes, character checks, watchlist + intel. The final accept/reject needs Personnel Manager or Director. (Member + player profiles are director-only.)',
+    'perm_member_desc'    => 'My Corp: their own year, time line and characters, the corp\'s surveys, squads to join, their own reports to HR and asking for alt invites. Only ever their own account. Give it to every member role.',
+    'perm_recruiter_desc' => 'View and process applications (move through interview stages), manage own notes, character checks, watchlist + intel, proposing characters for the blacklist, alt invites. The final accept/reject needs Personnel Manager or Director. (Member + player profiles are director-only.)',
     'perm_personnel_desc' => 'Everything a Recruiter can do, <strong>plus accept / reject applications</strong> — the hire/decline decision. Mirrors EVE\'s in-game <em>Personnel Manager</em> role: no member/player profiles, no kicks, no sensitive data. Grant it <strong>alongside</strong> Recruiter to a senior recruiter who should close applications but doesn\'t need Director.',
-    'perm_director_desc'  => 'All recruiter access + member + player profiles (sensitive data), Corp Health, manage templates, assign recruiters, accept/reject applications, schedule purges, Activity Log.',
-    'perm_admin_desc'     => 'Full control: settings, webhooks, delete applications and templates, diagnostic page.',
+    'perm_surveys_desc'   => 'Make surveys, open and close them, and read the results, live while one is open. On a named survey that includes who said what. Works on its own, for somebody who should run surveys but not see applications or player profiles. Deleting a closed one that has answers takes a director.',
+    'perm_issues_desc'    => 'Read the issues members report from My Corp, answer them, change their status and leave notes for the others who handle them. Works on its own. Directors do not have it by themselves.',
+    'perm_technical_desc' => 'The same for technical issues: a member needs help setting something up, such as SeAT, Discord, voice or the game. For whoever does your tech support. Works on its own. Directors do not have it by themselves.',
+    'perm_incidents_desc' => 'The same for HR incidents, how somebody behaved. Only for people you would trust with a complaint about anybody. Works on its own. Directors do not have it by themselves.',
+    'perm_seat_admin_desc' => 'Not a permission you can give: it is the Administrator tick on a SeAT account. It opens everything, and only it opens Diagnostics. Nobody else sees that page, or this row.',
+    'perm_blacklist_desc' => 'Approve or decline the characters recruiters propose for the blacklist. Works on its own, without Recruiter. Directors do not have it by themselves.',
+    'perm_director_desc'  => 'All recruiter access + member + player profiles (sensitive data), Corp Health, Corp Year, surveys, the message and squads on My Corp, manage templates, assign recruiters, accept/reject applications, schedule purges, Activity Log.',
+    'perm_admin_desc'     => 'Full control: settings, webhooks, every kind of report, delete applications, templates and reports.',
 
     'coherence_recommendation' => 'Recommended: grant <strong>recruiter</strong> to your recruitment team, add <strong>Personnel Manager</strong> to the senior recruiters who close applications, and <strong>director</strong> to corp leadership. Reserve <strong>admin</strong> for SeAT site admins who own the install. HR flags a mismatch on Corp Health when someone can accept applications but lacks the in-game role to complete the invite (or vice-versa).',
 
@@ -696,6 +769,7 @@ return [
     'cmd_purge'             => 'Dispatch due purge reminders (T-7 / T-3 / T-48 / T-0) and run the opt-in auto squad cleanup. Runs every 12 hours.',
     'cmd_detect_corp_joins' => 'Detect accepted applicants who actually joined the corp by watching SeAT corp histories, and flag accepted-but-never-joined. Runs every 30 minutes.',
     'cmd_detect_membership' => 'Diff the corp roster for joins and leaves and notify (classified: alt of a member / applied / no application). Forward-only — the first run per corp seeds the roster silently, so existing members are never announced. A member who has revoked their ESI key is still followed: where SeAT can no longer see them, or has no Director token to read the corp\'s member list, HR checks EVE\'s public records, which need no key. Departures found late are listed in one message with the day each one left. Runs every 30 minutes.',
+    'cmd_scan_contracts' => 'Flags forbidden ships members put on contract, follows what becomes of them, and announces new ones to the webhooks that ask for it.',
     'cmd_scan_watchlist'    => 'Scheduled blacklist match check across registered characters, plus the intel scope-corp pass. Runs every 15 minutes.',
     'cmd_reconcile_suspected_alts' => 'Settles "possible alt of X" claims made on the blacklist / whitelist / intel forms. HR cannot prove an alt link for someone who was never in SeAT (EVE\'s API exposes no account concept), so those claims are recorded as suspicions. Once BOTH characters appear in SeAT this pass decides: same account confirms the link, different accounts <strong>refute</strong> it and flag the entry that was filed on that assumption. Claims stay open until there is enough data, so most runs decide nothing.',
     'cmd_sync_external_rosters' =>'Refreshes the EveWho roster back-fill: the full multi-page pull a page-load seed can\'t afford, for corps already using it. Fills the gap left when SeAT has no director token for a corp, so the Members page isn\'t near-empty. Opt-in (Settings &rarr; Features &rarr; EveWho roster back-fill); no-ops when off. EveWho is a third-party aggregator, so it can list departed members and miss recent joins — a director token is still the authoritative fix.',
@@ -708,6 +782,8 @@ return [
     'cmd_diagnose'          => 'Print a self-test summary to stdout for support tickets. Run on demand.',
     'cmd_backfill_buyback'  => 'One-time seed of historical Buyback Manager offers and completed contracts into HR\'s buyback activity, so the contribution panels have history immediately. It only adds what is missing and never changes a row already recorded. Needs Buyback Manager 1.0.0 or newer. Run by hand after enabling the Buyback integration; live data flows via the EventBus thereafter.',
     'cmd_backfill_member_archives' => 'Rebuilds Former Member records for people who left <strong>before</strong> that page existed, from SeAT\'s corporation histories. Departures from here on are captured on the day they happen and need nothing run by hand. Everything this writes is badged <em>reconstructed</em>, because it holds only what survived in SeAT: contribution figures and the reason somebody left are usually gone, so it is a pointer rather than a full account. It never overwrites a record that was captured properly, and re-running it is safe.',
+    'cmd_member_stats'      => 'Builds the figures on My Corp: kills, losses, PvE ISK and mining for each member and corporation, by month. Each account is brought up to date once a day: the last three months are worked out again, and older ones are kept as they are. A run stops starting new accounts after five minutes and the next one carries on, so the first days after installing fill in gradually.',
+    'cmd_surveys'           => 'Announces surveys whose open date has come, reminds members a day before one closes and closes those past their close date, freezing the corp figures shown above them.',
     'cmd_record_eve_sessions' => 'Copies EVE logins and logouts out of the online status SeAT keeps for each character into HR\'s own session history, which the profile and Corp Health game and comms views read. Makes no ESI calls; SeAT refreshes that status about once an hour, so running this more often than every 15 minutes gains nothing.',
     'cmd_poll_voice'        => 'Asks Discord, through SeAT Connector\'s bot, which linked members are in a voice channel. Each run covers one slice of the members, so everybody is asked once per poll interval, and the actual polling happens on the queue so a slow Discord never holds up SeAT\'s scheduler. Stops early and says why if Discord asks it to slow down.',
 
@@ -767,7 +843,8 @@ return [
     'a_unregistered_alts' => 'Those are unregistered alts visible to ESI corp-member tracking. The plugin shows them with a friendly fallback name (from universe_names) so you can chase them to register. The Registered column marks who has a refresh token.',
 
     'q_member_count_mismatch' => 'The Members page shows a different count than my in-game corporation window.',
-    'a_member_count_mismatch' => 'Member tracking lags a few minutes behind in-game state. Somebody who leaves drops out of the count as soon as HR records the departure, even if SeAT\'s own list still names them. If the gap persists for hours, open <em>Data Integrity</em> on the Diagnostic page: <strong>Corp member lists</strong> names every corp with no Director token left to read its members. HR still notices departures there, but a new member only shows up once they register.',
+    'a_member_count_mismatch' => 'Member tracking lags a few minutes behind in-game state. Somebody who leaves drops out of the count as soon as HR records the departure, even if SeAT\'s own list still names them. If the gap stays for hours, the corp probably has no Director token left in SeAT to read its members with. HR still notices departures there, but a new member only shows up once they register.',
+    'a_member_count_mismatch_admin' => '<em>Diagnostics &rarr; Data Integrity &rarr; Corp member lists</em> names every such corp.',
 
     // ============================================================
     // LEGACY KEYS (older blade compatibility)

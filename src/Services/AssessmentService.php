@@ -80,6 +80,7 @@ class AssessmentService
         // read. All three calls return ['available' => bool, 'data' => ...];
         // when CWM/MC are absent every call reports available=false and the
         // assessment row's wallet columns stay null.
+        $this->crossPlugin->forgetFailures();
         $walletLifetime = ($rattingEnabled && $corporationId)
             ? $this->crossPlugin->getCharacterLifetimeSummary($characterId, $corporationId)
             : ['available' => false];
@@ -144,13 +145,22 @@ class AssessmentService
             'total_sp'           => $characterSummary['skill_points'],
             'employment_count'   => $employmentHistory->count(),
             'member_since'       => $memberSince,
-            // CWM wallet aggregates — null when MC/CWM absent or call failed
+            // CWM wallet aggregates — null when MC/CWM absent
             'lifetime_contribution'     => $this->fieldFromBridge($walletLifetime, 'lifetime_total_contributed'),
             'net_position_6mo'          => $this->fieldFromBridge($walletNet, 'net_position'),
             'wallet_compliance_pct_6mo' => $this->fieldFromBridge($walletTax, 'compliance_pct'),
             'last_contribution_at'      => $this->fieldFromBridge($walletLifetime, 'last_contribution_period'),
             'cached_at'          => now(),
         ];
+
+        // Corp Wallet Manager failing is no sign that somebody never paid in.
+        // The last figures it gave stay until it answers again.
+        if ($this->crossPlugin->failedToAnswer('corp-wallet-manager')) {
+            unset(
+                $data['active_months'], $data['lifetime_contribution'], $data['net_position_6mo'],
+                $data['wallet_compliance_pct_6mo'], $data['last_contribution_at']
+            );
+        }
 
         // Schema-safety: drop any keys for columns that don't exist on disk.
         // Installs that ran the v1.0.0 consolidated migration before commit
@@ -172,7 +182,7 @@ class AssessmentService
      */
     private function dropMissingColumns(string $table, array $data): array
     {
-        $existing = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+        $existing = \HrManager\Support\Schema::getColumnListing($table);
         return array_intersect_key($data, array_flip($existing));
     }
 

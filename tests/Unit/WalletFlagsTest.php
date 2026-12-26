@@ -322,4 +322,75 @@ class WalletFlagsTest extends TestCase
             $wallet->getCharacterRecentEntries(self::MAIN, self::CORP, 5, true)['data']['entries']
         );
     }
+
+    /** What the bridge hands back, read the way callPluginBridge reads it. */
+    private function read(CrossPluginDataService $service, $result, ?\Throwable $error = null): array
+    {
+        $at = new \ReflectionMethod(CrossPluginDataService::class, 'readAnswer');
+        $at->setAccessible(true);
+
+        return $at->invoke($service, 'corp-wallet-manager', 'contribution.getNetPosition', $result, $error);
+    }
+
+    public function testAPluginThatFailedIsNotAPluginWithNothingToSay(): void
+    {
+        $service = $this->wallet([]);
+
+        $this->assertSame(['available' => true, 'data' => null], $this->read($service, null));
+        $this->assertFalse($service->failedToAnswer('corp-wallet-manager'));
+
+        // Manager Core hands back the same null, and keeps the error.
+        $answer = $this->read($service, null, new \RuntimeException('Deadlock found'));
+        $this->assertFalse($answer['available']);
+        $this->assertSame('call_failed', $answer['reason']);
+        $this->assertTrue($service->failedToAnswer('corp-wallet-manager'));
+        $this->assertFalse($service->failedToAnswer('blueprint-manager'));
+
+        $service->forgetFailures();
+        $this->assertFalse($service->failedToAnswer('corp-wallet-manager'));
+    }
+
+    /** Pages read into the answer, and text or a number has nothing to read into. */
+    public function testAnAnswerThatIsNoRecordCountsAsFailed(): void
+    {
+        foreach (['surprise', 7, true, false] as $odd) {
+            $service = $this->wallet([]);
+            $this->assertFalse($this->read($service, $odd)['available']);
+            $this->assertTrue($service->failedToAnswer('corp-wallet-manager'));
+        }
+
+        $this->assertSame(['available' => true, 'data' => []], $this->read($this->wallet([]), []));
+    }
+
+    /** @return array{0: string, 1: array<int, string>} */
+    private function kept(string $login, array $prior): array
+    {
+        [$category, $flags] = $this->call($this->classifier([]), 'keepWalletSignals', $login, $prior);
+
+        return [$category, array_keys($flags)];
+    }
+
+    public function testAFailedNightKeepsWhatTheLastOneFound(): void
+    {
+        $this->assertSame(
+            [PlayerClassification::CATEGORY_INACTIVE, ['stalled', 'compliance_low', 'compliance_very_low']],
+            $this->kept(PlayerClassification::CATEGORY_ACTIVE, ['stalled', 'compliance_low', 'compliance_very_low'])
+        );
+        $this->assertSame(
+            [PlayerClassification::CATEGORY_AT_RISK, ['compliance_low']],
+            $this->kept(PlayerClassification::CATEGORY_ACTIVE, ['compliance_low'])
+        );
+        $this->assertSame(
+            [PlayerClassification::CATEGORY_ACTIVE, ['stalled', 'loyalty_hold']],
+            $this->kept(PlayerClassification::CATEGORY_ACTIVE, ['stalled', 'loyalty_hold'])
+        );
+
+        // Logins are HR's own and still count today.
+        $this->assertSame(
+            [PlayerClassification::CATEGORY_DEAD_WEIGHT, ['stalled']],
+            $this->kept(PlayerClassification::CATEGORY_DEAD_WEIGHT, ['stalled', 'loyalty_hold'])
+        );
+        // Flags that aren't the wallet's are worked out again on every pass.
+        $this->assertSame([PlayerClassification::CATEGORY_ACTIVE, []], $this->kept(PlayerClassification::CATEGORY_ACTIVE, ['dormant_alts']));
+    }
 }

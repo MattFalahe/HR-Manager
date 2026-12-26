@@ -19,28 +19,21 @@ class TemplateController extends Controller
 {
     use ScopesCorporationAccess;
 
+    /** The list is a tab on Recruitment Pages. This is where it was before, for bookmarks. */
     public function index()
     {
-        $query = FormTemplate::withCount(['questions', 'applications' => function ($q) {
-                $q->withTrashed();
-            }])
-            ->orderBy('is_default', 'desc')
-            ->orderBy('sort_order');
-        $this->scopeToAllowedCorps($query);
-        $templates = $query->get();
+        return $this->toList();
+    }
 
-        $corpIds = $templates->pluck('corporation_id')->filter()->unique()->values();
-        $corporations = $corpIds->isNotEmpty()
-            ? \Seat\Eveapi\Models\Corporation\CorporationInfo::whereIn('corporation_id', $corpIds)
-                ->pluck('name', 'corporation_id')
-            : collect();
-
-        return view('hr-manager::templates.index', compact('templates', 'corporations'));
+    /** Straight to the tab: the message that goes with it lives for one request only. */
+    private function toList()
+    {
+        return redirect()->route('hr-manager.landings.index', ['tab' => 'templates']);
     }
 
     public function create()
     {
-        $corporations = $this->corporationsForPicker();
+        $corporations = $this->corporationOptions($this->getAllowedCorpIds());
         return view('hr-manager::templates.create', compact('corporations'));
     }
 
@@ -74,7 +67,7 @@ class TemplateController extends Controller
 
         $this->replaceQuestions($template, $request->questions);
 
-        return redirect()->route('hr-manager.templates.index')
+        return $this->toList()
             ->with('success', trans('hr-manager::templates.template_created'));
     }
 
@@ -82,7 +75,7 @@ class TemplateController extends Controller
     {
         $template = FormTemplate::with('questions')->findOrFail($id);
         $this->assertCanAccessCorp($template->corporation_id);
-        $corporations = $this->corporationsForPicker();
+        $corporations = $this->corporationOptions($this->getAllowedCorpIds());
         // Once a template has applications, its questions are locked (past
         // applications snapshot their own Q&A, so changing the questions
         // here would only confuse the record). Metadata stays editable;
@@ -142,7 +135,7 @@ class TemplateController extends Controller
             ? trans('hr-manager::templates.template_updated_locked')
             : trans('hr-manager::templates.template_updated');
 
-        return redirect()->route('hr-manager.templates.index')->with('success', $message);
+        return $this->toList()->with('success', $message);
     }
 
     /**
@@ -199,7 +192,7 @@ class TemplateController extends Controller
             $template->update(['is_default' => true]);
         });
 
-        return redirect()->route('hr-manager.templates.index')
+        return $this->toList()
             ->with('success', trans('hr-manager::templates.default_set'));
     }
 
@@ -213,25 +206,13 @@ class TemplateController extends Controller
         // Active) or Duplicate it instead. Past applications keep their data
         // either way; this just keeps the record intact.
         if ($template->isInUse()) {
-            return redirect()->route('hr-manager.templates.index')
+            return $this->toList()
                 ->with('error', trans('hr-manager::templates.delete_blocked_in_use'));
         }
 
         $template->delete();
-        return redirect()->route('hr-manager.templates.index')
+        return $this->toList()
             ->with('success', trans('hr-manager::templates.template_deleted'));
-    }
-
-    private function corporationsForPicker()
-    {
-        $allowed = $this->getAllowedCorpIds();
-        $query = \Seat\Eveapi\Models\Corporation\CorporationInfo::orderBy('name')
-            ->select(['corporation_id', 'name']);
-        if ($allowed !== null) {
-            if (empty($allowed)) return collect();
-            $query->whereIn('corporation_id', $allowed);
-        }
-        return $query->get();
     }
 
     private function replaceQuestions(FormTemplate $template, array $questions): void

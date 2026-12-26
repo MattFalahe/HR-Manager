@@ -21,7 +21,31 @@ class RecruitmentLandingController extends Controller
 {
     use ScopesCorporationAccess;
 
-    public function index()
+    /** The pages, and the form templates they ask applicants to fill out. */
+    public function index(Request $request)
+    {
+        return $request->query('tab') === 'templates' ? $this->templatesTab() : $this->pagesTab();
+    }
+
+    private function templatesTab()
+    {
+        $query = FormTemplate::withCount(['questions', 'applications' => function ($q) {
+                $q->withTrashed();
+            }])
+            ->orderBy('is_default', 'desc')
+            ->orderBy('sort_order');
+        $this->scopeToAllowedCorps($query);
+        $templates = $query->get();
+
+        $corpIds = $templates->pluck('corporation_id')->filter()->unique()->values();
+        $corporations = $corpIds->isNotEmpty()
+            ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')
+            : collect();
+
+        return view('hr-manager::landings.index', ['tab' => 'templates', 'templates' => $templates, 'corporations' => $corporations]);
+    }
+
+    private function pagesTab()
     {
         $query = RecruitmentLanding::orderBy('is_published', 'desc')
             ->orderBy('corporation_id')
@@ -52,12 +76,12 @@ class RecruitmentLandingController extends Controller
             ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')
             : collect();
 
-        return view('hr-manager::landings.index', compact('landings', 'corpNames', 'needsTemplateCount'));
+        return view('hr-manager::landings.index', ['tab' => 'pages'] + compact('landings', 'corpNames', 'needsTemplateCount'));
     }
 
     public function create()
     {
-        $corporations = $this->corporationsForPicker();
+        $corporations = $this->corporationOptions($this->getAllowedCorpIds());
         $templates = FormTemplate::active()->orderBy('name')->get();
         $availableRules = EligibilityService::availableRules();
 
@@ -107,7 +131,7 @@ class RecruitmentLandingController extends Controller
         $landing = RecruitmentLanding::findOrFail($id);
         $this->assertCanAccessCorp($landing->corporation_id);
 
-        $corporations = $this->corporationsForPicker();
+        $corporations = $this->corporationOptions($this->getAllowedCorpIds());
         $templates = FormTemplate::active()->where('corporation_id', $landing->corporation_id)->orderBy('name')->get();
         $availableRules = EligibilityService::availableRules();
 
@@ -469,16 +493,5 @@ class RecruitmentLandingController extends Controller
         ];
 
         return $data;
-    }
-
-    private function corporationsForPicker()
-    {
-        $allowed = $this->getAllowedCorpIds();
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowed !== null) {
-            if (empty($allowed)) return collect();
-            $query->whereIn('corporation_id', $allowed);
-        }
-        return $query->get();
     }
 }

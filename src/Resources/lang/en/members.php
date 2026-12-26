@@ -29,6 +29,7 @@ return [
     'refresh_data'       => 'Refresh Data',
     'data_cached_at'     => 'Data cached at',
     'data_unavailable'   => 'Data unavailable (plugin not installed)',
+    'wallet_no_answer'   => 'Corp Wallet Manager is installed, but failed to answer. Try again in a few minutes. If it stays like this, the reason is in the SeAT log.',
     'no_data'            => 'No data available for this period.',
 
     // Members index — corp picker, search, headline counts, registration column
@@ -125,6 +126,7 @@ return [
     'audit_net_position_help' => 'Contributed minus withdrawn over last 6 months.',
     'audit_flags'             => 'Active flags',
     'audit_no_flags'          => 'No flags raised',
+    'audit_needs'             => 'Not checked. Needs :plugins.',
 
     'audit_income_profile'    => 'Income profile',
     'audit_contributed_lifetime' => 'Lifetime contributed',
@@ -161,6 +163,9 @@ return [
     'mining_top_ores'          => 'Favourite ores',
     'mining_top_systems'       => 'Favourite systems',
     'mining_detail_footnote'   => 'Ranked by total units mined over the window (ores) and number of mining operations (systems), from the Mining Manager ledger.',
+    'mining_detail_seat'       => 'Ranked by units mined over the window, with the number of days in each system, from SeAT\'s own mining ledger.',
+    'mining_ops'               => 'ops',
+    'mining_days'              => 'days',
     'mining_attendance_rate'   => 'op attendance',
     'mining_attendance_summary' => 'Attended :attended of the corp\'s :total scheduled mining ops in the last 6 months.',
 

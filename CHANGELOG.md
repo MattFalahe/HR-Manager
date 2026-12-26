@@ -2,6 +2,261 @@
 
 All notable changes to HR Manager will be documented in this file.
 
+## [1.1.0] - 2026-12-26 - Year in Review
+
+**Compatibility: backwards compatible.** New tables, and new columns on the webhook and ISK transfer flag tables; nothing already recorded is changed. The migrations only go forward. My Corp needs the new `hr-manager.member` permission, so nobody sees it until you give that to a role. Directors can run surveys straight away; `hr-manager.surveys` is for handing that to somebody who is not one. Reports need `hr-manager.issues`, `hr-manager.technical` and `hr-manager.incidents`, and blacklist proposals `hr-manager.blacklist`, which nobody but admins has until you give them out. **Diagnostics now opens for SeAT admins only**, not for the HR admin permission.
+
+### 🎭 Two Faces, evolved
+
+- **Line members use HR Manager too now.** Until this version both of its faces were for the people who run a corp, one to bring people in and one to look after them. Those are one face now, and the other belongs to everybody in the corp: My Corp, surveys, reports and alt invites, all below.
+- **The Two Faces box in Help, the README and the plugin's description say it that way**, and the tagline is *The new era of recruitment and corporation management*.
+- **My Corp says what it is part of**, in one line at the bottom of its pages.
+- The Two Faces box in Help can be read on SeAT's light skin. Its text was nearly as light as the page behind it.
+
+### 🪪 My Corp: a page for every member
+
+- **A page of their own for the people in the corp, not only the people running it.** My Corp sits in the sidebar for anybody with the new **Member** permission. It is separate from View because some servers hand View to people who are not members. It only ever shows somebody their own account; notes, flags, categories and intel never reach it.
+- **Eight tabs**: Overview, Activity, Your year, History, Characters, Squads, Surveys and Reports. Overview says what is waiting for you, a survey you have not answered, an answer from HR on a report or an alt invite, or a character in the corp whose key stopped working, then the message from HR and your year so far. With characters in two corps it also says when a survey or an answer waits in the one you are not looking at. Characters, Surveys and Reports carry a count while something there needs you. Each tab reads only its own figures, and on a phone they all fit across the screen.
+- **Your year in the corp.** Days in the corp, kills and final blows, losses, PvE ISK (bounties, ESS and missions) and what you mined. Best month for each, biggest kill, worst loss, the systems you ratted and mined in most, which alts joined that year, and the anniversary if there is one. Any year with figures can be picked, and held against another one month by month.
+- **Where you stand.** Next to your kills, PvE ISK and mining for the year it says how you compare, like *Top 12% in the corp*. Only the upper half gets to read it, so nobody is told they are at the bottom. This year is measured against everybody in the corp who is in SeAT, a past year against whoever did something for the corp in it, and in a group of fewer than five it says nothing.
+- **There is something hidden on My Corp.** I'm not saying what or where.
+- **Activity.** The last six months of all your characters in the corp together: ratting, missions, ore, trade, industry, planets, kills and losses. Next to it is what the corp got from you, like its cut of your ratting and the mining tax you paid or still owe, and where you took part, like fleets you called, mining ops and hours in EVE and in voice. These are the figures the player page has, so a member and a director read the same.
+- **Every character on its own.** Activity, Your year and History add all your characters up, and a table under the totals has each of them apart.
+- **History.** All-time totals and the last 24 months of kills, losses, PvE ISK and mining, a chart each, best month marked. The same figures are there as a table.
+- **A time line** of when your main and each alt joined and left, where they came from and where they went. It reads EVE's corporation history, so it goes back further than SeAT does. First kill in the corp, biggest kill and best months sit on it too.
+- **Your characters**: which are in the corp and which still have a working key, with a button to link one again. For one outside the corp you can ask for an invite there.
+- **A message from HR** on the Overview tab, in Markdown.
+- **It is the same page for directors.** My Corp is for looking and reporting. The message and the squads are set under HR Manager → My Corp Page.
+- **Each figure says how far back SeAT's data goes** for that member, so a short history is not read as a quiet one.
+
+### 🧮 How the numbers are counted
+
+- **Other plugins' figures come first, SeAT's own fill in the rest.** With Ratting Manager and Mining Manager installed, ratting and the value of ore on My Corp and Corp Year are theirs, so they match what people see there. Without them HR reads each character's own wallet and SeAT's mining ledger, so nothing else has to be installed. The page says whose figures it shows. The months need Ratting Manager 1.0.2 and Manager Core.
+- **PvE ISK is what you got after the corp's cut**, and the note under it says what the corp got.
+- **Kills and losses go by the corporation on the killmail.** A kill two of your characters were on counts once, and a kill on somebody in the same corporation is not a kill.
+- **PvE ISK and mining go by the corporation the character was in that day**, read from corporation history, so ratting done before somebody joined never counts for you. An ESS payout that went the other way is not income.
+- **Biggest kill and worst loss are the dearest hull**, never a pod. Hulls, and ore Mining Manager has no price for, are valued at SeAT's average prices, so those are estimates.
+- **The corp's year** is kills, losses, ISK in and out of the corp wallet by type, PvE ISK, mining, and how many members were active each month. **People who aren't signed in to SeAT count too**: what they mined at refineries comes from SeAT's own records, and what they ratted from Ratting Manager, so the corp's ratting is the figure Ratting Manager has. Somebody who signs in later is not counted twice. Moves between your own wallet divisions are left out of the ISK in and out.
+- **Nothing is summed when a page opens.** `hr-manager:member-stats` runs hourly and brings each account up to date once a day, working out the last three months again. A run stops starting new accounts after five minutes and the next one carries on, so on a large server the first day fills in gradually. `--user=` builds one account now.
+- New tables `hr_manager_member_months`, `hr_manager_member_summaries` and `hr_manager_corp_months`.
+
+### 🗄️ Old years stay
+
+- **A month is finished once it is more than two months old, and is then kept for good.** At the prices of its time, and even if SeAT later loses the killmails or the journal it was made from. In 2028 everybody can still look up their 2026.
+- **A new alt adds its own past and changes nothing else.** Kills it shared with the characters already there count once. An alt that was on an account of its own before brings that account's months along.
+- **It stays small**: at most twelve rows a year for each member, and twelve for each corp.
+- **After a break it catches up.** The months to work out again are counted from the last run, so SeAT being off for a while leaves no hole.
+- `hr-manager:member-stats --full` looks at finished months again, after importing old killmails for example. It adds what is new and never lowers a figure.
+
+### 📈 Corp Year, and one year against another
+
+- **HR Manager → Corp Year**, for directors: ships killed and lost, ISK in and out of the wallet with what most of it was for, PvE ISK, mining and how many people were active, for any year from 2026 on and month by month. Nobody is named on it.
+- **One year beside another**, there and under Your year on My Corp. A chart for each figure, how much it went up or down, and the same figures as a table.
+- **Only months both years have in full are compared.** In June, this year's January to May is held against last year's January to May, so a year that is still running is not made to look bad.
+
+### 📋 Surveys
+
+- **Made under HR Manager → Surveys**, one corporation at a time, by directors and by anybody with the new **Surveys** permission. It works on its own, so somebody can run the corp's surveys without seeing applications or player profiles. The message from HR on My Corp stays with directors. An open survey shows first on My Corp with a button to answer, until the member has.
+- **Year in Review is one click.** What you did this year, what to keep and what to change, your goals and whether you met them, a project you would lead, the focus for next year and your most memorable moment. Every question can be changed before it opens, or start blank.
+- **Headings, tick any, pick one, 1 to 5, short and long answers.**
+- **Anonymous or named, chosen per survey.** An anonymous answer is stored with no user, no character and no time, and who answered is kept in a separate table from what they said. While the survey is open HR keeps a scrambled link to each anonymous answer, so that it can delete the answers of anybody who leaves before it closes. Closing erases every link, and after that nobody can match the two, directors and admins included. Until then only somebody with full access to the server could, and the page tells members so. A database backup made while the survey was open still holds the links. An anonymous answer cannot be changed after it is sent. Named answers can be changed until the survey closes.
+- **Only people still in the corp when it closes count.** Somebody who answers and then leaves has an opinion worth reading but no say in what the corp does next. On an anonymous survey their answers are deleted as it closes, and the results say how many went. On a named one they are kept in a list of their own under the results, with a link to the person's Former Members record, and in the CSV marked as not counted. One alt still in the corp is still in, and coming back before it closes counts again. Leaving after it has closed changes nothing.
+- **Vote value, chosen per survey.** Everybody counts the same unless you say otherwise. *By characters* gives one vote for each character somebody has in the corp. *By contribution* takes what reached the corp from them in the last six months, divides it by their characters in the corp and compares it with the corp's average: 1 is average, 0.5 the lowest, 3 the most unless you set another. It goes by the corp's cut of their ratting (Ratting Manager), mining tax paid and mining ops joined (Mining Manager), and fleets called or planned (SeAT Broadcast). Each of those weighs the same, one that nobody has anything in is left out, and it can only be picked with a plugin that measures one of them.
+- **Alts brought in for a survey add nothing.** In both weighted kinds an alt adds to somebody's vote only if it had been in the corp for 30 days when the survey opened. However long the survey stays open, nobody grows into a louder voice. Mains always count, also on their first day. HR admins set the days for each corporation under Settings → My Corp, from 0 to 365, and a survey keeps the number it opened with. Members read the rule before they answer, and how many of their alts are too new.
+- **An alt that leaves before the survey closes stops counting.** By characters nobody goes below one vote for it. After it has closed nothing changes any more.
+- **New members are heard, and you can see who they are.** On a named survey anybody in the corp for less than 3 months when it opened has a *New member* badge in the results and a column in the CSV. When votes go by contribution they count as average at least, because they had no time to bring anything in yet. Somebody who comes back isn't new. Anonymous results never say it.
+- **Results by votes show the people behind them.** Bars and percentages go by votes, with the number of people beside each. A named survey lists what every answer counts for, in the CSV too. Members read how votes count and what theirs counts for before they answer, and it is settled when the survey closes.
+- **An anonymous survey by votes** shows that result only once it has closed, in whole percent, and stores no vote value with an answer. In a small corp somebody whose vote counts for much more than the others can still be recognised by it, and members are told so before they answer.
+- **Results are live while a survey is open**, and the page refreshes itself every minute. A named survey shows everything. An anonymous one shows its counts and averages; the written answers and the CSV wait until it has closed, so nobody reads the words of somebody who then leaves. Somebody watching closely could still work out what one person ticked, by looking before and after they answer, or before and after the survey closes. Members are told what is visible when before they answer.
+- **It opens by itself.** Set an open date, save, and the survey is scheduled: it opens on the minute, and the editor says so at the top. Without a date it stays a draft until you press **Open now**, which also opens a scheduled one early. A date that has already passed never opens a survey on a save, and the editor says why a draft is not going to open. Members cannot see it before then, not even by guessing its address. Until it opens, everything about it can still change.
+- **Once it opens it is locked.** Only the close date can still move, and whether members see how it came out. To put a mistake right, copy it as a new draft with one click, close the open one and delete it.
+- **An open survey cannot be deleted; close it first.** A closed one goes with every answer to it, after a warning that says how many and has the CSV download next to the delete button. Once a survey has answers, only a director or an admin can delete it; the Surveys permission is enough for a draft or one nobody answered.
+- **What happened is on the survey**: who made it, what they changed, when it was set to open, opened, moved, closed or downloaded, and by whom. Never who answered.
+- **A member's own year above the questions**, with where they stand in the corp, and beside it the corp's.
+- **You choose what members see of the corp's year**, for each corporation, under Settings → My Corp: *Nothing*, *Kills and losses only* or *Everything*, with the corp wallet, PvE ISK and mining. It starts on kills and losses, which zKillboard shows anyway, so no corp puts its ISK in front of its members without having decided to. It counts for old surveys too. Somebody who runs surveys without being a director sees what the members do. Directors see all of it on the results, with a line that says how much of it members get.
+- **The corp's figures are frozen when the survey closes**, so the results page shows them as they stood then.
+- **The CSV is one click from the list**, and at the top of the results.
+- **Results**: turnout against everybody in the corp with a SeAT account, as it was when the survey closed, a bar per choice, rating averages, every written answer, and a CSV download. You can let members see the tick-box counts once it closes.
+- **`hr-manager:surveys`** runs every 10 minutes to announce surveys whose open date has come and close the ones past their close date.
+- **Members get a reminder before it closes**, a day ahead, or in the last quarter of a survey that is open for less than four days. Move the close date and they get one for the new date.
+- **Two webhook categories**, *Survey opened* for a channel members read, which gets the reminder too, and *Survey closed* for directors. Both off until you bind them.
+- New tables `hr_manager_surveys`, `hr_manager_survey_questions`, `hr_manager_survey_responses` and `hr_manager_survey_participants`; two columns on `hr_manager_webhook_configurations`.
+
+### ➕ Alt invites
+
+- **A member can ask for one of their own alts to be invited**, from the Characters tab on My Corp, with a note if there is something HR should know. It has to be on their account with a working key and outside the corp, and there can be one request open for a character at a time.
+- **HR Manager → Alt Invites** lists them for recruiters, personnel, directors and admins, whoever has waited longest first, apart from applications. Each says whose alt it is, which corp it is in now and whether its key works. It warns when anybody on that account is on the blacklist, and when nobody on it is in the corp any more.
+- **Send the invite in EVE, then mark it here**, and My Corp tells the member to accept it. Or decline, with a reason if you want to give one. A no can still be turned into an invite. An invite that was sent can no longer be declined, and the list says who sent it and when.
+- **It closes by itself** once SeAT shows the character in the corp. Nobody has to tick it off. The closed request says when the alt joined, to the minute as EVE has it.
+- **An alt that joins without a request is flagged.** It is fine for it to be in, but nobody knows who let it in. If no invite was marked as sent and it has no accepted application of its own, *Member Joined* says **Alt joined without a request**, with what is known: nobody asked, somebody asked and nobody marked the invite, or HR had declined it. It then waits on Alt Invites, on the dashboard and under Corp Health → Membership until somebody presses *I invited it* or writes down who did. The first answer is kept, with the name of whoever gave it.
+- **The message about any other alt says who sent the invite and when**, or who accepted its application.
+- **Not every corp wants that.** Settings → My Corp has a switch for each corporation, on to start with. It only counts for joins from now on, and only in corps you run HR for, so not in one where members park their alts.
+- **An alt still sets off no security alarm**: a character on an account that already has somebody in the corp never counted as joined without an application, and still does not.
+- **One webhook category**, *Alt invites*, off until you bind it. It says who asks for which alt, and then who sent the invite or declined it, so two recruiters do not work on the same one, and when the member no longer wants it. Ten requests a day per member. The dashboard counts what is waiting and Diagnostics warns when one is over a week old.
+- New table `hr_manager_alt_requests`; one column on `hr_manager_webhook_configurations`.
+
+### 👥 Squads
+
+- **Members see the squads worth joining, and join from My Corp.** Directors choose them under HR Manager → My Corp Page, each with a short explanation if they want one. The Squads tab shows once a squad is picked.
+- **One click to apply.** A line for the moderators is filled in already and can be changed first. A squad without moderators lets people in straight away, as it does in SeAT.
+- **SeAT stays in charge.** The buttons post to SeAT's own squad pages, so its rules, its moderators and the roles a squad gives work as they always did. HR Manager only keeps which squads to show and why.
+- **Each squad says where the member stands**: in, applied and since when, can join, or none of their characters meets its rules. An application can be withdrawn there.
+- **Manual squads only.** SeAT fills the automatic ones by itself, and hidden ones stay hidden. Diagnostics says when a picked squad has been removed or changed into one of those.
+- New table `hr_manager_member_squads`.
+
+### 📨 Reports from members
+
+- **A member can tell HR something from My Corp** and gets the answer in the same place. Three kinds: an **issue**, something in the corp that is broken, missing or needs doing, a **technical issue**, help with setting something up such as SeAT, Discord, voice or the game, and an **HR incident**, how somebody behaved.
+- **Each kind has a permission of its own**, *Handle issues*, *Handle technical issues* and *Handle incidents*. No other permission brings them, not even Director, because an incident can be about anybody. HR and SeAT admins have all three. For everybody else a report is not in the list, not in the count on the dashboard, and a 404 if they guess its number. Nobody handles a report they sent themselves.
+- **Three ways to write on one**: to the member, as a note for everybody who handles that kind, or as a note only you see. The member never learns that there is a note.
+- **Changing the status always takes a reason**, forward or back. The people who handle reports see it, the member sees the new status.
+- **What happened is on the report**: when it was sent, added to and answered, and every change of status with who made it and why.
+- **The Discord message about an incident says that there is one and nothing else**: not who sent it, not who it is about, not a word of it. The activity log keeps the number of a report and what was done with it, never its text.
+- **Every report has the member's name on it**, and the form says so, along with who reads each kind. It also says that everybody who handles incidents can read one, so a report about one of them is better taken to the CEO.
+- **HR Manager → Reports** lists them for the corporations you can see, the ones waiting for an answer first. The member sees the answer and the status on My Corp, and can add to it until it is closed. Admins can delete one.
+- **Ten reports and thirty additions a day per member**, so nobody can flood the channel.
+- **Three webhook categories**, *Issue reported*, *Technical issue reported* and *HR incident reported*, so technical ones can go to a channel of their own. They also say who answered, closed or reopened one, never what the answer or the reason was, and don't ping the role for that. All off until you bind them. Diagnostics says when nothing is bound to one of them, when no role has one of the permissions, and when a report has waited over a week.
+- **The HR Manager menu opens for everybody who works with a page in it.** It needed Recruiter, so a director without it had the pages and no menu.
+- New tables `hr_manager_reports`, `hr_manager_report_messages` and `hr_manager_timeline`, which also holds what happened to a survey; two columns on `hr_manager_webhook_configurations`.
+
+### ✋ Blacklist proposals
+
+- **A recruiter can propose somebody for the blacklist**, on a Proposals tab on the Watchlist: a main with the alts they know about, or a list of characters who have nothing to do with each other. It takes a reason, and suggests a severity and a corporation. A **Propose for the blacklist** button is on the blacklist, dossiers, intel pages and applications.
+- **Nobody is on the blacklist until somebody approves it**, and that takes a permission of its own, *Approve blacklist proposals*. No tier brings it, not even Director, only admin. Nobody decides their own proposal.
+- **Whoever decides picks who goes on it.** Every character has a tick box, says which corp it is in now, and whether it is on the blacklist or the whitelist. The other characters HR knows belong to the same player are listed under them, and the recruiter is not told their names. Severity, corporation, reason and expiry can all be changed first.
+- **Declining takes a reason**, and the recruiter reads it. They see their own proposals and what became of them, never those of others, and the HR dashboard has a line when one was decided.
+- **Somebody already on the blacklist or already proposed is left out**, and the recruiter is told who.
+- **An application says when somebody on the account is proposed** and nobody has decided yet. It names the character and nothing else, and does not block accepting them.
+- **One webhook category**, *Blacklist proposals*, off until you tick it: who proposes which characters, and who approved, declined or withdrew it. The reason is only on the page.
+- The Activity Log says that something was proposed or declined, and names characters once they are on the blacklist.
+- New table `hr_manager_blacklist_proposals`; one column on `hr_manager_webhook_configurations`.
+
+### 📁 Former Members
+
+- **A corp picker, and the page opens on the corps you use HR for.** HR keeps a record of leavers from every corp SeAT has a member list for, and the page lists the 500 who left last, so one big corp could fill it and push your own leavers off the end. A corp counts as one you use HR for when it has a recruitment page, a webhook, or somebody put on leave or up for purge in it. Every other corp with records is in the picker, and so is *All corps*. With none of those set up, it opens on all of them as before. Directors are only offered the corps they can see.
+- **It says when the list was cut at 500**, and a search that finds nobody offers to search all corps.
+- **Back to Former Members** on a record returns to the corp and search you came from.
+- **Wallet contributed counts only what went to the corp.** It added up every donation the character made, to other players too, so somebody who moved ISK to their own alt looked like a big contributor. This goes for people who leave from now on; records already taken stay as they are.
+- **What they mined is on the record without Mining Manager too**, from SeAT's own ledger.
+- **People show by name, not by character ID.** Somebody who deletes their character leaves the corp for Doomheim, and EVE's character page stops naming them, so their record was taken without a name. HR now asks EVE's names service, which still knows deleted characters. Records already taken without a name show one too; the record itself is not changed.
+- **Search finds them by name** as well.
+- **The corps people were in and went to** show by name when SeAT has never seen that corp.
+- **`hr-manager:backfill-member-archives` finds names the same way.** It only looked in SeAT's own character list.
+- The zKillboard name lookup is gone. Its answer no longer carries names, so it never found one.
+
+### 💸 ISK transfer flags
+
+Donation flags, with more to them. Still off until you switch them on under Settings → Standings.
+
+- **A Discord message for new ones.** Tick *ISK transfer flagged* on a webhook and it hears about them after the nightly scan: who, how much, with whom and why it was flagged, one message per person however many characters it was. Only transfers made after you tick it. Changing the settings finds old transfers all over again, and those are not sent a second time. A message Discord did not take is tried again the next night.
+- **Anybody outside the alliance, if you want.** Until now only entities your standings rate badly counted. The new choice adds everybody outside your alliance and needs no standings. A corp without an alliance counts only itself as inside.
+- **A list of who never counts**: corporations, alliances and characters, by name or ID. Members of a listed corporation or alliance are left out as well.
+- **A member's own characters never count**, whoever they fly for.
+- **ISK handed over in a trade window counts**, not only donations. It was the obvious way round.
+- **One corporation in the list no longer hides everybody else.** ESI refuses to say who anybody flies for when the list has a corporation in it, so ISK to or from a hostile corp's member SeAT didn't know could pass unflagged.
+- **When ESI cannot say who somebody flies for, the scan waits** and asks again the next night, as it already did for a name it could not find.
+- What was flagged before stays as it is until you change these settings or press Rescan all history.
+- New table `hr_manager_transfer_alerts`; two columns on `hr_manager_donation_flags` and two on `hr_manager_webhook_configurations`.
+
+### 🚢 Forbidden ship contracts
+
+Off until you switch it on under Settings → Standings.
+
+- **Tick the ships members may not sell** (titans, supercarriers, dreadnoughts, carriers, force auxiliaries, capital industrials, freighters) and say whether they may still go to somebody inside your alliance or not go on contract at all.
+- **HR looks every 15 minutes**, as often as SeAT asks for contracts, so it can catch one while it is still up. What it finds is on the player page: which ship, for how much, to whom, and what became of it.
+- **A Discord message for new ones.** Tick *Forbidden ship on contract* on a webhook. One message per person, only for what HR finds after you tick it.
+- **Giving a ship to somebody who asked for it on their own contract counts too.** Contracts in the name of the corp count and say so. A contract to a member's own character never does.
+- **It starts from now.** Switching it on or changing the rule leaves everything finished before then alone. A contract that is still up counts, because somebody can still accept it.
+- **What it cannot see:** members without a working ESI key, unless SeAT gets the contract through their corp, and ships handed over in a trade window.
+- `hr-manager:scan-contracts` does the looking. New table `hr_manager_ship_flags`; two columns on `hr_manager_webhook_configurations`.
+
+### 🌙 Moon mining on the player page
+
+- **A box with how a player mines your moons**: how many of them in the last 90 days, on how many days, during how many chunks, for how much ISK, and when they last did. All their characters count together. It needs Manager Core and Mining Manager 3.0.1 or newer, and stays away without them or when there is nothing to show.
+
+### 🔔 Handler pings
+
+- **Handlers can be pinged when an application changes status.** Two recruiters on one application had to reopen it to see that the other had moved it. Tick *Status change, ping its handlers* on a webhook: it @-mentions the people handling that application, never whoever made the change and never the channel's role. It covers a change taken back by a director and an applicant who withdraws. Off until you tick it.
+- **Enable Webhooks off now stops everything HR sends by itself.** The ping about a new note and the welcome for a new member still went out. A welcome waits up to a week for the switch to come back on. *Ping handlers*, *Send welcome* and the Test buttons work either way, and Diagnostics warns while the switch is off.
+- **Slack gets the whole message.** It only got the text: no title, and none of the details under it on Discord, like who changed a status or when a survey closes. Bold words came through with two asterisks around them, and a ping named nobody who had linked Discord.
+- **A note can no longer ping anybody but the handlers.** "@everyone" or a role mention written in a note went out as a real ping with it.
+
+### 🔑 What members have to grant
+
+- **Require a minimum, track the rest.** When a plugin adds a scope and you put it in your login profile, everybody who logged in before that counts as missing scopes, although everything HR needs is there. Make an SSO profile in SeAT with only what you can't do without, pick it under Settings → SSO & Scopes → Member token requirement, and tick the others under **Also track, without requiring them**.
+- **Corp Health and the weekly digest break it down**: which required scopes are missed most and by how many, and for each tracked profile how many members cover it, who falls short and over what.
+- **Scopes a plugin added are marked**, there and in Settings, which also warns when the profile you require has any. SeAT doesn't keep which plugin a scope came from, so HR can't name it.
+- The new profile is only measured against. Don't make it the default in SeAT, or members would log in with fewer scopes.
+
+### 📊 Corp Health
+
+- **Corp-wide activity counts people, not characters.** One player with five parked alts read as five people going quiet, so a corp full of alts always looked half dead. Each person now counts once, by whichever of their characters in the corp was on last, and the flagged list has one row for them. A character that is not in SeAT still counts on its own, because there is no telling whose it is. The dormant-character bar further down still counts characters, as it says.
+- **Ratters are no longer made to look poor.** What somebody earned was the corp's cut of their ratting next to the full value of what a miner dug up. It is now what ratting and missions paid them since they joined the corp, plus what they mined. Expect more ratters under Untaxed Earners than before: they earned that much all along.
+- **"Active but not paying" goes by mining only.** The corp takes its share of ratting before the pilot is paid, so a ratter who paid nothing is in a corp that asks for nothing.
+
+### 🗂️ Recruitment Pages
+
+- **Templates is a tab on Recruitment Pages**, called Form Templates, and no longer an entry of its own in the menu. A form template is only there for a recruitment page to ask, so the two sit next to each other. The old address still opens it.
+
+### 🔌 When another plugin fails
+
+- **One bad night at Corp Wallet Manager no longer clears everybody's wallet flags.** HR took its error for "nothing to report", called those members active, and announced every flag again the next night. Now the flags, and the wallet figures on the profile, stay as they were until it answers again. The same goes for the blueprint hold and Blueprint Manager.
+- **Every payment to an unusual recipient is kept.** Only the first one per corporation ever was. It now also says which wallet division the ISK left from, and carries the time of the payment. Payments missed before this update are not added.
+- **A contribution drop says how far it fell.** It always read "? vs prior ? (0% drop)".
+- An answer HR cannot read no longer breaks the member page, and the wallet panel says Corp Wallet Manager failed instead of saying it isn't installed.
+- Exporting the audit log or survey results on PHP 8.4 no longer writes a warning per line to the SeAT log.
+
+### 🧩 Without Manager Core
+
+- **Pages say what another plugin would add to them.** The player, member, Corp Health, Corp Year and My Corp pages have a box at the bottom that names each missing plugin, says what it brings to that page and links to it. Only directors and admins see it, and it is gone once nothing is missing.
+- **The player page has a mining panel without Mining Manager**, from SeAT's own ledger: what they mined, where, and what it is worth at SeAT's prices. The Miner badge works from it too.
+- **HR no longer judges people on figures it does not have.** Without Manager Core or Corp Wallet Manager, the Corp impact panel called everybody who rats or mines a net giver with 0 ISK paid in, and Corp Health listed them as its lowest contributors. Those figures and those cards are now left out.
+- **"Nothing flagged" is only said where something was checked.** Untaxed earners and the wallet anomaly board are hidden when there is nothing to check them against, and the wallet audit says "Not checked" instead of "No flags raised" or "No bill has come due".
+- **Pages name the plugin that is missing.** Structure Compliance asked for Structure Manager even when it was there and Manager Core was the one missing.
+- **Miners show up on Corp Composition without Mining Manager**, from SeAT's own mining ledger. That covers members with a working key only.
+- Somebody who neither paid in nor took out anything in six months is no longer called a net giver.
+
+### ⛏️ Ore value
+
+- **Ore value on the player page includes the current month.** It was read from Mining Manager's monthly summaries, which leave out the month that is still running. It comes from the ledger now.
+
+### ⚡ Faster pages
+
+- **Pages no longer get slower with every year of data.** On my own server, with a few hundred thousand history rows and close to four thousand corporations, Corp Health took ten seconds and a player page four to ten.
+- **HR's history has the index Corp Health needed.** It counts who had a wallet warning in the last 30 days, and read every warning ever recorded to find out. Building the index takes up to a minute on a table that size, once, during the update.
+- **What tables there are is looked up once per page.** HR asks before it touches anything another plugin may not have brought, and every question listed all of SeAT's tables again, over a hundred times on a player page.
+- **The Players list loads its people together**, not one after another.
+- **What the corporation got from everybody's ratting is read once every half hour** and shared by all player pages. The wallet journal can only be searched a whole corporation at a time, so each page read all of it for one person. SeAT itself fetches the journal about once an hour.
+- **Settings has the list of corporations once.** It was written into every dropdown again, and Onboarding drew its Discord roles for every corporation, which made the page several megabytes. Onboarding now draws the one you pick. Saving still keeps what you changed on the others.
+- New index `hr_history_corp_type_time_idx` on `hr_manager_member_history_events`.
+- **A suggestion for more speed: memory for the database.** MariaDB takes 128 MB when nobody tells it otherwise, and a SeAT with a few years of data no longer fits in that. The new Performance section in Help works out what would suit your server from its RAM and the size of your data, has a table for other sizes, and says where to put it so an update doesn't undo it. Only SeAT admins see it, and Diagnostics has a row for what the database has now.
+  - It is optional. HR and SeAT work without it.
+  - In my tests HR's slow pages took 45 to 90% less time with 8 GB in place of 128 MB, a few years of data and nothing else changed. Pages that were quick already stayed about the same.
+  - What it brings on your server depends on the server, its disk, your data and what else runs on it. Watch the memory and the pages for at least 7 days after the change, and take it back if it doesn't help.
+
+### 🧹 Small things on the pages
+
+- **Corporation dropdowns start with the corporations HR looks after.** An admin used to get every corporation SeAT ever came across in one alphabetical list, close to a thousand on my server. The rest are still there, below.
+- **The list of webhooks in Settings shows everything a webhook is ticked for.** Handler pings, the welcome message and a few others were missing from the list. They were sent all along, and the edit form always showed them.
+- **Corp Health follows a new token requirement straight away.** It kept showing the old one for up to five minutes after saving.
+- **Saving a form in Settings keeps what the page can't show at the moment.** With SeAT Connector or SeAT Broadcast switched off, saving Features forgot the sensitive Discord roles, and saving Onboarding forgot the care team roles of the corporation on screen. A standings profile SeAT no longer had went the same way. They now stay on the form, marked as not in the list, until you untick them.
+- **The page numbers of a long list fit on a phone.** On the Activity Log they pushed the whole page wider than the screen.
+- **A new version's styles show up straight away.** The stylesheet had the same address in every version, so browsers and Cloudflare could go on using the old one for hours after an update.
+- **Searching Help says when nothing was found**, instead of an empty page.
+- **A restart in the middle of a voice check is no longer logged as a failed job.** The queue hands an interrupted check out again a quarter of an hour later, and Laravel then wrote "PollVoiceStates has been attempted too many times" though nothing was wrong. HR now lets that one go: its minute has passed, and the next check covers the same members. A real error is still logged.
+
+### 📖 Help and Diagnostics
+
+- **Diagnostics is for SeAT admins only, and in the menu for them**, right above Settings. HR's own Admin permission does not open it any more. Help only mentions it to people who can open it. Settings → Notifications still has a test for each webhook.
+- `hr-manager:diagnose` goes through every table HR has. It was missing the newer ones, so a pending migration could look fine.
+- **Diagnostics says whether the token watchdog is armed**, under Settings Health: what sets it off, how long until the purge and what happens to squads. It warns when the watchdog is switched on but set up so it can never act, and when it has not looked for lost keys in the last hour.
+- **Diagnostics shows what became of the events other plugins sent**, under System Validation. Each event has when one was last sent, when HR last stored one and where it shows. It warns when HR failed on them, with the error, and when some were sent and none was ever stored.
+- **Diagnostics covers what is new in this version.** Settings Health says when no role has the Member permission, so members can't open My Corp yet, and when a tracked SSO profile is gone from SeAT. Data Integrity says when the figures behind Corp Year were last built. The Ecosystem Map lists what My Corp, Corp Year and survey votes take from each plugin.
+- **Diagnostics checks every table HR Manager makes.** Ten older ones were never on its list, so a migration that failed there went unnoticed.
+- **What's New in v1.1** in Help tells what this version adds, by subject.
+- **Diagnostics fits on a phone.** The messages ran off the right edge.
+- **Help and the README say how to support my work.** I'm an EVE Online Partner, and Help's Overview and the README have my creator code for the EVE Online store.
+
 ## [1.0.2] - 2026-12-14 - Roll Call
 
 **Compatibility: backwards compatible.** Nothing already recorded is changed or recounted, apart from the repair that removes intel notes filed twice. The migrations only go forward, so there is no downgrade to 1.0.1 short of restoring a backup. Update Corp Wallet Manager to 3.0.3 before HR Manager or together with it. An older one still works, but the Diagnostic page reports a missing capability until then.

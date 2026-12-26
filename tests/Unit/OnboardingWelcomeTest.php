@@ -238,6 +238,22 @@ class OnboardingWelcomeTest extends TestCase
         self::assertCount(0, $this->posted);
     }
 
+    /** Enable Webhooks is for all of them; it waits, so nobody goes without over an evening. */
+    public function testItWaitsWhileWebhooksAreSwitchedOff(): void
+    {
+        $this->queue();
+        $this->seatSays(self::CORP);
+        $settings = Rows::all('hr_manager_settings');
+        Rows::table('hr_manager_settings', [...$settings, ['key' => 'enable_webhooks', 'value' => '0', 'type' => 'boolean']]);
+
+        self::assertSame(['deferred' => 1], $this->sweep());
+        self::assertCount(0, $this->posted);
+
+        Rows::table('hr_manager_settings', $settings);
+
+        self::assertSame(['sent' => 1], $this->sweep());
+    }
+
     public function testTheSweepSkipsSomebodyWelcomedByHand(): void
     {
         $this->queue();

@@ -7,7 +7,7 @@ use HrManager\Models\PlayerStatus;
 use HrManager\Models\PurgeReminder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * The Corp Health "Purge" board: a director worklist of every player marked

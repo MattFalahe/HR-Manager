@@ -6,7 +6,7 @@ use Carbon\Carbon;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * EVE play sessions, copied out of SeAT's character_onlines.

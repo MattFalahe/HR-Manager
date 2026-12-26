@@ -47,6 +47,12 @@ final class Rows
         return self::$tables[$name] ?? [];
     }
 
+    /** @return string[] */
+    public static function names(): array
+    {
+        return array_keys(self::$tables);
+    }
+
     public static function countReads(): int
     {
         return count(self::$reads);

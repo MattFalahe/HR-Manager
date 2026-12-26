@@ -46,8 +46,8 @@ class CorpWalletCardsTest extends TestCase
             fn (array $bill) => TaxComplianceTest::bill($bill[1], $bill[2], self::LATE, ['character_id' => $bill[0]]),
             $bills
         ));
-        Rows::table('mining_ledger_monthly_summaries', array_map(
-            fn (int $id, float $value) => ['character_id' => $id, 'month' => '2026-10-01', 'total_value' => $value],
+        Rows::table('mining_ledger', array_map(
+            fn (int $id, float $value) => ['character_id' => $id, 'date' => '2026-10-14', 'total_value' => $value, 'deleted_at' => null],
             array_keys($mined),
             $mined
         ));
@@ -133,6 +133,60 @@ class CorpWalletCardsTest extends TestCase
         $this->assertSame(800e6, $untaxed[self::MINER]['earned']);
         $this->assertSame(['VTX'], $this->card($corp, 'walletAnomalies')[self::MINER]['flags']);
         $this->assertTrue($this->card($corp, 'walletFreeloaders')[self::MINER]['active_but_not_paying']);
+    }
+
+    /** @param array<int, array{0: int, 1: string, 2: float}> $ticks character, day, what the pilot was paid */
+    private function ratted(array $ticks, array $joined = []): void
+    {
+        Rows::table('character_wallet_journals', array_map(
+            fn (array $tick) => ['character_id' => $tick[0], 'ref_type' => 'bounty_prizes', 'date' => $tick[1] . ' 12:00:00', 'amount' => $tick[2]],
+            $ticks
+        ));
+        Rows::table('corporation_member_trackings', array_map(
+            fn (int $id, string $day) => ['corporation_id' => self::CORP, 'character_id' => $id, 'start_date' => $day . ' 00:00:00'],
+            array_keys($joined),
+            $joined
+        ));
+    }
+
+    public function test_a_ratter_earned_what_ratting_paid_them_not_the_corps_cut_of_it(): void
+    {
+        $this->ratted([[self::MINER, '2026-10-10', 540e6]]);
+        $corp = $this->corp([self::MINER => [60e6, 60e6, 60e6]], [[self::MINER, 5e6, 0]], [self::MINER => 20e6]);
+
+        // 80M by the cut, which left them off the card.
+        $this->assertSame(560e6, $this->card($corp, 'untaxedEarners')[self::MINER]['earned']);
+    }
+
+    public function test_ratting_done_before_joining_is_not_income_in_this_corp(): void
+    {
+        $this->ratted(
+            [[self::MINER, '2026-08-10', 900e6], [self::MINER, '2026-10-10', 90e6], [self::GIVER, '2026-08-10', 900e6]],
+            [self::MINER => '2026-09-15', self::GIVER => '2024-01-01']
+        );
+        $corp = $this->corp(
+            [self::MINER => [10e6, 10e6, 10e6], self::GIVER => [100e6, 100e6, 100e6]],
+            [[self::MINER, 5e6, 0], [self::GIVER, 5e6, 0]],
+            [self::MINER => 15e6]
+        );
+
+        $earned = array_column($this->card($corp, 'untaxedEarners'), 'earned', 'character_id');
+        $this->assertSame([self::GIVER => 900e6, self::MINER => 105e6], $earned);
+    }
+
+    public function test_the_cut_is_the_least_a_ratter_with_no_readable_wallet_made(): void
+    {
+        $corp = $this->corp([self::MINER => [130e6, 130e6, 130e6]], [[self::MINER, 5e6, 0]]);
+
+        $this->assertSame(130e6, $this->card($corp, 'untaxedEarners')[self::MINER]['earned']);
+    }
+
+    public function test_a_ratter_in_a_corp_that_takes_nothing_is_not_called_a_freeloader(): void
+    {
+        $this->ratted([[self::GIVER, '2026-10-10', 5e9]]);
+        $corp = $this->corp([self::GIVER => [0, 0, 0]]);
+
+        $this->assertFalse($this->card($corp, 'walletFreeloaders')[self::GIVER]['active_but_not_paying']);
     }
 
     public function test_an_account_owes_and_pays_as_one(): void

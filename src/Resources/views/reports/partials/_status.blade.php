@@ -1,0 +1,1 @@
+<span class="badge {{ ['new' => 'badge-info', 'in_progress' => 'badge-warning', 'closed' => 'badge-secondary'][$status] ?? 'badge-secondary' }}">{{ trans('hr-manager::reports.status_' . $status) }}</span>

@@ -180,6 +180,8 @@ class WalletAuditService
                     : 'critical'));
 
         return [
+            // No bill has come due, and no bills to read, both leave the percentage empty.
+            'tax_known'           => (bool) ($taxHist['available'] ?? false),
             'compliance_pct'      => $compliancePct,
             'compliance_severity' => $complianceSeverity,
             // The two sides of compliance_pct, so the ISK under the percentage

@@ -7,7 +7,7 @@ use HrManager\Models\PlayerIdentity;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Central registry for player-identity ↔ character relationships.

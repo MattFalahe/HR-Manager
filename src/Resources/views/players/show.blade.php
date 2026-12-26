@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::players.player_profile'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.10">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -106,7 +106,7 @@
         </div>
     @endif
 
-    {{-- Direct ISK transfers to entities the corp rates badly. Deliberately
+    {{-- Direct ISK transfers with hostile entities. Deliberately
          not a red banner: a flag is an observation, and people trade with
          people their corp dislikes for ordinary reasons. Amber only when
          something is dated after this human was already in the corp. --}}
@@ -151,9 +151,23 @@
                         : trans('hr-manager::players.donation_from') }}
                     <strong style="color: var(--hr-text-white);">{{ $df->counterparty_name ?: '#' . $df->counterparty_id }}</strong>
 
-                    <span class="badge ml-1" style="background: {{ $dfPal['bg'] }}; color: {{ $dfPal['fg'] }}; font-size: 0.62rem;">
-                        {{ $dfPal['label'] }}
-                    </span>
+                    {{-- Somebody flagged for being outside may have no rating at
+                         all, and a badge saying neutral would claim one. --}}
+                    @if($df->standing_from !== null)
+                        <span class="badge ml-1" style="background: {{ $dfPal['bg'] }}; color: {{ $dfPal['fg'] }}; font-size: 0.62rem;">
+                            {{ $dfPal['label'] }}
+                        </span>
+                    @endif
+                    @if($df->flagged_for === \HrManager\Models\DonationFlag::FOR_OUTSIDE)
+                        <span class="badge ml-1" style="background: rgba(255,255,255,0.08); color: var(--hr-text-muted); font-size: 0.62rem;">
+                            {{ trans('hr-manager::players.donation_outside') }}
+                        </span>
+                    @endif
+                    @if($df->kind === \HrManager\Models\DonationFlag::KIND_TRADE)
+                        <span class="badge ml-1" style="background: rgba(255,255,255,0.08); color: var(--hr-text-muted); font-size: 0.62rem;">
+                            {{ trans('hr-manager::players.donation_trade') }}
+                        </span>
+                    @endif
 
                     {{-- A character is rarely rated by name; say when the
                          rating was inherited, or the badge reads as a claim
@@ -194,6 +208,82 @@
 
             <small class="d-block mt-2" style="color: var(--hr-text-muted);">
                 <i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.donation_footnote') }}
+            </small>
+        </div>
+    @endif
+
+    {{-- Forbidden ships this human put on contract. Red while one can still be
+         stopped, amber once it is history. --}}
+    @if(($shipFlags['total'] ?? 0) > 0)
+        @php
+            $sfOpen = $shipFlags['open'] > 0;
+            $sfHead = $sfOpen ? '#ff9aa2' : '#ffe08a';
+            $sfPlain = 'background: rgba(255,255,255,0.08); color: var(--hr-text-muted); font-size: 0.62rem;';
+        @endphp
+        <div class="alert mb-3" style="background: {{ $sfOpen ? 'rgba(220,53,69,0.08)' : 'rgba(255,193,7,0.08)' }}; border: 1px solid {{ $sfOpen ? 'rgba(220,53,69,0.45)' : 'rgba(255,193,7,0.40)' }}; color: var(--hr-text-light);">
+            <div style="font-weight: 600; color: {{ $sfHead }};">
+                <i class="fas fa-file-signature"></i> {{ trans('hr-manager::players.ship_heading') }}
+                @if($sfOpen)
+                    <span class="badge ml-1" style="background: rgba(220,53,69,0.25); color: #ff9aa2; font-size: 0.62rem;">
+                        {{ trans_choice('hr-manager::players.ship_open_badge', $shipFlags['open'], ['count' => $shipFlags['open']]) }}
+                    </span>
+                @endif
+            </div>
+            <small class="d-block mt-1 mb-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::players.ship_intro') }}</small>
+
+            @foreach($shipFlags['rows'] as $sf)
+                @php
+                    $sfGave = $sf->kind === \HrManager\Models\ShipFlag::KIND_ACCEPTED;
+                    $sfVerb = $sfGave ? 'gave' : ($sf->contract_type === 'auction' ? 'auctioned' : 'offered');
+                @endphp
+                <div style="padding: 6px 10px; background: rgba(0,0,0,0.15); border-radius: 4px; margin-bottom: 6px;">
+                    {{ trans('hr-manager::players.ship_' . $sfVerb) }}
+                    <strong style="color: var(--hr-text-white);">{{ \HrManager\Models\ShipFlag::shipList($sf->ships) }}</strong>
+                    {{ trans('hr-manager::players.ship_for') }}
+                    <strong style="color: var(--hr-text-white);">{{ $sf->price > 0 ? number_format($sf->price) . ' ISK' : trans('hr-manager::players.ship_nothing') }}</strong>
+                    @if($sf->buyout > 0)
+                        ({{ trans('hr-manager::players.ship_buyout', ['isk' => number_format($sf->buyout)]) }})
+                    @endif
+                    @if($sf->counterparty_id)
+                        {{ trans('hr-manager::players.ship_to') }}
+                        <strong style="color: var(--hr-text-white);">{{ $sf->counterparty_name ?: '#' . $sf->counterparty_id }}</strong>
+                        @if($sf->flagged_for === \HrManager\Models\ShipFlag::FOR_OUTSIDE)
+                            <span class="badge ml-1" style="{{ $sfPlain }}">{{ trans('hr-manager::players.ship_outside') }}</span>
+                        @endif
+                    @else
+                        <span class="badge ml-1" style="{{ $sfPlain }}">{{ trans('hr-manager::players.ship_public') }}</span>
+                    @endif
+                    @if($sf->for_corporation)
+                        <span class="badge ml-1" style="{{ $sfPlain }}">{{ trans('hr-manager::players.ship_corporation') }}</span>
+                    @endif
+                    @if($sf->state === \HrManager\Models\ShipFlag::OPEN)
+                        <span class="badge ml-1" style="background: rgba(220,53,69,0.25); color: #ff9aa2; font-size: 0.62rem;">{{ trans('hr-manager::players.ship_state_open') }}</span>
+                    @elseif($sf->state === \HrManager\Models\ShipFlag::SOLD)
+                        <span class="badge ml-1" style="background: rgba(255,193,7,0.25); color: #ffe08a; font-size: 0.62rem;">{{ trans('hr-manager::players.ship_state_sold') }}</span>
+                    @else
+                        <span class="badge ml-1" style="{{ $sfPlain }}">{{ trans('hr-manager::players.ship_state_' . $sf->state) }}</span>
+                    @endif
+
+                    <small class="d-block mt-1" style="color: var(--hr-text-muted);">
+                        @hrDate($sf->issued_at)
+                        @if($sf->state === \HrManager\Models\ShipFlag::OPEN && $sf->expires_at)
+                            &middot; {{ trans('hr-manager::players.ship_up_until') }} @hrDate($sf->expires_at)
+                        @endif
+                        @if($sf->buyer_id)
+                            &middot; {{ trans('hr-manager::players.ship_bought_by', ['name' => $sf->buyer_name ?: '#' . $sf->buyer_id]) }}
+                        @endif
+                    </small>
+                </div>
+            @endforeach
+
+            @if($shipFlags['total'] > count($shipFlags['rows']))
+                <small style="color: var(--hr-text-muted);">
+                    {{ trans('hr-manager::players.donation_more', ['shown' => count($shipFlags['rows']), 'total' => $shipFlags['total']]) }}
+                </small>
+            @endif
+
+            <small class="d-block mt-2" style="color: var(--hr-text-muted);">
+                <i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.ship_footnote') }}
             </small>
         </div>
     @endif
@@ -447,7 +537,14 @@
          ratting / mining / engagement signals CWM + HR assessments already
          compute, so a director can weigh real impact before marking for
          purge. Always rendered (shows a muted line when no data). --}}
-    @php $impact = $summary['wallet_rollup'] ?? ['available' => false]; @endphp
+    @php
+        $impact = $summary['wallet_rollup'] ?? ['available' => false];
+        $impactNeeds = ($impact['lifetime_contributed'] ?? null) === null || ($impact['net_position_6mo'] ?? null) === null
+            ? \HrManager\Services\Ecosystem\PluginStatus::missing('wallet-signals')
+            : null;
+        // Giver, taker, or neither: nothing went in or out, or nobody could say.
+        $impactNet = (float) ($impact['net_position_6mo'] ?? 0);
+    @endphp
     @push('head')
     <style>
         .impact-stat { flex: 1 1 130px; min-width: 110px; background: rgba(255,255,255,0.03); border: 1px solid var(--hr-border, #2c3138); border-radius: 6px; padding: 10px 12px; text-align: center; }
@@ -462,12 +559,12 @@
         .hr-collapse-toggle:hover { color: #a5b4fc; text-decoration: underline; }
     </style>
     @endpush
-    <div class="card card-dark mb-3" style="border-left: 4px solid {{ !empty($impact['available']) && !empty($impact['is_net_positive']) ? 'var(--hr-success, #28a745)' : 'var(--hr-info, #17a2b8)' }};">
+    <div class="card card-dark mb-3" style="border-left: 4px solid {{ $impactNet > 0 ? 'var(--hr-success, #28a745)' : 'var(--hr-info, #17a2b8)' }};">
         <div class="card-header">
             <h3 class="card-title"><i class="fas fa-hand-holding-usd"></i> {{ trans('hr-manager::players.impact_heading') }}</h3>
-            @if(!empty($impact['available']))
+            @if($impactNet !== 0.0)
                 <div class="card-tools">
-                    @if(!empty($impact['is_net_positive']))
+                    @if($impactNet > 0)
                         <span class="badge badge-hr badge-accepted"><i class="fas fa-award"></i> {{ trans('hr-manager::players.impact_net_giver') }}</span>
                     @else
                         <span class="badge badge-hr badge-rejected"><i class="fas fa-arrow-down"></i> {{ trans('hr-manager::players.impact_net_taker') }}</span>
@@ -477,7 +574,9 @@
         </div>
         <div class="card-body">
             @if(empty($impact['available']))
-                <p class="text-muted mb-0"><i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.impact_unavailable') }}</p>
+                <p class="text-muted mb-0"><i class="fas fa-info-circle"></i> {{ $impactNeeds ? trans('hr-manager::players.impact_needs', ['plugins' => $impactNeeds]) : trans('hr-manager::players.impact_unavailable') }}
+                    @includeWhen($impactNeeds, 'hr-manager::partials._more_plugins_link')
+                </p>
             @else
                 @php
                     $iskImpact = function ($v) {
@@ -492,14 +591,18 @@
                 @endphp
                 <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::players.impact_intro') }}</p>
                 <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-                    <div class="impact-stat">
-                        <div class="impact-val" style="color: var(--hr-text-white);">{{ $iskImpact($impact['lifetime_contributed'] ?? 0) }}</div>
-                        <div class="impact-lbl">{{ trans('hr-manager::players.impact_lifetime') }}</div>
-                    </div>
-                    <div class="impact-stat">
-                        <div class="impact-val" style="color: {{ !empty($impact['is_net_positive']) ? 'var(--hr-success, #28a745)' : 'var(--hr-danger, #dc3545)' }};">{{ ($impact['net_position_6mo'] ?? 0) >= 0 ? '+' : '' }}{{ $iskImpact($impact['net_position_6mo'] ?? 0) }}</div>
-                        <div class="impact-lbl">{{ trans('hr-manager::players.impact_net_6mo') }}</div>
-                    </div>
+                    @if(($impact['lifetime_contributed'] ?? null) !== null)
+                        <div class="impact-stat">
+                            <div class="impact-val" style="color: var(--hr-text-white);">{{ $iskImpact($impact['lifetime_contributed']) }}</div>
+                            <div class="impact-lbl">{{ trans('hr-manager::players.impact_lifetime') }}</div>
+                        </div>
+                    @endif
+                    @if(($impact['net_position_6mo'] ?? null) !== null)
+                        <div class="impact-stat">
+                            <div class="impact-val" style="color: {{ $impact['is_net_positive'] ? 'var(--hr-success, #28a745)' : 'var(--hr-danger, #dc3545)' }};">{{ $impact['net_position_6mo'] >= 0 ? '+' : '' }}{{ $iskImpact($impact['net_position_6mo']) }}</div>
+                            <div class="impact-lbl">{{ trans('hr-manager::players.impact_net_6mo') }}</div>
+                        </div>
+                    @endif
                     @if(($impact['contribution_percentile'] ?? null) !== null)
                         <div class="impact-stat">
                             <div class="impact-val" style="color: var(--hr-text-white);">{{ number_format((float) $impact['contribution_percentile'], 0) }}%</div>
@@ -531,6 +634,11 @@
                         </div>
                     @endif
                 </div>
+                @if($impactNeeds)
+                    <small class="d-block mt-2" style="color: var(--hr-text-muted);"><i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.impact_needs', ['plugins' => $impactNeeds]) }}
+                        @include('hr-manager::partials._more_plugins_link')
+                    </small>
+                @endif
                 @if(!empty($impact['last_contribution_at']))
                     <small class="d-block mt-2" style="color: var(--hr-text-muted);"><i class="fas fa-clock"></i> {{ trans('hr-manager::players.impact_last_contribution') }} {{ \Illuminate\Support\Carbon::parse($impact['last_contribution_at'])->diffForHumans() }}</small>
                 @endif
@@ -545,6 +653,8 @@
     {{-- Mining engagement — ore output + moon mining + (conditional) op
          attendance, summed across alts. --}}
     @include('hr-manager::players.partials._mining_engagement', ['engagement' => $miningEngagement])
+
+    @include('hr-manager::players.partials._moon_mining', ['moons' => $moonMining])
 
     {{-- Game and comms time — last in EVE, last in Discord voice, hours in each. --}}
     @include('hr-manager::players.partials._comms_activity', ['comms' => $commsActivity ?? null])
@@ -1881,6 +1991,8 @@
             </div>
         @endif
     @endcan
+
+    @include('hr-manager::partials._more_plugins', ['page' => 'player'])
 
 </div>
 

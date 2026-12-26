@@ -8,7 +8,7 @@ use HrManager\Models\Note;
 use HrManager\Models\PlayerStatus;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Character\CharacterAffiliation;
 use Seat\Eveapi\Models\Character\CharacterInfo;
 use Seat\Eveapi\Models\RefreshToken;
@@ -29,10 +29,7 @@ use Seat\Web\Models\User;
  */
 class PlayerService
 {
-    /**
-     * Trailing window for the ratting read. Matches the window the bridge
-     * capability was asked for, so the answer is the one it used to give.
-     */
+    /** How far back a ratting payout still says anything about whether somebody is active. */
     private const RAT_MONTHS = 12;
 
     /**
@@ -194,6 +191,10 @@ class PlayerService
         $cross = app(CrossPluginDataService::class);
 
         $anyAvailable        = false;
+        // Whether anybody answered for the wallet. Without that the totals stay
+        // 0 for want of an answer, which is no verdict on the player.
+        $lifetimeKnown       = false;
+        $netKnown            = false;
         $lifetimeContributed = 0.0;
         $lifetimeWithdrawn   = 0.0;
         $netSum              = 0.0;
@@ -213,6 +214,7 @@ class PlayerService
             if ($lifetime['available'] ?? false) {
                 $anyAvailable = true;
                 $data = $lifetime['data'] ?? null;
+                $lifetimeKnown = $lifetimeKnown || $data !== null;
                 $lifetimeContributed += (float) ($this->envelopeField($data, 'lifetime_total_contributed') ?? 0);
                 $lifetimeWithdrawn   += (float) ($this->envelopeField($data, 'lifetime_total_withdrawn')   ?? 0);
                 $lastPeriod = $this->envelopeField($data, 'last_contribution_period');
@@ -231,6 +233,7 @@ class PlayerService
             $net = $cross->getCharacterNetPosition($characterId, $corporationId, 6);
             if ($net['available'] ?? false) {
                 $anyAvailable = true;
+                $netKnown = $netKnown || ($net['data'] ?? null) !== null;
                 $netSum += (float) ($this->envelopeField($net['data'] ?? null, 'net_position') ?? 0);
             }
 
@@ -270,7 +273,7 @@ class PlayerService
         ));
         $miningValue   = 0.0;
         $activeMonths  = 0;
-        if (!empty($charIds) && \Illuminate\Support\Facades\Schema::hasTable('hr_manager_member_assessments')) {
+        if (!empty($charIds) && \HrManager\Support\Schema::hasTable('hr_manager_member_assessments')) {
             $ass = \HrManager\Models\MemberAssessment::whereIn('character_id', $charIds)
                 ->where('corporation_id', $corporationId)
                 ->get(['total_mining_value', 'active_months']);
@@ -287,10 +290,10 @@ class PlayerService
 
         return [
             'available'           => true,
-            'lifetime_contributed' => $lifetimeContributed,
-            'lifetime_withdrawn'   => $lifetimeWithdrawn,
-            'net_position_6mo'     => $netSum,
-            'is_net_positive'      => $netSum >= 0,
+            'lifetime_contributed' => $lifetimeKnown ? $lifetimeContributed : null,
+            'lifetime_withdrawn'   => $lifetimeKnown ? $lifetimeWithdrawn : null,
+            'net_position_6mo'     => $netKnown ? $netSum : null,
+            'is_net_positive'      => $netKnown ? $netSum >= 0 : null,
             'compliance_pct'       => CrossPluginDataService::compliancePct($taxOwed, $taxPaid),
             'last_contribution_at' => $latestContribution,
             'contribution_percentile' => $bestPercentile,
@@ -341,18 +344,23 @@ class PlayerService
 
         $users = $query->paginate($perPage);
 
+        // The whole page's characters, corporations and statuses at once.
+        $shown = $users->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $charactersByUser = $this->charactersForUsers($shown);
+        $corpOf = $this->affiliationCorpIds(collect($charactersByUser)->flatMap(fn (Collection $own) => $own->pluck('character_id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all());
+        $statuses = PlayerStatus::where('corporation_id', $corporationId)->whereIn('user_id', $shown)->get()->keyBy('user_id');
+
         // Decorate each user with summary fields
-        $users->getCollection()->transform(function (User $u) use ($corporationId) {
-            $characters = $this->charactersForUser($u->id);
+        $users->getCollection()->transform(function (User $u) use ($corporationId, $charactersByUser, $corpOf, $statuses) {
+            $characters = $charactersByUser[(int) $u->id] ?? new Collection();
             $tier = $this->tier->resolveTier($u->id, $corporationId);
-            $status = PlayerStatus::where('user_id', $u->id)
-                ->where('corporation_id', $corporationId)
-                ->first();
+            $status = $statuses->get($u->id);
 
             $main = $characters->firstWhere('character_id', $u->main_character_id) ?? $characters->first();
-            $inCorpCount = $characters->filter(function (CharacterInfo $c) use ($corporationId) {
-                return $this->affiliationCorpId($c->character_id) === $corporationId;
-            })->count();
+            $inCorpCount = $characters
+                ->filter(fn (CharacterInfo $c) => ($corpOf[(int) $c->character_id] ?? null) === $corporationId)
+                ->count();
 
             $u->hr_summary = [
                 'main_character'  => $main,
@@ -390,6 +398,33 @@ class PlayerService
         return CharacterInfo::whereIn('character_id', $characterIds)
             ->orderBy('name')
             ->get();
+    }
+
+    /**
+     * charactersForUser() for a page of people, each by name. Somebody with no
+     * live token is left out.
+     *
+     * @param  array<int>  $userIds
+     * @return array<int, Collection>
+     */
+    private function charactersForUsers(array $userIds): array
+    {
+        if (empty($userIds)) {
+            return [];
+        }
+
+        $ownerOf = RefreshToken::whereIn('user_id', $userIds)
+            ->whereNull('deleted_at')
+            ->pluck('user_id', 'character_id')
+            ->all();
+
+        $out = [];
+        foreach (CharacterInfo::whereIn('character_id', array_keys($ownerOf))->orderBy('name')->get() as $character) {
+            $owner = (int) $ownerOf[$character->character_id];
+            ($out[$owner] ??= new Collection())->push($character);
+        }
+
+        return $out;
     }
 
     /**
@@ -707,24 +742,22 @@ class PlayerService
     }
 
     /**
-     * Last ratting / mission payout per character, read straight from SeAT's
-     * corporation wallet journal.
+     * Last ratting / mission payout per character, from the corporation's
+     * wallet journal.
      *
-     * This went through Corp Wallet Manager's ratting capability, one bridge
-     * call per character. SeAT indexes that table on corporation_id, id and
-     * date but not on second_party_id, so each of those calls scanned the
-     * corp's whole journal partition: roughly a second apiece, which was most
-     * of what a nightly classification pass spent. One grouped read answers
-     * the entire batch off the same rows. CharacterRoleClassifier already
-     * makes the same substitution, for the same reason.
+     * SeAT indexes that journal on corporation_id, id and date but not on
+     * second_party_id, so any question about one pilot reads the corporation's
+     * whole partition: seconds, on a corporation that has kept its journal for
+     * years. The player page needs the corporation's ratting by pilot anyway,
+     * so both use the one list, and it is kept for everybody's page.
      *
      * The corp journal is not redundant with the character's own journal: a
      * member whose wallet scope is missing or revoked has no personal rows at
      * all, and the corp-side payout is then the only record that they were out
      * ratting.
      *
-     * Scoped to each character's own corp and to the same trailing window the
-     * capability was asked for, so this returns what the bridge returned.
+     * Only the character's own corp counts. A payout from a corp they have
+     * since left is not evidence their current corp holds on them.
      *
      * @param  array<int>  $ids
      * @return array<int, mixed>
@@ -741,29 +774,22 @@ class PlayerService
         }
 
         $out = [];
-        $corpIds = array_values(array_unique($affiliations));
-
         try {
-            foreach (array_chunk($ids, 1000) as $chunk) {
-                $rows = DB::table('corporation_wallet_journals')
-                    ->whereIn('corporation_id', $corpIds)
-                    ->whereIn('second_party_id', $chunk)
-                    ->whereIn('ref_type', array_keys(CrossPluginDataService::CORP_RATTING_TYPES))
-                    ->where('date', '>=', now()->subMonths(self::RAT_MONTHS))
-                    ->groupBy('corporation_id', 'second_party_id')
-                    ->selectRaw('`corporation_id` AS corp_key, `second_party_id` AS char_key, MAX(`date`) AS last_seen')
-                    ->get();
+            // Alts sit in all kinds of corporations, and only a few of those
+            // have their journal in this SeAT.
+            $corpIds = DB::table('corporation_wallet_journals')
+                ->whereIn('corporation_id', array_values(array_unique($affiliations)))
+                ->distinct()
+                ->pluck('corporation_id');
 
-                foreach ($rows as $row) {
-                    $charId = (int) $row->char_key;
-                    // Only the character's own corp counts. The capability this
-                    // replaces was asked about one corp at a time, and a payout
-                    // from a corp they have since left is not evidence their
-                    // current corp holds on them.
-                    if (($affiliations[$charId] ?? null) !== (int) $row->corp_key) {
-                        continue;
+            $since = now()->subMonths(self::RAT_MONTHS)->toDateTimeString();
+            foreach ($corpIds as $corpId) {
+                $paid = app(CrossPluginDataService::class)->getCorpRattingPaid((int) $corpId);
+                foreach (array_keys($affiliations, (int) $corpId, true) as $charId) {
+                    $last = $paid[$charId]['last_activity'] ?? null;
+                    if ($last !== null && $last >= $since) {
+                        $out[$charId] = $last;
                     }
-                    $out[$charId] = $row->last_seen;
                 }
             }
         } catch (\Throwable $e) {

@@ -1,42 +1,43 @@
 # HR Manager — Two Faces
 
-### The new era of recruitment for SeAT v5
+### The new era of recruitment and corporation management for SeAT v5
 
 [![Latest Version](https://img.shields.io/packagist/v/mattfalahe/hr-manager.svg?style=flat-square)](https://packagist.org/packages/mattfalahe/hr-manager)
 [![License](https://img.shields.io/badge/license-GPL--2.0-blue.svg?style=flat-square)](LICENSE)
 [![SeAT](https://img.shields.io/badge/SeAT-5.x-764ba2.svg?style=flat-square)](https://github.com/eveseat/seat)
 
-> Recruit. Assess. Retain.
+> Recruit. Assess. Retain. Listen.
 
-HR Manager is a two-sided recruitment and member-retention plugin for EVE Online corporations on SeAT. One installation, two faces:
+HR Manager is a plugin for EVE Online corporations on SeAT. One installation, two faces:
 
-- **A public recruitment funnel** for applicants — landing pages, customizable forms, eligibility gates, IP-hashed analytics, public progress tracking.
-- **A director-side assessment console** for leadership — player-centric view, Corp Health classifier, purge workflow with reminder ladder + 24h cooldown warnings, in-game titles + role surfacing, history timeline.
+- **For the corporation: who gets in, who stays.** Public recruitment pages, customizable forms, eligibility gates and background checks on one side of the door. One row per human, Corp Health, a purge workflow with 24h cooldown warnings, surveys and a history of every year on the other.
+- **For its members: what's in it for me?** [My Corp](#my-corp--a-page-for-every-member) is a page of their own: what they did, their years in the corp, surveys to answer, a way to report a problem and read the answer, and invites for their alts.
 
-Each face stands on its own. Together they close the loop between getting people in and keeping the corp healthy.
+**Two Faces, evolved.** In version 1.0 both faces were for the people who run a corp: one brought people in, the other looked after them. Version 1.1 makes them one and gives the second face to everybody else. It is the first version line members use too.
 
 ---
 
 ## The Two Faces
 
-Most HR plugins solve half the problem: either a slick application form (without the retention side) or a member dashboard (without the public funnel). HR Manager treats recruitment and retention as one closed loop:
+Most HR plugins solve half the problem: either a slick application form (without the retention side) or a member dashboard (without the public funnel). HR Manager treats recruitment, retention and the members themselves as one closed loop:
 
 1. **Public landing** → applicant fills the form, hits eligibility gates, gets a tracking link
 2. **Director review** → multi-handler workflow, status changes flow to webhooks + EventBus
 3. **Accepted → joined → tracked** → corp-join detection completes the funnel; the human enters the assessment view
 4. **Assessment → classification → action** → wallet signals + activity gaps + login signals roll up to a Corp Health verdict
 5. **Decline → purge workflow** → reminder ladder + role-strip checklist + history event; departing player's whole roster handled together
+6. **My Corp, all along** → members see what they did, answer surveys, and tell HR what is wrong before they leave over it
 
 Same human, same data model, both faces:
 
 ```
-                    ┌────────────────────────────────────────────────┐
-                    │                  HR  MANAGER                    │
-                    │   recruitment funnel   +   assessment console   │
-                    │      "who gets IN"          "who STAYS"         │
-                    └────────────────────────────────────────────────┘
+                ┌──────────────────────────────────────────────────────┐
+                │                     HR  MANAGER                      │
+                │    for the corporation     +     for its members     │
+                │  "who gets in, who stays"    "what's in it for me"   │
+                └──────────────────────────────────────────────────────┘
 
- PUBLIC  (no SeAT account) ────────────────────────────────────────────────────────
+ FACE 1, PUBLIC  (no SeAT account) ─────────────────────────────────────────────────
 
    Landing page   /recruit/{ticker}/{slug}
    │
@@ -49,7 +50,7 @@ Same human, same data model, both faces:
    │
    │   public tracking link · recruiter temp-access · Discord onboarding
    ▼
- DIRECTOR SIDE  (inside SeAT) ──────────────────────────────────────────────────────
+ FACE 1, DIRECTORS  (inside SeAT) ──────────────────────────────────────────────────
 
    MEMBER   (one row per human; alts rolled up)
    │
@@ -67,6 +68,15 @@ Same human, same data model, both faces:
    └──► RETENTION / OFFBOARD
            LOA · mark for purge ──► T-7 · T-3 · T-48 · T-0 ──► squad cleanup ──► kick
 
+ FACE 2, MEMBERS  (My Corp, inside SeAT) ───────────────────────────────────────────
+
+   MY OWN ACCOUNT   (all my characters together, or each apart)
+   │
+   ├──► my last six months · my year · my history and time line
+   ├──► surveys to answer ──► results HR shares
+   ├──► reports to HR  (issue · technical issue · incident) ──► the answer, in the same place
+   └──► an invite for my alt · squads to apply for
+
  ALWAYS ON  (both faces) ═══════════════════════════════════════════════════════════
    history timeline (append-only; survives corp moves) · activity log (opt-in)
    notifications:   per-webhook categories → Discord / Slack, role mentions, per-corp scope
@@ -75,9 +85,9 @@ Same human, same data model, both faces:
                     SeAT Connector · SeAT Broadcast
 ```
 
-Face 1 and Face 2 below zoom into each side. The application state machine, rejection and withdrawal branches and all, is drawn out under [Application workflow](#application-workflow).
+Both faces are below in detail. The application state machine, rejection and withdrawal branches and all, is drawn out under [Application workflow](#application-workflow).
 
-### Face 1 — Recruitment funnel (public)
+### Face 1, for the corporation: recruitment (public)
 
 Everything your prospective members touch, without a SeAT account.
 
@@ -90,21 +100,24 @@ Everything your prospective members touch, without a SeAT account.
 - **Applicant assessment** (recruiter intel on every application): an automated green / amber / red verdict composing signals HR already holds (corp-hopping, long NPC-corp parking as a possible spy or inactivity flag, character age, security status, a watchlist cross-check, a zKillboard PvP summary, and skill points). Progressive by granted scope: with intel scopes it also reads implants (real main vs throwaway alt), current-corp roles (a Director elsewhere flags amber), and standings (flags an applicant blue to an entity you rate badly, configured in **Settings → Standings**). Intel for the recruiter, never a gate; every threshold is tunable in **Settings → Assessment**. The panel separates "scope not granted" from "not synced yet" and has a **Refresh** button that re-queues the ESI sync (intel jobs gated on scope), and it shows the applicant's current corporation with an NPC / player-corp flag, plus a per-character corp breakdown for multi-character applicants (so a main in a player corp with an alt in an NPC corp is obvious)
 - **Standings** (**Settings → Standings**): your corp's view of who is hostile and *how* hostile, on EVE's own -10 / -5 / 0 / +5 / +10 scale with matching colour badges. Four source modes: off, a SeAT Standings Builder profile, HR's own list, or **hybrid** (SeAT as the baseline with HR overriding it per entity). Overrides work downward as well as upward, so something your alliance rates terrible can be set neutral locally and stop generating flags. Build the list by ID or exact name, mixed freely, one per line; type is auto-detected, adding an entity that is already listed revalues it, and rows can be revalued or removed in bulk. Feeds the assessment's contact check
 - **Former Members** (**director**): a frozen record of people who left. Captured on the day of departure rather than computed afterwards, because leavers commonly revoke their ESI key and their history stops being readable. Holds tenure, where they went, whether they left or were purged, tier and status as they stood, and contribution over that stint alone; notes, intel and history are linked rather than copied. Whether somebody is a former member is *derived*, so a rejoin needs no write: they reappear on the roster and go straight back to Members and Players, while their archived record stays as the history of the membership that ended. `hr-manager:backfill-member-archives` reconstructs records for people who left before this existed, badged as reconstructed
-- **Donation flags** (security, opt-in): a nightly scan flags direct ISK transfers (`player_donation` only, never contracts or market trades) between your members and entities your standings rate badly. Two tiers: transfers predating that human's membership are recorded as history, transfers dated after they were already inside are highlighted. The join date is account-level, so an established member bringing in a new alt is not graded as a fresh recruit. Each finding freezes the standing it was judged against and when, because EVE exposes only *current* affiliation and a rating resolved today cannot honestly be applied to a two-year-old transfer. Admin-set ISK floors per tier. Nothing reads the wallet journal on a page render
+- **ISK transfer flags** (security, opt-in): a nightly scan flags ISK handed over directly (donations and trade windows, never contracts or market trades) between your members and entities your standings rate badly, or anybody outside your alliance if you choose that. Own alts and an exclusion list never count, and a webhook category announces new ones. Two tiers: transfers predating that human's membership are recorded as history, transfers dated after they were already inside are highlighted. The join date is account-level, so an established member bringing in a new alt is not graded as a fresh recruit. Each finding freezes the standing it was judged against and when, because EVE exposes only *current* affiliation and a rating resolved today cannot honestly be applied to a two-year-old transfer. Admin-set ISK floors per tier. Nothing reads the wallet journal on a page render
+- **Forbidden ship contracts** (security, opt-in): tick the capital ships members may not sell and HR flags contracts that hand one over, every 15 minutes, so it can catch one while it is still up. Either never allowed, or fine inside your alliance. A webhook category announces new ones, and again when somebody accepts one.
 - **Flagged-applicant screening** (security): every new application is screened against the blacklist + intel across the *whole applying account* (main + registered alts). A hit fires a **Flagged applicant** webhook alert (naming the main, the flagged character, and the reason) and records the discovered link on the history timeline; an opt-in setting (Settings → General) also **auto-flags the account's other characters** — those auto-flags are attributed to **HR Counter-Intelligence**, not a blank *User #0*. Catches a spy who registers a known-bad alt under a clean main
 - **Whole-account blacklist / whitelist / intel**: list a **main plus their possible alts** in one action instead of adding each by hand — every alt gets its own entry with the same reason, severity, scope and alerts. For someone already in SeAT, an *include known alts* option expands the account automatically, resolved only from proven links (shared SeAT account or HR player identity — never name similarity or shared corp, and never spanning different people). For an outsider there's nothing to expand: EVE's API has no account concept, so nothing can prove an alt link, and the names you supply are recorded as **claims**. A nightly pass then settles them — once both characters appear in SeAT, the same account **confirms** the link and different accounts **refute** it, flagging that someone was listed on a wrong assumption. State badges on the list, verdict written to the main's profile, and claims are kept out of HR's authoritative identity mappings so a suspicion never masquerades as fact. Once a person's account becomes visible, a **possible missing alts** panel (player profile + watchlist dossier) names any of their characters covered by neither an entry nor a claim — the alts nobody knew about when the original block was filed; shown only when part of that human is already listed
 - **Blacklist warning on the player profile**: an active blacklist entry on any character of the account raises a banner above everything else, with severity, scope, reason and a link to the dossier. Active blacklist only — a cleared entry is history and shows on the timeline instead
 - **Possible alt links flagged on the profile**: a standing claim that this player is (or has) someone else's alt shows in amber whether or not anyone on the account is blacklisted — a claim that this person is the alt of a blacklisted character is exactly what a recruiter needs told before acting. States the direction plainly, carries its verdict badge (suspected / confirmed / refuted), and marks when the character on the other end is itself blacklisted. Information, not a verdict — the red banner stays reserved for someone actually on the list
 - **Handler notes ping the handlers**: adding a public note to an application @-mentions the **handlers on it**, whoever wrote it, with the webhook's role mention deliberately suppressed — the channel isn't the audience, the handlers are. The author is never pinged. Private notes never notify. **Ping handlers** on a note does it by hand, with the automatic ping on or off. Its own category, off by default; without SeAT Connector it still posts, naming the handlers in plain text
+- **Status changes can ping the handlers** too: a webhook category of its own, off by default, that @-mentions the people handling an application when it changes status, a change is undone or the applicant withdraws, and leaves out whoever did it
 - **Copy character names**: a one-click button on the application's director card and the player profile's character list that puts every character on the account on the clipboard, one per line — ready to paste into an alliance blacklist check or a spreadsheet
 - **Character dossier**: one click on any watchlist name opens `/watchlist/character/{id}` — a single page with the character's full (untruncated) watchlist reasons, every intel note you're allowed to see, and (director-only) the history timeline. Visibility is respected per section, so a recruiter without intel access never sees a hidden note. Reachable from the watchlist table and the intel page. The **watchlist lifecycle is preserved on that timeline** — added, application-hit, and cleared events (each with who + when + reason) stay on the record even after the entry drops off the active list
 - **Clear a whole account at once**: clearing a character whose account has several listed alts (a spy whose whole footprint is on the blacklist) prompts *clear only this one* vs *clear all N on this account* — each character still gets its own cleared entry + history record, and any entries outside your scope are left untouched
+- **Blacklist proposals**: a recruiter names a player with their alts, or a list of characters, and says why. Somebody with `hr-manager.blacklist` picks who goes on the blacklist, with the other characters HR knows are theirs next to them, or declines with a reason the recruiter reads. Nobody decides their own. An application says so when somebody on that account is proposed and not decided yet
 - **Public applicant tracking page** at `/recruit/track/{token}` — applicants bookmark and check status without logging in. Shows status, transitions, own answers, joined-corp outcome. Never shows notes, recruiter comments, handler list, or internals. Optional applicant **self-withdrawal** (Settings → General) adds a Withdraw button while the application is still open, and can optionally **ask for (and require) a withdrawal reason** that lands on the director-side timeline (never shown publicly). When SeAT Connector is installed but the applicant hasn't linked Discord, the page surfaces a **Link your Discord** step so they see the outstanding action before accept time
 - **Undo an accidental status change** (director-only) — revert the last status change on an application: the mistake is *voided* (kept in the internal history, struck-through with who/why) but hidden from the applicant's tracking timeline, and the status is restored to what it was, so a stray "Rejected" never lingers on the applicant's page. Mandatory reason, audited; reverting an Accepted warns it does not roll back the acceptance's side effects
 - **IP-hashed analytics**: visits, conversion, drop-off per landing
 - **Re-applicant intelligence**: when someone applies again, the recruiter sees their prior history with the corp and lifetime contribution side-by-side
 
-### Face 2 — Assessment console (director)
+### Face 1, for the corporation: assessment (directors)
 
 What leadership sees while doing the actual work of keeping the corp alive.
 
@@ -138,11 +151,84 @@ What leadership sees while doing the actual work of keeping the corp alive.
 - **Instant profiles**: the heavy per-alt panels are cached, and an opt-in background pre-warm (`hr-manager:warm-player-profiles`, every 30 min, rebuilding **only accounts whose data changed** and self-limiting with a lock + budget + cursor) keeps them ready so a many-alt profile opens fast. It is also the last step of `hr-manager:init`, so profiles are quick straight after setup, with the schedule taking over from there. Mutable panels a director acts on (access / Discord / squads / notes) always stay live — they're rebuilt on every view because stale data there would mislead — so on a modest server a large account can still take a few seconds even fully warmed. Pre-warming removes the heavy read-only half of an end-to-end player assessment, not the whole page
 - **Corp-join detection**: scans `character_corporation_histories` every 30 minutes for accepted applicants who actually joined. Surfaces "accepted but never joined" backlog on Corp Health
 - **Token-loss Watchdog** (security): the Members roster shows who currently holds a working SeAT token, and a 10-minute cron (`hr-manager:detect-token-loss`) watches for tracked members whose refresh token has gone (delinked, or rejected by CCP after a password change / app de-authorization, which soft-deletes it either way). It always fires the **SeAT Token Revoked** webhook to your security channel and records a critical history event. Opt-in (Settings → Features → Security Policy) it becomes a closed loop: choose what escalates an account to an auto-purge (the *main* character, *any* character, or a 25 / 50 / 75 / 100% share of the account's in-corp characters, with a single-character account always triggering); a character holding the in-game **Director** role always triggers and fires a louder **SECURITY BREACH** alert; the purge **auto-cancels** the moment the member re-links (green *token restored* alert); the whole arc is narrated as shield-badged **HR Watchdog** notes on the player; and it can optionally **drop the member from their manual / hidden squads** after a grace window (or immediately for a director) so Connector Discord roles cascade off before the kick. Squad-drop is **remove-only** (HR never re-adds; a director re-adds by hand once cleared, which is why the grace window exists). Cancelling an auto-purge by hand is director-only and requires a **written, noted reason**. Everything past the always-on alert is off by default
-- **Token + scope compliance**: pick a SeAT SSO scope profile as your corp requirement (Settings → SSO & Scopes → Member token requirement) and HR grades every member token against it — **Token OK / Missing scopes / Token lost / Never linked** — as a badge on the Members roster (insufficient ones name the exact scopes they lack), a **Token & scope coverage** card on Corp Health (counts, coverage bar, lost-this-week, drill-down lists), and an opt-in **weekly digest** to a webhook (`hr-manager:token-coverage-digest`). Leave the profile as None to check token existence only. Reads `refresh_tokens.scopes` against the global `sso_scopes` profiles — no ESI, no changes to SeAT
+- **Token + scope compliance**: pick a SeAT SSO scope profile as your corp requirement (Settings → SSO & Scopes → Member token requirement) and HR grades every member token against it — **Token OK / Missing scopes / Token lost / Never linked** — as a badge on the Members roster (insufficient ones name the exact scopes they lack), a **Token & scope coverage** card on Corp Health (counts, coverage bar, lost-this-week, drill-down lists), and an opt-in **weekly digest** to a webhook (`hr-manager:token-coverage-digest`). Leave the profile as None to check token existence only. Other profiles can be tracked beside it without anybody counting as missing scopes over them, and the card and the digest say which scopes are missed most and which of them a plugin added. Reads `refresh_tokens.scopes` against the global `sso_scopes` profiles — no ESI, no changes to SeAT
 - **Corp membership-change alerts**: a 30-minute roster diff notifies on **joins** (classified — an alt of a current member names the main; an applicant is tagged "applied") and **leaves** (noting whether the person still has another character in the corp), plus a **joined-without-a-valid-application** security flag for newcomers who bypassed recruitment. With **Manager Core** installed, joins and *voluntary* leaves are also picked up **~2 minutes** from the director ESI notification feed (`CorpAppAcceptMsg` / `CharLeftCorpMsg`) rather than waiting for the diff — a kick sends no EVE notification, so those stay caught by the roster diff, which dedups the fast path so nothing fires twice. It also flags a newcomer with **no SeAT account at all** (unregistered — no token, no visibility) as its own category, and that flag **auto-clears** the moment they register the character (as their own main, or an alt of any account). Forward-only: the first scan of each corp seeds the roster silently, so existing members are never announced, and separate webhook categories let you route the security flags to a leadership channel. Settings → Webhooks badges these four membership categories with a **⚡ fast-poll indicator** showing whether the fast path is live (and it works either way — without fast-poll they arrive from the 30-minute scan). Every change is also logged in-app on the director-only **Corp Health → Membership** tab — a recent joins/leaves history, a **review queue** where a director acknowledges each no-application flag (with a red unreviewed count), and a **Pending registration** list of current members not yet in SeAT
 - **New-member onboarding welcome** (opt-in, Settings → Onboarding): when a genuinely new person joins a tracked corp, HR posts a **member-facing** greeting to a Discord channel that **@-mentions the newcomer** and links your first-steps guide, held for a configurable delay (default 30 min) and then until they are actually reachable — shown in the corp by SeAT, a webhook subscribing, and (with SeAT Connector) a linked Discord identity — so the ping lands when they can see the channel rather than at a fixed guess. **Off by default per corporation** — the master switch only arms the feature, and each corp is turned on individually, so it never starts greeting members of a corp you did not intend. **Per-corp Markdown template** with a friendly built-in default and `{member}` / `{corp}` / `{care}` variables, plus a **new-member care team** role picker the `{care}` mention expands to, so your onboarding people are pinged alongside the newcomer. New people only (an existing member's alt is ignored) and once per account — the joining character can be any of theirs, main or alt. Drops the queued welcome if they leave during the wait, and gives up after 7 days if it never becomes deliverable. **Send welcome** on the application sends it by hand, with the automatic one on or off, and whoever was welcomed that way is skipped by it. Without SeAT Connector it still posts, naming the member in plain text instead of pinging. Delivered on a 5-minute cron (`hr-manager:send-onboarding-welcomes`) and routed with the **New-member onboarding welcome** webhook category
 - **Activity Log** (director-only, opt-in): a dedicated sidebar page recording who did — and viewed — what inside HR Manager. One middleware over the whole plugin captures **both** every internal page view (which application / player / member / dossier / intel record was opened, plus the Corp Health corp + tab) **and every successful action** — add / edit / delete across applications, players, members, notes, watchlist, intel, templates, recruitment pages, webhooks, tiers and settings — so nothing is missed. The security-critical ones carry richer detail: **blacklist / whitelist add + clear** and **intel add + delete** (naming the character + reason, snapshotting deletes before they vanish), **privilege** grants/revokes (subject, permissions, expiry, and *why* on revoke), application **decisions** and player-lifecycle actions, and the **action-driven notifications** that go out. Filter by category / action / actor / date / text, export to CSV, jump back to any referenced record. Off until you enable it in Settings → Features; entries are append-only and pruned after 180 days. Nothing is recorded before you turn it on
 - **Game and comms tracking**: a history of when each member plays EVE and when they sit in Discord voice. The player profile shows last in EVE, last in voice and hours in each over 7 and 30 days; Corp Health → Composition splits the roster into *playing and on comms*, *playing, not on comms*, *on comms, not playing* and *neither*, listing the middle two by name. EVE sessions are copied from the online status SeAT already keeps (`esi-location.read_online.v1`, no ESI calls of HR's own, on by default). Voice is opt-in under Settings → Activity Tracking and needs **SeAT Connector**: HR asks Discord, with Connector's own bot, whether each linked member is in voice, once per poll interval (5 minutes by default). An hour of voice in the recent half of a tier's threshold holds an at-risk member at active (`VC`); on an inactive member it only adds a `COM` note. Members are not told individually, so say in your corp rules that voice presence is recorded
+
+### Face 2, for its members: My Corp
+
+Everything above is for the people who run the corp. The second face is a page for everybody in it, and it has a section of its own right below.
+
+---
+
+## My Corp — a page for every member
+
+**My Corp** is the one page that is for everybody in the corp, behind its own permission, `hr-manager.member`. It only ever shows a member their own account: nothing HR keeps about people (notes, flags, categories, intel) reaches it.
+
+It has eight tabs:
+
+- **Overview**: what is waiting for you (a survey you have not answered, an answer from HR to a report or an alt invite, a character in the corp whose ESI key stopped working), a survey or an answer waiting in another corporation the member has characters in, the message from HR, and your year so far. It is the same page for directors; they set the message and the squads under **HR Manager → My Corp Page**.
+- **Activity**: the last six months of all their characters in the corp together, ratting, missions, ore, trade, industry, planets, kills and losses. Next to it what the corp got from them, like its cut of their ratting and the mining tax they paid or still owe, and where they took part.
+- **Your year**: days in the corp, kills (and final blows), losses, PvE ISK from bounties, ESS and missions, and what you mined. Best month for each, biggest kill, worst loss, where you ratted and mined most, which alts joined that year, and the anniversary if there is one. Pick any year you have figures for, and hold it against another one month by month. If you are in the upper half of the corp with your kills, PvE ISK or mining it says so, like *Top 12% in the corp*.
+- **History**: all-time totals and the last 24 months of kills, losses, PvE ISK and mining, best month highlighted, as charts or as a table. Under them your time line: when your main and each alt joined and left, where they came from and went to, read from EVE's corporation history, so it goes back further than SeAT does. Your first kill in the corp, your biggest kill and your best months sit on it too.
+- **Characters**: which are in the corp and whether each still has a working ESI key, with a button to re-link one. Ask here for an alt to be invited.
+- **Squads**: the SeAT squads directors picked for the corp, with where the member stands in each and a button to apply or withdraw. The tab only shows when there is one.
+- **Surveys**: open ones with a button to answer, and closed ones whose results are shared. The tab only shows when there is one.
+- **Reports**: tell HR about an issue or an incident, and read what they answered.
+
+Kills and losses go by the corporation on the killmail. PvE ISK and mining go by the character's corporation history, so ratting done in a previous corp never counts for this one. With Ratting Manager and Mining Manager installed, ratting and the value of ore are theirs, so they match what people see there. Without them every figure comes from SeAT's own tables, and nothing else has to be installed. Each says how far back SeAT's data goes for you, so a short history is not read as a quiet one. Ship hulls, and ore Mining Manager has no price for, are valued at SeAT's own average prices, so those values are estimates.
+
+The figures are built once a day per account by `hr-manager:member-stats` and pages only read them, so a member opening My Corp never sums anybody's history. Each pass works out the last three months again. Older months are finished and kept for good, at the prices of their time, even if SeAT later loses what they were made from; a new alt only adds its own past to them. That is at most twelve small rows a year for each member.
+
+### Corp Year
+
+**HR Manager → Corp Year** shows directors what the corporation did in any year, month by month: kills and losses, ISK in and out of the wallet, PvE ISK and mining by members, and how many people were active. One year can be held against another. Only months both have in full are compared, so a year that is still running is held against the same part of the last one.
+
+### Surveys
+
+Surveys are made under **HR Manager → Surveys**, for one corporation at a time, by directors and by anybody with the `hr-manager.surveys` permission. A **Year in Review** template (activities, keep and change, goals, a project you would lead, focus for next year, most memorable moment) is one click away; a blank one is the other.
+
+- **Anonymous or named**, chosen per survey and locked once it opens. An anonymous answer is stored with no user, no character and no time, and who answered is kept apart from what they said. While the survey is open HR keeps a scrambled link to each anonymous answer, so that it can delete the answers of anybody who leaves before it closes. Closing erases every link, and after that nobody can match the two, directors and admins included. Until then only somebody with full access to the server could, and the page tells members so. A database backup made while the survey was open still holds the links. An anonymous answer can be sent once and not changed. Named answers can be changed until the survey closes.
+- **Live results** while a survey is open. A named one shows everything; an anonymous one shows counts and averages, and the written answers once it has closed. Somebody watching closely could still work out what one person ticked, by looking before and after they answer, or before and after the survey closes.
+- **Only people still in the corp when it closes count**: if somebody answers and then leaves, their anonymous answers are deleted as it closes. Named ones are kept in a list of their own under the results and count nowhere.
+- **Vote value**, chosen per survey and locked once it opens: everybody counts the same, or by how many characters they have in the corporation, or by what they bring it. Contribution is what reached the corporation in the last six months (its cut of their ratting, mining tax paid, mining ops joined, fleets called or planned), divided by their characters in it and compared with the corporation's average, from 0.5 to a most you set. An alt adds to a vote once it has been in the corporation for 30 days when the survey opens, or as many as an HR admin sets under Settings → My Corp; mains always count, and one that leaves before the survey closes stops counting. It needs Mining Manager, or Manager Core with Ratting Manager 1.0.1 or SeAT Broadcast 2.0.0. Results show votes and people side by side, and members read what theirs counts for before they answer. Named results mark who had been in the corporation for less than 3 months. On an anonymous survey the result by votes only shows once it has closed, and no vote value is stored with an answer.
+- **Questions**: headings, tick any, pick one, 1 to 5, short and long answers.
+- **Locked once it opens**: only the close date can still move, and whether members see the result. To fix a mistake, copy it as a new draft, close the open one and delete it. An open survey cannot be deleted, and a closed one that has answers only by a director or an admin.
+- **What happened**: who made it, changed it, opened it, closed it or downloaded the answers, and when. Never who answered.
+- **Dates**: an open date and a close date. A survey saved with an open date opens by itself; `hr-manager:surveys` announces it and closes it on time.
+- **The year above it**: each member's own, and the corp's kills and losses. The corp's wallet, PvE ISK and mining stay with its directors unless you show them, per corporation, under Settings → My Corp. The corp's figures are frozen when the survey closes.
+- **Results**: turnout against everybody in the corp with a SeAT account, a bar per choice, averages, the written answers, and a CSV download. Members can be shown the tick-box counts once it closes, if you choose.
+- **Two webhook categories**: *Survey opened* for a channel members read, which also reminds them a day before it closes, *Survey closed* for directors. Both off until you bind them.
+
+### Squads
+
+Directors choose under **HR Manager → My Corp Page** which SeAT squads members see, each with an optional line on what it is for. Members apply with one click, or join straight away when the squad has no moderators.
+
+The buttons use SeAT's own squad pages, so its rules, moderators and roles stay in charge, and HR Manager only keeps which squads to show. Manual squads only: SeAT fills the automatic ones by itself, and hidden ones stay hidden.
+
+### Alt invites
+
+A member asks from the Characters tab for one of their own alts to be invited. Requests go to **HR Manager → Alt Invites**, apart from applications, for recruiters, personnel, directors and admins. Each says whose alt it is, where it is now and whether its key works, and warns when the account is on the blacklist or has nobody left in the corp.
+
+Send the invite in EVE and mark it here, and My Corp tells the member to accept it, or decline with a reason. An invite that was sent can no longer be declined. The request closes by itself once SeAT shows the character in the corp, and then says when it joined. One webhook category, *Alt invites*, says who asks for which alt and then who sent the invite or declined it. It is off until you bind it.
+
+An alt that joins without all that is flagged: the *Member Joined* message says so, and it waits on Alt Invites until somebody puts on record who let it in. Settings → My Corp has a switch for each corporation.
+
+### Reports
+
+Members send a report from My Corp and HR answers it under **HR Manager → Reports**. There are three kinds, and the kind decides who can read it:
+
+- **Issue**: something in the corp that is broken, missing or needs doing. For people with `hr-manager.issues`.
+- **Technical issue**: they need help setting something up, or it doesn't work for them: SeAT, Discord, voice or the game. For people with `hr-manager.technical`.
+- **HR incident**: how somebody behaved. For people with `hr-manager.incidents`. To everybody else it does not exist: not in the list, not in a count, and a 404 by its number.
+
+No other permission brings any of them, not even Director. Admins have all three. Nobody handles a report they sent themselves.
+
+Whoever handles one can write to the member, leave a note for the others who handle that kind, or a note only they see. Changing the status always takes a reason, which the member does not see. A timeline on the report says who did what, when and why.
+
+The member's name is on every report, and the form says who reads each kind before they send it. They see its status and every answer on My Corp, and can add to it until it is closed. Three webhook categories, *Issue reported*, *Technical issue reported* and *HR incident reported*, all off until you bind them. They also say who answered or closed one. The message about an incident says only that there is one, with a link; it never names anybody or quotes anything.
 
 ---
 
@@ -159,8 +245,8 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
 After the container restarts:
 
-1. Assign permissions via SeAT's **Access Management** (`hr-manager.view` / `.recruiter` / `.personnel` / `.director` / `.admin`). `.personnel` (Personnel Manager) is granted *alongside* `.recruiter` to let a senior recruiter accept/reject applications without the full Director role
-2. **HR Manager → Templates** → create at least one form template, marked Active, scoped to your corp
+1. Assign permissions via SeAT's **Access Management** (`hr-manager.view` / `.member` / `.recruiter` / `.personnel` / `.surveys` / `.issues` / `.technical` / `.incidents` / `.blacklist` / `.director` / `.admin`). `.personnel` (Personnel Manager) is granted *alongside* `.recruiter` to let a senior recruiter accept/reject applications without the full Director role
+2. **HR Manager → Recruitment Pages → Form Templates** → create at least one form template, marked Active, scoped to your corp
 3. **HR Manager → Recruitment Pages** → create a landing, pick a visual template, set eligibility, bind your form template, publish
 4. **HR Manager → Settings → Webhooks** → wire Discord/Slack notification channels for applications, classifier transitions, purge reminders, wallet alerts
 5. **Run the guided initializer** to verify prerequisites and populate the dashboards immediately instead of waiting for the nightly crons: `docker exec -it seat-docker-front-1 php artisan hr-manager:init` (add `--check` to only run the readiness pass). It builds the assessment cache, classifies the roster, marks corp-joins, and seeds buyback history; it deliberately skips the notification passes, so running it **before** wiring webhooks gives a quiet first load
@@ -171,15 +257,22 @@ After the container restarts:
 
 ## Permissions
 
-Five-tier model; higher tiers inherit lower-tier access — except **Personnel Manager**, a targeted add-on you grant *alongside* Recruiter.
+Five-tier model plus a member permission and five add-ons (surveys, issues, technical issues, incidents, blacklist proposals); higher tiers inherit lower-tier access — except **Personnel Manager**, a targeted add-on you grant *alongside* Recruiter.
 
 | Permission | Access |
 |---|---|
 | `hr-manager.view` | Help & Documentation only |
-| `hr-manager.recruiter` | Applications + applicant assessment, own notes, character checks, watchlist + intel, join/leave applications as handler. The final accept/reject needs Personnel Manager or Director |
+| `hr-manager.member` | **My Corp**: the member's own year, time line, characters, the corp's surveys, squads to join, their own reports to HR and asking for alt invites. Only ever their own account. Give it to every member role, directors included. Separate from `view`, which some installs give to people who are not members |
+| `hr-manager.recruiter` | Applications + applicant assessment, own notes, character checks, watchlist + intel, proposing characters for the blacklist, alt invites, join/leave applications as handler. The final accept/reject needs Personnel Manager or Director |
 | `hr-manager.personnel` | **Personnel Manager** — everything a Recruiter can do, **plus accept/reject applications** (the hire/decline decision). Mirrors EVE's in-game Personnel Manager role: no member/player profiles, no kicks, no sensitive data. Grant it *alongside* Recruiter to a senior recruiter who closes applications but shouldn't have Director |
-| `hr-manager.director` | Member + player profiles (sensitive per-character data), Corp Health, Activity Log, manage templates + landings, accept/reject applications, schedule purges, refresh assessments, classifier re-runs |
-| `hr-manager.admin` | Settings, webhooks, delete applications and templates, diagnostic page |
+| `hr-manager.surveys` | Make surveys, open and close them, and read the results, live while one is open. On a named survey that includes who said what. Works on its own, without Recruiter. Deleting a closed one that has answers takes a director or an admin |
+| `hr-manager.issues` | **Handle issues**: read the issues members report, answer them, change their status and leave notes. Works on its own; Director does not include it |
+| `hr-manager.technical` | **Handle technical issues**: the same for members who need help with a setup, for whoever does your tech support |
+| `hr-manager.incidents` | **Handle incidents**: the same for HR incidents. Only for people you would trust with a complaint about anybody |
+| `hr-manager.blacklist` | **Approve blacklist proposals**: put the characters recruiters propose on the blacklist, or decline with a reason. Works on its own; Director does not include it |
+| `hr-manager.director` | Member + player profiles (sensitive per-character data), Corp Health, Corp Year, surveys, the message and squads on My Corp, Activity Log, manage templates + landings, accept/reject applications, schedule purges, refresh assessments, classifier re-runs |
+| `hr-manager.admin` | Settings, webhooks, every kind of report, delete applications, templates and reports |
+| SeAT admin | Not a permission but the Administrator tick on an account. Everything, and the only way into Diagnostics |
 
 Corp Health flags a **coherence mismatch** when someone holds HR accept authority (Personnel Manager / Director) but lacks the in-game Personnel Manager role to actually complete the invite — or vice-versa.
 
@@ -268,18 +361,18 @@ Directors don't need this grant at all: the same deep-links appear as a **Direct
 
 HR Manager runs **standalone**; the other plugins only add to it. **Help & Documentation → Plugins & Ecosystem** lists them all, says which ones your server has, and what each missing one would add.
 
-Most of them reach HR through Manager Core, so install that first. Mining Manager, SeAT Connector and zKillboard are read directly and work without it.
+Most of them reach HR through Manager Core, so install that first. Mining Manager, SeAT Connector and zKillboard are read directly and work without it, all but Mining Manager's moon figures.
 
 | Plugin | What it adds |
 |---|---|
 | [Manager Core](https://github.com/MattFalahe/manager-core) | Links the plugins: everything marked *via Manager Core* below needs it. Also picks up joins and leaves within about two minutes |
-| [Mining Manager](https://github.com/MattFalahe/Mining-Manager) | Mining activity, tax bills and compliance, favourite ores and systems on member and player pages |
+| [Mining Manager](https://github.com/MattFalahe/Mining-Manager) | Mining activity, tax bills and compliance, favourite ores and systems on member and player pages. With Manager Core and Mining Manager 3.0.1 or newer, also how often a player mined your moons. Votes by contribution on surveys |
 | [Corp Wallet Manager](https://github.com/MattFalahe/Corp-Wallet-Manager) | Contribution trends, rank, lifetime totals, wallet flags, the Wallet Audit, milestones (via Manager Core) |
-| [Ratting Manager](https://github.com/MattFalahe/Ratting-Manager) | What each member got from ratting and paid the corp, and who stopped or left, from 1.0.1 (via Manager Core) |
+| [Ratting Manager](https://github.com/MattFalahe/Ratting-Manager) | What each member got from ratting and paid the corp, and who stopped or left, from 1.0.1 (via Manager Core). Votes by contribution on surveys |
 | [Blueprint Manager](https://github.com/MattFalahe/Blueprint-Manager) | Blueprint request activity + engagement on member profiles and Corp Health (via Manager Core) |
 | [Structure Manager](https://github.com/MattFalahe/Structure-Manager) | Per-structure doctrine compliance on Corp Health (via Manager Core), and a Structure Health card |
 | [Buyback Manager](https://github.com/MattFalahe/Buyback-Manager) | Buyback contribution (offers + completions) valued by a per-corp policy, on member profiles and Corp Health (via Manager Core) |
-| [SeAT Broadcast](https://github.com/MattFalahe/seat-discord-pings) | Who calls and plans fleets, on member profiles and Corp Health (via Manager Core), and Discord roles to pick from in Settings |
+| [SeAT Broadcast](https://github.com/MattFalahe/seat-discord-pings) | Who calls and plans fleets, on member profiles and Corp Health (via Manager Core), votes by contribution on surveys, and Discord roles to pick from in Settings |
 | [SeAT Connector](https://github.com/zenobio93/seat-connector) | **Deep Discord integration**, including voice tracking — see below |
 | [zKillboard](https://zkillboard.com/) | Recent PvP card on member profiles (cached, no key required) |
 
@@ -356,7 +449,10 @@ HR also **subscribes** to:
 | `hr-manager:send-onboarding-welcomes` | every 5 minutes | **Opt-in**: post queued new-member onboarding welcomes whose delay has elapsed, re-checking that SeAT shows the member in the corp first. Sends nothing while the automatic welcome is off |
 | `hr-manager:record-eve-sessions` | every 15 minutes | Copy EVE logins and logouts from SeAT's per-character online status into HR's session history. No ESI calls. No-ops when EVE session tracking is off |
 | `hr-manager:poll-voice` | every minute | **Opt-in**: ask Discord, through SeAT Connector's bot, which linked members are in voice. Each run polls one slice so everyone is asked once per interval; the polling runs on the queue. `--sync` polls this minute's slice in the console and prints the result. No-ops when off |
-| `hr-manager:scan-donations` | nightly 05:40 | **Opt-in**: flag direct ISK transfers (`player_donation` only) between members and entities your standings rate badly. Incremental, so a nightly pass reads only what is new; the first pass after enabling reads each member's history once and `--limit` spreads that over several nights. No-ops when off or when no standings are configured |
+| `hr-manager:member-stats` | hourly :41 | Build the My Corp figures: kills, losses, PvE ISK and mining per member and corporation, by month. Each account is brought up to date once a day by working out the last three months again, and older months are kept as they are; a run stops starting new accounts after five minutes and the next carries on. `--full` looks at finished months again too and adds what SeAT has found since, never lowering a figure, `--user=` one account now, `--minutes=` sets the budget, `--force` ignores the once-a-day rule |
+| `hr-manager:surveys` | every 10 minutes | Announce surveys whose open date has come and close the ones past their close date |
+| `hr-manager:scan-donations` | nightly 05:40 | **Opt-in**: flag ISK handed over directly between members and hostile entities, and announce new ones to the webhooks that ask for it. Incremental, so a nightly pass reads only what is new; the first pass after enabling reads each member's history once and `--limit` spreads that over several nights. No-ops when off or when no standings are configured |
+| `hr-manager:scan-contracts` | every 15 min | **Opt-in**: flag forbidden ships members put on contract, follow what becomes of them, and announce new ones to the webhooks that ask for it. |
 | `hr-manager:reconcile-suspected-alts` | nightly 05:00 | Confirm or refute "possible alt of X" claims once both characters appear in SeAT (same account = confirmed, different accounts = refuted) |
 | `hr-manager:sweep-access-grants` | nightly 04:00 | Revoke expired recruiter + applicant access grants |
 | `hr-manager:cleanup` | nightly 03:00 | Permanently delete soft-deleted applications older than N days, and game and comms sessions past their retention |
@@ -370,6 +466,38 @@ HR also **subscribes** to:
 | `hr-manager:backfill-buyback` | on-demand | One-time seed of historical Buyback Manager offers + completed contracts |
 
 **Performance tuning** (optional, env-overridable — defaults suit most corps): `HR_WARM_MAX_INACTIVE_DAYS` (default `180`) — the profile pre-warm skips accounts with no login in this many days; lower it on a big / old roster (or run the command with `--include-dormant` to warm everyone). `HR_WARM_RUN_BUDGET_SECONDS` (default `1200`) — how long one scheduled warm run works before saving its cursor for the next cycle. `HR_ACTIVITY_WINDOW_MONTHS` (default `6`) — how far back the role classifier looks; shorter is cheaper. The pre-warm also only warms corps HR manages (those with a director token), so an alt parked in another corp never triggers a wasted build.
+
+### Memory for the database
+
+A suggestion, not a requirement: HR Manager and SeAT work without it. MariaDB takes 128 MB of memory when nobody tells it otherwise, and reads everything that doesn't fit from disk, over and over. Giving it more can make all of SeAT faster once there are a few years of data.
+
+**In my tests HR's slow pages took 45 to 90% less time** with 8 GB in place of 128 MB, a few years of data and nothing else changed. Pages that were quick already stayed about the same. Yours can gain more, less or nothing: it depends on the server, its disk, how much data there is and what else runs on it.
+
+A quarter of the server's RAM is a good start while SeAT runs on the same one (less with only 2 GB), and no more than about twice your data:
+
+| The server's RAM | For the database |
+|---|---|
+| 2 GB | `256M` |
+| 4 GB | `1G` |
+| 8 GB | `2G` |
+| 16 GB | `4G` |
+| 32 GB | `8G` |
+| 64 GB | `16G` |
+
+With Docker it goes in `docker-compose.override.yml`, next to SeAT's own compose files:
+
+```yaml
+services:
+
+  mariadb:
+    command: mariadbd --innodb-buffer-pool-size=8G
+```
+
+Then take SeAT down and up with `-f docker-compose.override.yml` in the command, and keep it there from then on. Updating SeAT leaves the file alone.
+
+**Watch the server for at least 7 days afterwards**: free memory and swap, also during the nightly jobs, and the pages you use most. More is not safer, because a server that runs out of memory usually stops the database first. If it gets into trouble or nothing gets better, go a step lower or take the lines out again. Your data is the same either way.
+
+**Help → Performance** works it out for your own server and has the steps with and without Docker, for SeAT admins.
 
 ---
 
@@ -391,10 +519,13 @@ All tables prefixed with `hr_manager_`. Major tables:
 | `player_classifications` | classifier output with `wallet_flags` JSON |
 | `member_archives` | frozen record of each completed membership (one row per stint), for the Former Members page |
 | `standings` | HR's own entity standings (-10 to +10), the override layer over SeAT's Standings Builder |
-| `donation_flags`, `donation_scan_state` | flagged member ISK transfers with badly-rated entities + the incremental scan watermark |
+| `donation_flags`, `donation_scan_state`, `transfer_alerts` | flagged member ISK transfers with hostile entities + the incremental scan watermark + which ones were announced |
+| `ship_flags` | contracts on which a member offered or gave away a forbidden ship, and what became of them |
 | `member_history_events` | append-only history timeline |
 | `audit_log` | opt-in director Activity Log (views + privilege / decision / security / notification actions), 180-day retention |
 | `eve_sessions`, `voice_sessions` | game and comms tracking: EVE play sessions per character, Discord voice sessions per account |
+| `member_months`, `member_summaries`, `corp_months` | My Corp figures: per account, corporation and month; per account; per corporation and month |
+| `surveys`, `survey_questions`, `survey_responses`, `survey_participants` | surveys, their questions, the answers, and who answered (kept apart from the answers) |
 | `recruitment_landings`, `recruitment_views` | public funnel + analytics |
 
 ---
@@ -413,6 +544,7 @@ If HR Manager helps your corp run better:
 - 💡 Suggest features that fit the two-faces model
 - 🔧 Contribute code improvements
 - 🌟 Share with other SeAT-running corps
+- 🛒 Enter my creator code `MATTFALAHE` at checkout in the [EVE Online store](https://store.eveonline.com/). I'm an EVE Online Partner, and it costs you nothing extra.
 
 ---
 

@@ -31,6 +31,11 @@ abstract class Model
         return (new Query(static::$table))->whereIn($column, $values);
     }
 
+    public static function orderBy(string $column, string $direction = 'asc'): Query
+    {
+        return (new Query(static::$table))->orderBy($column, $direction);
+    }
+
     public static function whereNull(string $column): Query
     {
         return (new Query(static::$table))->whereNull($column);

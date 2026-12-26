@@ -6,6 +6,10 @@ use Illuminate\Routing\Controller;
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
 use HrManager\Models\Application;
 use HrManager\Models\FormTemplate;
+use HrManager\Services\AltJoinService;
+use HrManager\Services\AltRequestService;
+use HrManager\Services\BlacklistProposalService;
+use HrManager\Services\ReportService;
 
 class DashboardController extends Controller
 {
@@ -28,6 +32,13 @@ class DashboardController extends Controller
 
         $templateCount = FormTemplate::active()->count();
 
-        return view('hr-manager::dashboard.index', compact('stats', 'recentApplications', 'templateCount'));
+        $reportsWaiting = app(ReportService::class)->waiting(ReportService::kindsFor(auth()->user()), $this->getAllowedCorpIds(), (int) auth()->id());
+        $altsWaiting = app(AltRequestService::class)->waiting($this->getAllowedCorpIds());
+        $altsUnexplained = app(AltJoinService::class)->waiting($this->getAllowedCorpIds());
+        $proposals = app(BlacklistProposalService::class);
+        $proposalsWaiting = $proposals->toDecide(auth()->user(), $this->getAllowedCorpIds());
+        $proposalsAnswered = $proposals->unread((int) auth()->id());
+
+        return view('hr-manager::dashboard.index', compact('stats', 'recentApplications', 'templateCount', 'reportsWaiting', 'altsWaiting', 'altsUnexplained', 'proposalsWaiting', 'proposalsAnswered'));
     }
 }

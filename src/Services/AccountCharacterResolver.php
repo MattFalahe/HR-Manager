@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use HrManager\Models\PlayerIdentity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * "Which other characters are the SAME HUMAN as this one?"

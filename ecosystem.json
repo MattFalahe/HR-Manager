@@ -45,7 +45,8 @@
             "corp-wallet-manager:wallet.getCorpOutflows", "corp-wallet-manager:wallet.getCorpSummary",
             "corp-wallet-manager:wallet.getDirectorAttribution",
             "blueprint-manager:blueprint.getCharacterStats", "blueprint-manager:blueprint.getCorpSummary",
-            "ratting-manager:ratting.getCharacterSummaries", "ratting-manager:ratting.getCorpRatters",
+            "ratting-manager:ratting.getCharacterMonths", "ratting-manager:ratting.getCharacterSummaries", "ratting-manager:ratting.getCorpRatters",
+            "mining-manager:mining.getCharacterMoonMining",
             "structure-manager:compliance.getForCorporation"
         ]
     },

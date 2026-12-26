@@ -8,7 +8,7 @@ use HrManager\Models\RecruiterAccessGrant;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Temporary-SeAT-role grant manager for recruiters handling applications.

@@ -3,7 +3,8 @@
      across alts on the player view, single character on the member view. Shows
      op attendance ONLY when the corp runs ops and moon stats ONLY when it runs
      extractions, so a corp that mines without scheduled ops never reads as a
-     red 0%. Self-hides when Mining Manager is absent / there's no mining. --}}
+     red 0%. Without Mining Manager it is an estimate from SeAT's own ledger,
+     and says so. Self-hides when there's no mining. --}}
 @php
     $me = $engagement ?? ['available' => false, 'has_data' => false];
 @endphp
@@ -64,7 +65,9 @@
             @if(!empty($me['has_ops']))
                 <small class="d-block mt-1" style="color: var(--hr-text-muted);"><i class="fas fa-users"></i> {{ trans('hr-manager::players.mine_ops_note', ['attended' => (int) $me['ops_attended'], 'total' => $opsTotal]) }}</small>
             @endif
-            @if(empty($me['has_ops']) && empty($me['has_moons']))
+            @if(!empty($me['from_seat']))
+                <small class="d-block mt-2" style="color: var(--hr-text-muted);"><i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.mine_seat_note') }}</small>
+            @elseif(empty($me['has_ops']) && empty($me['has_moons']))
                 <small class="d-block mt-2" style="color: var(--hr-text-muted);"><i class="fas fa-info-circle"></i> {{ trans('hr-manager::players.mine_no_ops_note') }}</small>
             @endif
         </div>

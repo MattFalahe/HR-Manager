@@ -7,17 +7,19 @@ use HrManager\Models\DonationFlag;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Finds direct ISK transfers between corp members and entities the corp rates
- * badly, and records them.
+ * badly, or anybody outside the alliance when set to, and records them.
  *
- * Only ref_type = 'player_donation'. That is a wallet-to-wallet transfer with
- * nothing given back, which is why it is worth looking at: a contract or a
- * market trade against a hostile entity is ordinary commerce and would bury the
- * signal in noise. Someone handing ISK to an entity their corp rates terrible is
- * a small, specific thing worth a director's attention.
+ * Only ISK handed from one player to another: a donation, or ISK put into a
+ * trade window, which is the way round a scan that reads donations alone. A
+ * contract or a market trade against a hostile entity is ordinary commerce and
+ * would bury the signal in noise.
+ *
+ * A member's own characters never count, whoever they fly for, and neither
+ * does anybody on the exclusion list.
  *
  * Two tiers, because the same transfer means different things at different
  * times. Anything before the human was in the corp is history: a fact on the
@@ -38,6 +40,17 @@ class DonationScanService
     public const SETTING_FLOOR_NEUTRAL = 'donation_flags_floor_neutral';
     public const SETTING_FLOOR_SUSPECT = 'donation_flags_floor_suspect';
     public const SETTING_MAX_STANDING  = 'donation_flags_max_standing';
+    public const SETTING_SCOPE         = 'donation_flags_scope';
+    public const SETTING_EXCLUDED      = 'donation_flags_excluded';
+
+    public const SCOPE_RATED   = 'rated';     // only who the standings rate badly
+    public const SCOPE_OUTSIDE = 'outside';   // those, and everybody outside the alliance
+
+    /** Journal types that are ISK handed over, and what each is called here. */
+    private const KINDS = [
+        'player_donation' => DonationFlag::KIND_DONATION,
+        'player_trading'  => DonationFlag::KIND_TRADE,
+    ];
 
     /** Defaults chosen so the feature is quiet rather than noisy on day one. */
     public const DEFAULT_FLOOR_NEUTRAL = 500_000_000;   // history: only large transfers
@@ -104,6 +117,37 @@ class DonationScanService
         return (int) Setting::getValue(self::SETTING_MAX_STANDING, self::DEFAULT_MAX_STANDING);
     }
 
+    public function scope(): string
+    {
+        return Setting::getValue(self::SETTING_SCOPE, self::SCOPE_RATED) === self::SCOPE_OUTSIDE
+            ? self::SCOPE_OUTSIDE
+            : self::SCOPE_RATED;
+    }
+
+    /**
+     * Corporations, alliances and characters that never count.
+     *
+     * @return array<int, array{id:int, type:?string, name:?string}>
+     */
+    public function excluded(): array
+    {
+        $entries = Setting::getValue(self::SETTING_EXCLUDED, []);
+
+        return array_values(array_filter(is_array($entries) ? $entries : [], fn ($entry) => !empty($entry['id'])));
+    }
+
+    /**
+     * Everything a finding depends on. Results from before it changed do not
+     * belong in one list with results from after.
+     */
+    public function criteria(): array
+    {
+        $excluded = array_map('intval', array_column($this->excluded(), 'id'));
+        sort($excluded);
+
+        return [$this->scope(), $this->maxStanding(), $this->floorNeutral(), $this->floorSuspect(), $excluded];
+    }
+
     /**
      * Run a pass.
      *
@@ -128,7 +172,8 @@ class DonationScanService
 
         if (!Schema::hasTable('hr_manager_donation_flags')
             || !Schema::hasTable('hr_manager_donation_scan_state')
-            || !Schema::hasTable('character_wallet_journals')) {
+            || !Schema::hasTable('character_wallet_journals')
+            || !Schema::hasColumn('hr_manager_donation_flags', 'flagged_for')) {
             $out['available'] = false;
             return $out;
         }
@@ -138,19 +183,27 @@ class DonationScanService
         }
 
         // No standings, nothing to compare against. Bail before touching the
-        // journal rather than reading it all and matching nothing.
-        $rated = $this->standings->resolvedStandings();
-        if (empty($rated)) {
+        // journal rather than reading it all and matching nothing. Being
+        // outside the alliance needs no standings.
+        $outside = $this->scope() === self::SCOPE_OUTSIDE;
+        if (!$outside && empty($this->standings->resolvedStandings())) {
             return $out;
         }
         $out['configured'] = true;
 
         $floorMin = min($this->floorNeutral(), $this->floorSuspect());
         $maxStand = $this->maxStanding();
+        $excluded = array_fill_keys(array_map('intval', array_column($this->excluded(), 'id')), true);
 
         foreach ($this->trackedCorporations() as $corporationId) {
             $roster = $this->rosterMemberIds($corporationId);
             if (empty($roster)) {
+                continue;
+            }
+
+            $home = $this->names->resolveCorporationAlliances([$corporationId]);
+            if ($outside && !array_key_exists($corporationId, $home)) {
+                Log::info('[HR Manager] donation scan: alliance of corporation ' . $corporationId . ' is unknown, so nobody can be called outside it. Trying again next pass.');
                 continue;
             }
 
@@ -166,7 +219,7 @@ class DonationScanService
                     return $out;
                 }
 
-                $result = $this->scanCharacter($characterId, $corporationId, $floorMin, $maxStand, $joinDates);
+                $result = $this->scanCharacter($characterId, $corporationId, $floorMin, $maxStand, $joinDates, $outside, $home[$corporationId] ?? null, $excluded);
 
                 $out['characters']++;
                 $out['rows']    += $result['rows'];
@@ -181,6 +234,7 @@ class DonationScanService
 
     /**
      * @param array<int, ?Carbon> $joinDates account-level join date per character
+     * @param array<int, true>    $excluded  ids that never count
      * @return array{rows:int, flagged:int, suspect:int, skipped:int}
      */
     private function scanCharacter(
@@ -188,7 +242,10 @@ class DonationScanService
         int $corporationId,
         float $floorMin,
         int $maxStanding,
-        array $joinDates
+        array $joinDates,
+        bool $outside,
+        ?int $homeAlliance,
+        array $excluded
     ): array {
         $res = ['rows' => 0, 'flagged' => 0, 'suspect' => 0, 'skipped' => 0];
 
@@ -204,12 +261,12 @@ class DonationScanService
         try {
             $rows = DB::table('character_wallet_journals')
                 ->where('character_id', $characterId)
-                ->where('ref_type', 'player_donation')
+                ->whereIn('ref_type', array_keys(self::KINDS))
                 ->where('id', '>', $watermark)
                 ->whereRaw('ABS(amount) >= ?', [$floorMin])
                 ->orderBy('id')
                 ->limit(self::CHUNK)
-                ->get(['id', 'first_party_id', 'second_party_id', 'amount', 'date', 'reason', 'description']);
+                ->get(['id', 'ref_type', 'first_party_id', 'second_party_id', 'amount', 'date', 'reason', 'description']);
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] donation scan: journal read failed for ' . $characterId . ': ' . $e->getMessage());
             return $res;
@@ -233,20 +290,18 @@ class DonationScanService
             }
         }
 
-        $affiliations = $this->memoised($this->affiliationMemo, array_values($counterpartyIds),
-            fn (array $ids) => $this->names->resolveAffiliations($ids));
         $entities = $this->memoised($this->entityMemo, array_values($counterpartyIds),
             fn (array $ids) => $this->names->resolveEntityNames($ids));
 
-        // A counterparty that is itself a corporation needs its alliance too;
-        // resolveAffiliations only speaks for characters.
-        $corpCounterparties = [];
-        foreach ($counterpartyIds as $id) {
-            if (($entities[$id]['category'] ?? null) === 'corporation') {
-                $corpCounterparties[] = $id;
-            }
-        }
-        $corpAlliances = $this->names->resolveCorporationAlliances($corpCounterparties);
+        // Characters and corporations are asked about apart. ESI refuses a whole
+        // list of characters over one id that is a corporation, and then nobody
+        // on it can be placed.
+        $of = fn (string $category) => array_values(array_filter($counterpartyIds,
+            fn (int $id) => ($entities[$id]['category'] ?? null) === $category));
+        $affiliations = $this->memoised($this->affiliationMemo, $of('character'),
+            fn (array $ids) => $this->names->resolveAffiliations($ids));
+        $corpAlliances = $this->names->resolveCorporationAlliances($of('corporation'));
+        $accounts = $this->accounts->accountKeysFor(array_merge([$characterId], array_values($counterpartyIds)));
 
         $floorNeutral = $this->floorNeutral();
         $floorSuspect = $this->floorSuspect();
@@ -309,24 +364,44 @@ class DonationScanService
                 continue;
             }
 
+            // Where this entity sits, so an inherited rating can be found.
+            $corpId     = null;
+            $allianceId = null;
+            $placed     = true;
+            if ($type === 'character') {
+                $placed     = isset($affiliations[$cp]['corporation_id']);
+                $corpId     = $affiliations[$cp]['corporation_id'] ?? null;
+                $allianceId = $affiliations[$cp]['alliance_id'] ?? null;
+            } elseif ($type === 'corporation') {
+                $placed     = array_key_exists($cp, $corpAlliances);
+                $allianceId = $corpAlliances[$cp] ?? null;
+            }
+
+            $ownAlt = $type === 'character'
+                && isset($accounts[$characterId], $accounts[$cp])
+                && $accounts[$characterId] === $accounts[$cp];
+            $ignored  = $ownAlt || isset($excluded[$cp]) || isset($excluded[(int) $corpId]) || isset($excluded[(int) $allianceId]);
+            $verdict  = $ignored ? null : $this->standings->standingForEntity($type, $cp, $corpId, $allianceId);
+            $ratedBad = $verdict !== null && $verdict['standing'] <= $maxStanding;
+
+            // Nothing says who this one flies for, which is most of what there
+            // is to judge. Wait like for a name: called an outsider now, it
+            // would stay one.
+            if (!$placed && !$ignored && !$ratedBad && !$forceThrough) {
+                $res['skipped']++;
+                $halted = true;
+                continue;
+            }
+
             if (!$halted) {
                 $lastId   = max($lastId, (int) $row->id);
                 $lastDate = $row->date;
             }
 
-            // Where this entity sits, so an inherited rating can be found.
-            $corpId     = null;
-            $allianceId = null;
-            if ($type === 'character') {
-                $corpId     = $affiliations[$cp]['corporation_id'] ?? null;
-                $allianceId = $affiliations[$cp]['alliance_id'] ?? null;
-            } elseif ($type === 'corporation') {
-                $allianceId = $corpAlliances[$cp] ?? null;
-            }
-
-            $verdict = $this->standings->standingForEntity($type, $cp, $corpId, $allianceId);
-            if ($verdict === null || $verdict['standing'] > $maxStanding) {
-                continue; // not rated, or not rated badly enough
+            $outsider = $outside && $placed && !$ignored
+                && self::isOutside($type, $cp, $corpId, $allianceId, $corporationId, $homeAlliance);
+            if (!$ratedBad && !$outsider) {
+                continue;
             }
 
             $amount    = (float) $row->amount;
@@ -353,10 +428,12 @@ class DonationScanService
                         'amount'            => $abs,
                         'direction'         => $direction,
                         'occurred_at'       => $occurredAt,
-                        'standing'          => $verdict['standing'],
-                        'standing_from'     => $verdict['from'],
-                        'via_type'          => $verdict['via_type'],
-                        'via_id'            => $verdict['via_id'],
+                        'kind'              => self::KINDS[$row->ref_type] ?? DonationFlag::KIND_DONATION,
+                        'flagged_for'       => $ratedBad ? DonationFlag::FOR_STANDING : DonationFlag::FOR_OUTSIDE,
+                        'standing'          => $verdict['standing'] ?? 0,
+                        'standing_from'     => $verdict['from'] ?? null,
+                        'via_type'          => $verdict['via_type'] ?? null,
+                        'via_id'            => $verdict['via_id'] ?? null,
                         'resolved_at'       => $now,
                         'tier'              => $isSuspect ? DonationFlag::TIER_SUSPECT : DonationFlag::TIER_NEUTRAL,
                         'reason'            => $this->reasonText($row),
@@ -379,6 +456,19 @@ class DonationScanService
         $this->markScanned($characterId, $lastId, $lastDate, !$halted && $rows->count() < self::CHUNK, $halted ? $halts + 1 : 0);
 
         return $res;
+    }
+
+    /** Neither in this corp nor in its alliance. Everybody pays into their own corp. */
+    public static function isOutside(string $type, int $id, ?int $corpId, ?int $allianceId, int $homeCorp, ?int $homeAlliance): bool
+    {
+        if ($type === 'alliance') {
+            return $id !== $homeAlliance;
+        }
+        if (($type === 'corporation' ? $id : $corpId) === $homeCorp) {
+            return false;
+        }
+
+        return $homeAlliance === null || $allianceId !== $homeAlliance;
     }
 
     /**
@@ -534,7 +624,7 @@ class DonationScanService
      *
      * @return array<int>
      */
-    private function trackedCorporations(): array
+    public function trackedCorporations(): array
     {
         foreach (['corporation_members', 'corporation_member_trackings'] as $table) {
             if (!Schema::hasTable($table)) {
@@ -564,7 +654,7 @@ class DonationScanService
      *
      * @return array<int>
      */
-    private function rosterMemberIds(int $corporationId): array
+    public function rosterMemberIds(int $corporationId): array
     {
         foreach (['corporation_members', 'corporation_member_trackings'] as $table) {
             if (!Schema::hasTable($table)) {

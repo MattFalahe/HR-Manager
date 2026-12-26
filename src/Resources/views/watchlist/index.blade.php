@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::watchlist.title'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.9">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -29,27 +29,7 @@
         </div>
     </div>
 
-    {{-- List type toggle --}}
-    <div class="card card-dark mb-3">
-        <div class="card-body py-2">
-            <div class="d-flex flex-wrap gap-2">
-                <a href="{{ route('hr-manager.watchlist.index', ['list_type' => 'blacklist']) }}"
-                   class="btn btn-sm {{ $listType === 'blacklist' ? 'btn-hr-primary' : 'btn-hr-secondary' }}">
-                    <span class="badge badge-hr badge-rejected mr-1">{{ $blacklistCount }}</span>
-                    <i class="fas fa-ban"></i> {{ trans('hr-manager::watchlist.blacklist') }}
-                </a>
-                <a href="{{ route('hr-manager.watchlist.index', ['list_type' => 'whitelist']) }}"
-                   class="btn btn-sm {{ $listType === 'whitelist' ? 'btn-hr-primary' : 'btn-hr-secondary' }}">
-                    <span class="badge badge-hr badge-accepted mr-1">{{ $whitelistCount }}</span>
-                    <i class="fas fa-check-circle"></i> {{ trans('hr-manager::watchlist.whitelist') }}
-                </a>
-                <a href="{{ route('hr-manager.watchlist.index', ['list_type' => 'cleared']) }}"
-                   class="btn btn-sm {{ $listType === 'cleared' ? 'btn-hr-primary' : 'btn-hr-secondary' }}">
-                    <i class="fas fa-history"></i> {{ trans('hr-manager::watchlist.tab_cleared') }}
-                </a>
-            </div>
-        </div>
-    </div>
+    @include('hr-manager::watchlist.partials._tabs')
 
     {{-- Add entry form (director-only) --}}
     @can('hr-manager.director')
@@ -85,11 +65,7 @@
                                 <label>{{ trans('hr-manager::watchlist.scope_label') }}</label>
                                 <select name="scope_corporation_id" class="form-control">
                                     <option value="">{{ trans('hr-manager::watchlist.scope_global') }}</option>
-                                    @foreach($corporations as $corp)
-                                        <option value="{{ $corp->corporation_id }}" {{ (int) old('scope_corporation_id') === (int) $corp->corporation_id ? 'selected' : '' }}>
-                                            @if(!empty($corp->ticker))[{{ $corp->ticker }}] @endif{{ $corp->name }}
-                                        </option>
-                                    @endforeach
+                                    @include('hr-manager::partials._corporation_options', ['picked' => (int) old('scope_corporation_id'), 'tickers' => true])
                                 </select>
                                 <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::watchlist.scope_help') }}</small>
                             </div>
@@ -186,6 +162,10 @@
             </div>
         </div>
     @endcan
+
+    @if($listType === 'blacklist')
+        @include('hr-manager::watchlist.partials._propose_button', ['wrap' => 'mb-3'])
+    @endif
 
     {{-- Entries table --}}
     <div class="card card-dark">

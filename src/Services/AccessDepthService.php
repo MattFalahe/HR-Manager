@@ -3,7 +3,7 @@
 namespace HrManager\Services;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * "How deep does this person's access run?" — a consolidated read of a

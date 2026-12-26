@@ -29,3 +29,11 @@ if (!function_exists('route')) {
         return 'https://seat.test/' . $name . '/' . implode('/', (array) $parameters);
     }
 }
+
+if (!function_exists('config')) {
+    /** Nothing is configured, so every read gets the default it names. */
+    function config(string $key, $default = null)
+    {
+        return $default;
+    }
+}

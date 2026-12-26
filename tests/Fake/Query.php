@@ -22,7 +22,8 @@ final class Query
 
     public function __construct(string $table)
     {
-        $this->table = $table;
+        // "killmail_attackers as ka" is the table before the "as".
+        $this->table = preg_replace('/\s+as\s+\w+$/i', '', $table);
     }
 
     public function where($column, $operator = null, $value = null): self
@@ -55,6 +56,17 @@ final class Query
         return $this;
     }
 
+    /** Only the one raw condition HR writes: a floor under an amount of either sign. */
+    public function whereRaw(string $sql, array $bindings = []): self
+    {
+        if (!preg_match('/^ABS\((\w+)\) >= \?$/', $sql, $found)) {
+            throw new \RuntimeException('Fake\Query cannot answer ' . $sql);
+        }
+        $this->wheres[] = ['kind' => 'abs', 'column' => $found[1], 'value' => $bindings[0]];
+
+        return $this;
+    }
+
     public function whereNotIn(string $column, $values): self
     {
         $this->whereIn($column, $values);
@@ -63,9 +75,18 @@ final class Query
         return $this;
     }
 
-    /** Only ever asked for in front of exists() or first(), which stop at one. */
+    /** In front of exists() or first(), which stop at one, or a cap no fixture reaches. */
     public function limit(int $rows): self
     {
+        return $this;
+    }
+
+    public function when($condition, \Closure $then): self
+    {
+        if ($condition) {
+            $then($this);
+        }
+
         return $this;
     }
 
@@ -124,6 +145,13 @@ final class Query
         return new Collection($this->aggregate($rows));
     }
 
+    public function sum(string $column)
+    {
+        $this->recordRead('sum ' . $column);
+
+        return array_sum(array_map(fn (array $row) => (float) ($row[$this->bare($column)] ?? 0), $this->matching()));
+    }
+
     public function max(string $column)
     {
         $this->recordRead('max ' . $column);
@@ -177,6 +205,68 @@ final class Query
         return ((array) $this->first())[$this->bare($column)] ?? null;
     }
 
+    /** One row, or a list of them. */
+    public function insert(array $values): bool
+    {
+        Rows::table($this->table, array_merge(Rows::all($this->table), array_is_list($values) ? $values : [$values]));
+
+        return true;
+    }
+
+    /** The one table written this way is keyed on every column it is given. */
+    public function insertOrIgnore(array $values): int
+    {
+        foreach (Rows::all($this->table) as $row) {
+            if (array_intersect_key($row, $values) == $values) {
+                return 0;
+            }
+        }
+        $this->insert($values);
+
+        return 1;
+    }
+
+    public function update(array $values): int
+    {
+        $hits = $this->matching();
+        Rows::table($this->table, array_map(
+            fn (array $row) => in_array($row, $hits, true) ? array_merge($row, $values) : $row,
+            Rows::all($this->table)
+        ));
+
+        return count($hits);
+    }
+
+    public function delete(): int
+    {
+        $hits = $this->matching();
+        Rows::table($this->table, array_values(array_filter(Rows::all($this->table), fn (array $row) => !in_array($row, $hits, true))));
+
+        return count($hits);
+    }
+
+    /** One process, so there is nobody to lock out. */
+    public function lockForUpdate(): self
+    {
+        return $this;
+    }
+
+    public function updateOrInsert(array $match, array $values): bool
+    {
+        $rows = Rows::all($this->table);
+        foreach ($rows as $i => $row) {
+            if (array_intersect_assoc($match, $row) === $match) {
+                $rows[$i] = array_merge($row, $values);
+                Rows::table($this->table, $rows);
+
+                return true;
+            }
+        }
+        Rows::table($this->table, array_merge($rows, [array_merge($match, $values)]));
+
+        return true;
+    }
+
     public function first($columns = ['*'])
     {
         $this->recordRead('first');
@@ -199,7 +289,7 @@ final class Query
     {
         $fields = [];
         foreach (preg_split('/,(?![^(]*\))/', $raw) as $field) {
-            if (!preg_match('/^\s*(?:(SUM|MAX|DATE_FORMAT)\((\w+)[^)]*\)\s+AS\s+(\w+)|(\w+))\s*$/i', $field, $found)) {
+            if (!preg_match('/^\s*(?:(SUM|MAX|COUNT|DATE_FORMAT)\((\w+|\*)[^)]*\)\s+AS\s+(\w+)|(\w+))\s*$/i', $field, $found)) {
                 throw new \RuntimeException('Fake\Query cannot answer ' . $field);
             }
             $fields[] = isset($found[4]) ? ['PLAIN', $found[4], $found[4]] : [strtoupper($found[1]), $found[2], $found[3]];
@@ -223,7 +313,9 @@ final class Query
             $record = $out[$at] ?? (object) $key;
             foreach ($fields as [$what, $column, $alias]) {
                 if ($what === 'SUM') {
-                    $record->$alias = ($record->$alias ?? 0) + $row[$column];
+                    $record->$alias = ($record->$alias ?? 0) + ($row[$column] ?? 0);
+                } elseif ($what === 'COUNT') {
+                    $record->$alias = ($record->$alias ?? 0) + 1;
                 } elseif ($what === 'MAX') {
                     $record->$alias = max($record->$alias ?? '', (string) $row[$column]);
                 }
@@ -272,6 +364,10 @@ final class Query
             return $have === null;
         }
 
+        if ($where['kind'] === 'abs') {
+            return abs((float) $have) >= (float) $where['value'];
+        }
+
         if ($where['kind'] === 'in') {
             foreach ($where['value'] as $candidate) {
                 if ((string) $have === (string) $candidate) {
@@ -292,6 +388,8 @@ final class Query
 
         return match ($where['operator']) {
             '='  => (string) $have === $want,
+            // As in SQL, nothing is not unequal to something.
+            '!=' => $have !== null && (string) $have !== $want,
             '>=' => (string) $have >= $want,
             '>'  => (string) $have > $want,
             '<=' => (string) $have <= $want,
@@ -314,7 +412,7 @@ final class Query
     {
         $raw = (string) $this->selectRaw;
 
-        if (str_contains($raw, 'SUM(')) {
+        if (preg_match('/SUM\(|COUNT\(|AS newest\b/', $raw)) {
             return $this->sums($rows, $raw);
         }
 

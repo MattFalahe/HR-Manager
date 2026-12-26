@@ -4,10 +4,11 @@ namespace HrManager\Console\Commands;
 
 use Carbon\Carbon;
 use HrManager\Models\MemberArchive;
+use HrManager\Services\NameResolutionService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Rebuild records for people who left BEFORE the archive existed.
@@ -232,14 +233,17 @@ class BackfillMemberArchivesCommand extends Command
                 continue;
             }
 
-            $names     = $this->characterNames(array_values($stintCharIds));
+            // SeAT's own tables miss whoever its data cleanup has got to and
+            // every corp none of its characters were in.
+            $resolver  = app(NameResolutionService::class);
+            $names     = $resolver->getCharacterNames(array_values($stintCharIds));
+            $corpNames = $resolver->resolveEntityNames(array_values($destCorps));
             $userIds   = $this->userIdsFor(array_values($stintCharIds));
-            $corpNames = $this->corporationNames(array_values($destCorps));
 
             foreach ($found as $stint) {
                 $stint['character_name'] = $names[$stint['character_id']] ?? null;
                 $stint['user_id']        = $userIds[$stint['character_id']] ?? null;
-                $stint['destination_corporation_name'] = $corpNames[$stint['destination_corporation_id']] ?? null;
+                $stint['destination_corporation_name'] = $corpNames[$stint['destination_corporation_id']]['name'] ?? null;
                 $out[] = $stint;
             }
         }
@@ -274,28 +278,6 @@ class BackfillMemberArchivesCommand extends Command
     }
 
     /**
-     * @param array<int> $characterIds
-     * @return array<int, string>
-     */
-    private function characterNames(array $characterIds): array
-    {
-        return $this->lookup('character_infos', 'character_id', 'name', $characterIds);
-    }
-
-    /**
-     * @param array<int> $corporationIds
-     * @return array<int, string>
-     */
-    private function corporationNames(array $corporationIds): array
-    {
-        if (!Schema::hasTable('corporation_infos')) {
-            return [];
-        }
-
-        return $this->lookup('corporation_infos', 'corporation_id', 'name', $corporationIds);
-    }
-
-    /**
      * Owning account per character. Reads through soft-deleted tokens: somebody
      * who dropped their key years ago is still the same human, and an archive
      * with no account link cannot show their notes.
@@ -306,42 +288,16 @@ class BackfillMemberArchivesCommand extends Command
     private function userIdsFor(array $characterIds): array
     {
         $out = [];
-        foreach ($this->lookup('refresh_tokens', 'character_id', 'user_id', $characterIds) as $charId => $userId) {
-            if ($userId) {
-                $out[$charId] = (int) $userId;
-            }
-        }
-
-        return $out;
-    }
-
-    /**
-     * One keyed read, chunked. Every batch lookup here is the same shape, and
-     * three near-identical copies would be three places to get the chunking
-     * wrong.
-     *
-     * @param array<int> $ids
-     * @return array<int, mixed>
-     */
-    private function lookup(string $table, string $keyColumn, string $valueColumn, array $ids): array
-    {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn ($v) => $v > 0)));
-        if (empty($ids)) {
-            return [];
-        }
-
-        $out = [];
         try {
-            foreach (array_chunk($ids, 1000) as $chunk) {
-                $rows = DB::table($table)->whereIn($keyColumn, $chunk)->get([$keyColumn, $valueColumn]);
-                foreach ($rows as $r) {
-                    if ($r->{$valueColumn} !== null && $r->{$valueColumn} !== '') {
-                        $out[(int) $r->{$keyColumn}] = $r->{$valueColumn};
+            foreach (array_chunk($characterIds, 1000) as $chunk) {
+                foreach (DB::table('refresh_tokens')->whereIn('character_id', $chunk)->get(['character_id', 'user_id']) as $r) {
+                    if ($r->user_id) {
+                        $out[(int) $r->character_id] = (int) $r->user_id;
                     }
                 }
             }
         } catch (\Throwable $e) {
-            Log::debug('[HR Manager] archive backfill lookup on ' . $table . ' failed: ' . $e->getMessage());
+            Log::debug('[HR Manager] archive backfill account lookup failed: ' . $e->getMessage());
         }
 
         return $out;

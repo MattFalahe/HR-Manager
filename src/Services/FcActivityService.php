@@ -6,6 +6,7 @@ use HrManager\Models\FcActivity;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use HrManager\Support\Schema;
 
 /**
  * FC activity — records SeAT Broadcast's pings.broadcast.sent events
@@ -136,6 +137,30 @@ class FcActivityService
         );
     }
 
+    /**
+     * How many fleets each of these accounts called or planned, in one read.
+     * Whoever did neither is left out.
+     *
+     * @param  array<int>  $userIds
+     * @return array<int, int>
+     */
+    public function calledBy(array $userIds, int $months = 6): array
+    {
+        if (!Schema::hasTable('hr_manager_fc_activity')) {
+            return [];
+        }
+
+        return DB::table('hr_manager_fc_activity')
+            ->whereIn('user_id', $userIds)
+            ->where('is_structure_alert', false)
+            ->where('occurred_at', '>=', now()->subMonths($months))
+            ->groupBy('user_id')
+            ->selectRaw('user_id, COUNT(*) AS fleets')
+            ->pluck('fleets', 'user_id')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+    }
+
     public function bustCache(int $userId, int $months = 6): void
     {
         Cache::forget("hr-fc-{$userId}-{$months}");
@@ -256,7 +281,7 @@ class FcActivityService
 
     private function buildCorpFcStatus(int $corporationId, int $months): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('hr_manager_fc_activity')) {
+        if (!\HrManager\Support\Schema::hasTable('hr_manager_fc_activity')) {
             return ['available' => false];
         }
 

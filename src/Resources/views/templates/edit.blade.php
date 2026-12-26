@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::templates.edit_template') . ': ' . $template->name)
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.0">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -57,11 +57,7 @@
                             <label>{{ trans('hr-manager::templates.recruiting_corp') }}</label>
                             <select name="corporation_id" class="form-control">
                                 <option value="">{{ trans('hr-manager::templates.recruiting_corp_global') }}</option>
-                                @foreach(($corporations ?? []) as $corp)
-                                    <option value="{{ $corp->corporation_id }}" {{ (int) old('corporation_id', $template->corporation_id) === (int) $corp->corporation_id ? 'selected' : '' }}>
-                                        {{ $corp->name }}
-                                    </option>
-                                @endforeach
+                                @include('hr-manager::partials._corporation_options', ['picked' => (int) old('corporation_id', $template->corporation_id)])
                             </select>
                         </div>
                     </div>
@@ -116,7 +112,7 @@
         <button type="submit" class="btn btn-hr-primary btn-lg btn-icon">
             <i class="fas fa-save"></i> {{ trans('hr-manager::templates.save_template') }}
         </button>
-        <a href="{{ route('hr-manager.templates.index') }}" class="btn btn-hr-secondary btn-lg">{{ trans('hr-manager::templates.cancel') }}</a>
+        <a href="{{ route('hr-manager.landings.index', ['tab' => 'templates']) }}" class="btn btn-hr-secondary btn-lg">{{ trans('hr-manager::templates.cancel') }}</a>
     </form>
 
 </div>

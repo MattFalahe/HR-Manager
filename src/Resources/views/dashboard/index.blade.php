@@ -4,11 +4,44 @@
 @section('page_header', trans('hr-manager::dashboard.dashboard'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.0">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
 <div class="hr-manager-wrapper">
+
+    @if($reportsWaiting > 0 || $altsWaiting > 0 || $altsUnexplained > 0 || $proposalsWaiting > 0 || $proposalsAnswered > 0)
+        <div class="card card-dark">
+            <div class="card-body py-2">
+                @if($reportsWaiting > 0)
+                    <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
+                        <span><i class="fas fa-inbox"></i> {{ trans_choice('hr-manager::reports.waiting', $reportsWaiting, ['n' => $reportsWaiting]) }}</span>
+                        <a href="{{ route('hr-manager.reports.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::reports.open_list') }}</a>
+                    </div>
+                @endif
+                @if($altsWaiting > 0)
+                    <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
+                        <span><i class="fas fa-user-plus"></i> {{ trans_choice('hr-manager::alts.waiting', $altsWaiting, ['n' => $altsWaiting]) }}</span>
+                        <a href="{{ route('hr-manager.alt-requests.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::alts.open_list') }}</a>
+                    </div>
+                @endif
+                @if($altsUnexplained > 0)
+                    <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
+                        <span><i class="fas fa-user-tag"></i> {{ trans_choice('hr-manager::alts.unexplained', $altsUnexplained, ['n' => $altsUnexplained]) }}</span>
+                        <a href="{{ route('hr-manager.alt-requests.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::alts.open_list') }}</a>
+                    </div>
+                @endif
+                @foreach(['waiting' => $proposalsWaiting, 'answered' => $proposalsAnswered] as $what => $n)
+                    @if($n > 0)
+                        <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
+                            <span><i class="fas fa-hand-paper"></i> {{ trans_choice('hr-manager::proposals.' . $what, $n, ['n' => $n]) }}</span>
+                            <a href="{{ route('hr-manager.watchlist.index', ['list_type' => 'proposals']) }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::proposals.open_list') }}</a>
+                        </div>
+                    @endif
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     {{-- Stats Row --}}
     <div class="row">

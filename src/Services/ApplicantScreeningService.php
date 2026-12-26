@@ -8,7 +8,7 @@ use HrManager\Models\Setting;
 use HrManager\Models\WatchlistEntry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 /**

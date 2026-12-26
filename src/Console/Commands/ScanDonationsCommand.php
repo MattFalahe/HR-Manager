@@ -3,11 +3,13 @@
 namespace HrManager\Console\Commands;
 
 use HrManager\Services\DonationScanService;
+use HrManager\Services\TransferAlertService;
 use Illuminate\Console\Command;
 
 /**
  * Looks for direct ISK transfers between corp members and entities the corp
- * rates badly.
+ * rates badly or, when set to, anybody outside the alliance. Then tells the
+ * webhooks that asked for it about the new ones.
  *
  * Reads only what is new since the last pass, so the nightly run is cheap. The
  * exception is the first one after enabling: every character's journal is read
@@ -19,9 +21,9 @@ class ScanDonationsCommand extends Command
     protected $signature = 'hr-manager:scan-donations
                             {--limit= : stop after this many characters (spreads a first backfill over several runs)}';
 
-    protected $description = 'Flag direct ISK transfers between members and entities your standings rate badly';
+    protected $description = 'Flag direct ISK transfers between members and hostile entities, and announce new ones';
 
-    public function handle(DonationScanService $service): int
+    public function handle(DonationScanService $service, TransferAlertService $alerts): int
     {
         $limit = $this->option('limit') !== null ? max(1, (int) $this->option('limit')) : null;
 
@@ -35,7 +37,7 @@ class ScanDonationsCommand extends Command
         }
 
         if (!$r['enabled']) {
-            $this->info('Donation flags are off. Turn them on in Settings → Standings.');
+            $this->info('ISK transfer flags are off. Turn them on in Settings → Standings.');
             return 0;
         }
 
@@ -45,13 +47,18 @@ class ScanDonationsCommand extends Command
         }
 
         $this->info(sprintf(
-            'Scanned %d character(s), %d new donation(s): %d flagged (%d since the member joined), %d skipped.',
+            'Scanned %d character(s), %d new transfer(s): %d flagged (%d since the member joined), %d skipped.',
             $r['characters'],
             $r['rows'],
             $r['flagged'],
             $r['suspect'],
             $r['skipped']
         ));
+
+        $announced = $alerts->announce();
+        if ($announced > 0) {
+            $this->info('Announced ' . $announced . ' of them.');
+        }
 
         if ($r['suspect'] > 0) {
             $this->warn($r['suspect'] . ' transfer(s) were dated AFTER the member was already in the corp. Review them on the player profiles.');

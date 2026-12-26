@@ -98,7 +98,7 @@
                         @if($signals['compliance_pct'] !== null)
                             {{ $iskFormatAudit($signals['tax_paid'] ?? null) }} / {{ $iskFormatAudit($signals['tax_owed'] ?? null) }} ISK
                         @else
-                            {{ trans('hr-manager::members.tax_nothing_due') }}
+                            {{ ($signals['tax_known'] ?? true) ? trans('hr-manager::members.tax_nothing_due') : trans('hr-manager::members.audit_needs', ['plugins' => 'Mining Manager']) }}
                         @endif
                     </small>
                     @if(($signals['tax_not_due'] ?? 0) > 0)
@@ -118,17 +118,21 @@
                 {{-- Net position --}}
                 <div class="col-md-3 text-center">
                     <div style="font-size: 0.85rem; color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.5px;">{{ trans('hr-manager::members.audit_net_position') }}</div>
-                    <div style="font-size: 1.8rem; font-weight: 700; color: {{ ($expense['is_net_positive'] ?? true) ? 'var(--hr-success)' : 'var(--hr-danger)' }};">
+                    <div style="font-size: 1.8rem; font-weight: 700; color: {{ ($expense['is_net_positive'] ?? null) === null ? 'var(--hr-text-muted)' : ($expense['is_net_positive'] ? 'var(--hr-success)' : 'var(--hr-danger)') }};">
                         {{ $iskFormatAudit($expense['net_position_6mo'] ?? null) }}
                     </div>
                     <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.audit_net_position_help') }}</small>
                 </div>
 
-                {{-- Flags count --}}
+                {{-- Flags count. None raised is only good news when somebody could raise them. --}}
+                @php
+                    $flagCount = count($criticalFlags) + count($warningFlags);
+                    $flagsNeed = $flagCount === 0 ? \HrManager\Services\Ecosystem\PluginStatus::missing('wallet-signals') : null;
+                @endphp
                 <div class="col-md-3 text-center">
                     <div style="font-size: 0.85rem; color: var(--hr-text-muted); text-transform: uppercase; letter-spacing: 0.5px;">{{ trans('hr-manager::members.audit_flags') }}</div>
-                    <div style="font-size: 1.8rem; font-weight: 700; color: {{ count($criticalFlags) > 0 ? 'var(--hr-danger)' : (count($warningFlags) > 0 ? 'var(--hr-warning)' : 'var(--hr-success)') }};">
-                        {{ count($criticalFlags) + count($warningFlags) }}
+                    <div style="font-size: 1.8rem; font-weight: 700; color: {{ count($criticalFlags) > 0 ? 'var(--hr-danger)' : (count($warningFlags) > 0 ? 'var(--hr-warning)' : ($flagsNeed ? 'var(--hr-text-muted)' : 'var(--hr-success)')) }};">
+                        {{ $flagsNeed ? '-' : $flagCount }}
                     </div>
                     @if(!empty($criticalFlags) || !empty($warningFlags))
                         <small style="color: var(--hr-text-muted);">
@@ -136,7 +140,9 @@
                             @foreach($warningFlags as $f)<span class="badge badge-warning mr-1" title="{{ trans('hr-manager::corp-health.wf_' . $f) }}">{{ trans('hr-manager::corp-health.wf_short_' . $f) }}</span>@endforeach
                         </small>
                     @else
-                        <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::members.audit_no_flags') }}</small>
+                        <small style="color: var(--hr-text-muted);">{{ $flagsNeed ? trans('hr-manager::members.audit_needs', ['plugins' => $flagsNeed]) : trans('hr-manager::members.audit_no_flags') }}
+                            @includeWhen($flagsNeed, 'hr-manager::partials._more_plugins_link')
+                        </small>
                     @endif
                 </div>
             </div>
@@ -224,7 +230,7 @@
                             </tr>
                             <tr>
                                 <td>{{ trans('hr-manager::members.audit_net_position_6mo') }}</td>
-                                <td class="text-right"><strong style="color: {{ ($expense['is_net_positive'] ?? true) ? 'var(--hr-success)' : 'var(--hr-danger)' }};">{{ $iskFormatAudit($expense['net_position_6mo'] ?? null) }}</strong></td>
+                                <td class="text-right"><strong style="color: {{ ($expense['is_net_positive'] ?? null) === null ? 'var(--hr-text-muted)' : ($expense['is_net_positive'] ? 'var(--hr-success)' : 'var(--hr-danger)') }};">{{ $iskFormatAudit($expense['net_position_6mo'] ?? null) }}</strong></td>
                             </tr>
                         </tbody>
                     </table>

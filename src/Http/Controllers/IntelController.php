@@ -41,7 +41,7 @@ class IntelController extends Controller
             ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')->toArray()
             : [];
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
 
         // Tag suggestions for the add form + filter dropdown
         $suggestedTags = ['spy', 'scammer', 'drama', 'fc', 'industrialist', 'miner', 'ratter', 'mentor', 'reliable', 'alt-confirmed'];
@@ -119,7 +119,7 @@ class IntelController extends Controller
         $watchlistMatch = app(\HrManager\Services\WatchlistService::class)
             ->findMatch($characterId, $allowedCorps);
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
         $suggestedTags = ['spy', 'scammer', 'drama', 'fc', 'industrialist', 'miner', 'ratter', 'mentor', 'reliable', 'alt-confirmed'];
 
         return view('hr-manager::intel.show', compact(
@@ -150,7 +150,7 @@ class IntelController extends Controller
      */
     private function altLinksFor(array $accountIds)
     {
-        if (empty($accountIds) || !\Illuminate\Support\Facades\Schema::hasTable('hr_manager_suspected_alt_links')) {
+        if (empty($accountIds) || !\HrManager\Support\Schema::hasTable('hr_manager_suspected_alt_links')) {
             return collect();
         }
 
@@ -465,15 +465,5 @@ class IntelController extends Controller
         if ($user->can('hr-manager.admin')) return 'admin';
         if ($user->can('hr-manager.director')) return 'director';
         return 'recruiter';
-    }
-
-    private function corporationPickerOptions(?array $allowedCorps)
-    {
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowedCorps !== null) {
-            if (empty($allowedCorps)) return collect();
-            $query->whereIn('corporation_id', $allowedCorps);
-        }
-        return $query->get();
     }
 }

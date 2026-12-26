@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use Carbon\Carbon;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Token + scope health for an existing corp roster. Answers two questions:
@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Schema;
  * uses for login (see RecruitmentSsoService). The operator picks one in
  * Settings; its scope list is the bar each member's token is measured against.
  * No profile chosen = no scope check (tokens are judged on existence only).
+ *
+ * More profiles can be tracked beside it. How many members cover each of those
+ * is shown and never makes a token insufficient: a scope that some plugin
+ * offers and the corp can do without belongs there.
  *
  * Per-character status:
  *   valid        - has a live token AND (no requirement OR token scopes cover it)
@@ -31,6 +35,9 @@ class TokenHealthService
 {
     /** HR setting key: SSO profile NAME defining required member scopes (empty = no scope check). */
     public const SETTING_REQUIRED_PROFILE = 'token_required_profile';
+
+    /** HR setting key: NAMES of the profiles tracked beside it, as a JSON list. */
+    public const SETTING_TRACKED_PROFILES = 'token_tracked_profiles';
 
     public const STATUS_VALID        = 'valid';
     public const STATUS_INSUFFICIENT = 'insufficient';
@@ -56,16 +63,106 @@ class TokenHealthService
         if ($name === '') {
             return [];
         }
+
+        return $this->profileScopes()[$name] ?? [];
+    }
+
+    /** @return array<string, array<int,string>> the scopes of every profile SeAT has, by name */
+    private function profileScopes(): array
+    {
+        $out = [];
         foreach (app(RecruitmentSsoService::class)->availableProfiles() as $p) {
-            if ((string) ($p->name ?? '') === $name) {
-                return array_values(array_filter(
-                    array_map('strval', (array) ($p->scopes ?? [])),
-                    fn ($s) => $s !== 'publicData'
-                ));
+            $out[(string) ($p->name ?? '')] ??= array_values(array_filter(
+                array_map('strval', (array) ($p->scopes ?? [])),
+                fn ($s) => $s !== 'publicData'
+            ));
+        }
+
+        return $out;
+    }
+
+    /** @return array<int,string> what was picked, also a profile that is gone from SeAT since */
+    public function trackedProfileNames(): array
+    {
+        $names = json_decode((string) Setting::getValue(self::SETTING_TRACKED_PROFILES, '[]'), true);
+
+        return is_array($names) ? array_values(array_unique(array_filter($names, 'is_string'))) : [];
+    }
+
+    /** Keep the profiles to track, out of the ones SeAT has. */
+    public function saveTracked(array $names): void
+    {
+        $names = array_values(array_intersect(array_map('strval', array_keys($this->profileScopes())), array_filter($names, 'is_string')));
+        Setting::setValue(self::SETTING_TRACKED_PROFILES, json_encode($names), 'string', 'SSO profiles tracked beside the required one');
+    }
+
+    /**
+     * The tracked profiles that say something: not the required one again, and
+     * none SeAT no longer has or that asks for nothing.
+     *
+     * @return array<string, array<int,string>> scopes by profile name
+     */
+    public function trackedProfiles(): array
+    {
+        $all = $this->profileScopes();
+        $out = [];
+        foreach ($this->trackedProfileNames() as $name) {
+            if ($name !== $this->requiredProfileName() && !empty($all[$name])) {
+                $out[$name] = $all[$name];
             }
         }
 
-        return [];
+        return $out;
+    }
+
+    /**
+     * Scopes a plugin added to the ones SeAT offers. SeAT keeps them all in one
+     * list, so they are the ones missing from the list it ships with. Which
+     * plugin it was is nowhere to be read.
+     *
+     * @return array<int,string>
+     */
+    public function pluginScopes(): array
+    {
+        try {
+            $file = dirname((new \ReflectionClass(\Seat\Eveapi\EveapiServiceProvider::class))->getFileName()) . '/Config/eveapi.scopes.php';
+
+            return is_file($file) ? self::addedTo((array) require $file, (array) config('eveapi.scopes', [])) : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** Pure. */
+    public static function addedTo(array $shipped, array $offered): array
+    {
+        return array_values(array_unique(array_diff($offered, $shipped)));
+    }
+
+    /**
+     * How a set of tokens measures up to one profile: how many cover it, and
+     * which scopes the others miss, the most missed first. Pure.
+     *
+     * @param array<int, array<int,string>> $held scopes by character, live tokens only
+     * @param array<int,string> $wanted
+     * @return array{covered: int, missing: array<int, array<int,string>>, by_scope: array<string,int>}
+     */
+    public static function measure(array $held, array $wanted): array
+    {
+        $missing = [];
+        $byScope = [];
+        foreach ($held as $characterId => $scopes) {
+            $lacks = array_values(array_diff($wanted, $scopes));
+            if ($lacks !== []) {
+                $missing[$characterId] = $lacks;
+            }
+            foreach ($lacks as $scope) {
+                $byScope[$scope] = ($byScope[$scope] ?? 0) + 1;
+            }
+        }
+        arsort($byScope);
+
+        return ['covered' => count($held) - count($missing), 'missing' => $missing, 'by_scope' => $byScope];
     }
 
     /** True when a usable requirement profile is set (drives the scope check). */
@@ -125,6 +222,8 @@ class TokenHealthService
      *   available:bool, requirement_active:bool, requirement_stale:bool,
      *   profile_name:?string, required_scopes:array<int,string>,
      *   total:int, valid:int, insufficient:int, lost:int, never_linked:int, lost_recent:int,
+     *   linked:int, by_scope:array<string,int>, plugin_scopes:array<int,string>,
+     *   tracked:array<int, array{name:string, scopes:int, covered:int, by_scope:array<string,int>, list:array}>,
      *   lists:array{insufficient:array, lost:array, never_linked:array}
      * }
      */
@@ -181,8 +280,20 @@ class TokenHealthService
             }
         }
 
+        // Everybody with a live token, against the required profile and against
+        // each of the ones tracked beside it.
+        $held = [];
+        foreach ($charIds as $cid) {
+            $token = $tokens->get($cid);
+            if ($token !== null && ($token->deleted_at ?? null) === null) {
+                $held[$cid] = $this->decodeScopes($token->scopes ?? null);
+            }
+        }
+        $tracked = array_map(fn (array $scopes) => self::measure($held, $scopes) + ['scopes' => count($scopes)], $this->trackedProfiles());
+
         $nonValidIds = array_values(array_unique(array_merge(
-            array_keys($insufficient), array_keys($lost), array_keys($never)
+            array_keys($insufficient), array_keys($lost), array_keys($never),
+            ...array_values(array_map(fn (array $m) => array_keys($m['missing']), $tracked))
         )));
         $names = empty($nonValidIds)
             ? []
@@ -216,6 +327,19 @@ class TokenHealthService
             'lost'               => $counts['lost'],
             'never_linked'       => $counts['never_linked'],
             'lost_recent'        => $counts['lost_recent'],
+            'linked'             => count($held),
+            'by_scope'           => self::measure($held, $required)['by_scope'],
+            'plugin_scopes'      => $this->pluginScopes(),
+            'tracked'            => array_map(fn ($name) => [
+                'name'     => (string) $name,
+                'scopes'   => $tracked[$name]['scopes'],
+                'covered'  => $tracked[$name]['covered'],
+                'by_scope' => $tracked[$name]['by_scope'],
+                'list'     => array_map(
+                    fn ($cid) => ['character_id' => $cid, 'name' => $nameOf($cid), 'missing' => $tracked[$name]['missing'][$cid]],
+                    array_keys($tracked[$name]['missing'])
+                ),
+            ], array_keys($tracked)),
             'lists'              => $lists,
         ];
     }
@@ -258,6 +382,7 @@ class TokenHealthService
             'required_scopes'    => $this->requiredScopes(),
             'total' => 0, 'valid' => 0, 'insufficient' => 0,
             'lost' => 0, 'never_linked' => 0, 'lost_recent' => 0,
+            'linked' => 0, 'by_scope' => [], 'plugin_scopes' => [], 'tracked' => [],
             'lists' => ['insufficient' => [], 'lost' => [], 'never_linked' => []],
         ];
     }

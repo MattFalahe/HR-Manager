@@ -43,6 +43,11 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             Log::warning('[HR Manager] could not register hr-audit middleware: ' . $e->getMessage());
         }
 
+        $this->app['events']->listen(
+            \Illuminate\Database\Events\MigrationsEnded::class,
+            fn () => $this->app->make(\HrManager\Services\SchemaMemoService::class)->forget()
+        );
+
         \Illuminate\Support\Facades\Blade::directive('hrDate', function ($expression) {
             return "<?php echo ($expression) ? \Carbon\Carbon::parse($expression)->format('M d, Y H:i') : '-'; ?>";
         });
@@ -71,10 +76,13 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 Console\Commands\SendOnboardingWelcomesCommand::class,
                 Console\Commands\ReconcileSuspectedAltsCommand::class,
                 Console\Commands\ScanDonationsCommand::class,
+                Console\Commands\ScanContractsCommand::class,
                 Console\Commands\BackfillMemberArchivesCommand::class,
                 Console\Commands\InitCommand::class,
                 Console\Commands\RecordEveSessionsCommand::class,
                 Console\Commands\PollVoiceCommand::class,
+                Console\Commands\MemberStatsCommand::class,
+                Console\Commands\SurveysCommand::class,
             ]);
         }
 
@@ -148,6 +156,9 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             \HrManager\Services\PublicCorpLookupService::class,
             \HrManager\Services\PurgeBoardService::class,
             \HrManager\Services\SeatSquadService::class,
+            \HrManager\Services\CorpStintService::class,
+            \HrManager\Services\MemberStatsService::class,
+            \HrManager\Services\SurveyService::class,
         ] as $service) {
             $this->app->singleton($service);
         }
@@ -159,6 +170,10 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
         // worker restarted. Scoped bindings are reset between jobs, which is
         // exactly the lifetime the memo should have.
         $this->app->scoped(\HrManager\Services\StandingsReferenceService::class);
+
+        // Same lifetime, same reason: which tables there are holds for a whole
+        // request, and a worker must not keep it past an update.
+        $this->app->scoped(\HrManager\Services\SchemaMemoService::class);
 
         $this->add_database_seeders();
     }

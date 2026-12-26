@@ -7,7 +7,7 @@ use HrManager\Models\WatchlistEntry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Periodic monitor for blacklist (and high-impact whitelist) hits:

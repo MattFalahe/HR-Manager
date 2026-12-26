@@ -300,7 +300,7 @@ class SourceTest extends TestCase
     }
 
     /**
-     * tests/composer.json lets Carbon 2 install past two advisories: these
+     * tests/composer.json lets Carbon 2 install past four advisories: these
      * calls take quadratic time in the length of the string they are given.
      * That is only safe while HR never makes them, since a format or duration
      * typed by a user could then stall a request.
@@ -309,7 +309,7 @@ class SourceTest extends TestCase
     {
         foreach (self::files('.php') as $path) {
             $this->assertDoesNotMatchRegularExpression(
-                '/(?:isoFormat|translatedFormat|fromString|parseFromLocale)\s*\(|CarbonInterval::make\s*\(/',
+                '/(?:isoFormat|translatedFormat|fromString|parseFromLocale|translateTimeString(?:To)?|createFromLocale\w*|createFromIsoFormat)\s*\(|CarbonInterval::(?:make|createFromFormat)\s*\(/',
                 file_get_contents($path),
                 substr($path, strlen(self::SRC)) . ' calls a Carbon parser that is slow on a long string'
             );
@@ -575,6 +575,102 @@ class SourceTest extends TestCase
                     $this->assertContains($key, $have, "a return from forCorporation gives the Access tab no {$variable}['{$key}']");
                 }
             }
+        }
+    }
+
+    /**
+     * Diagnostics is for SeAT admins. Its routes, its place in the menu and
+     * every word about it in Help sit behind that, and in Help they are left
+     * out of the page rather than hidden, or the search would find them.
+     */
+    /** A table left out of the list is a pending migration that Diagnostics calls healthy. */
+    public function test_diagnostics_looks_at_every_table_hr_makes(): void
+    {
+        $source = file_get_contents(self::ROOT . '/src/Http/Controllers/DiagnosticController.php');
+        preg_match('/public const HR_TABLES = \[(.*?)\];/s', $source, $list);
+        preg_match_all("/'(hr_manager_\w+)'/", $list[1] ?? '', $listed);
+
+        $made = [];
+        foreach (glob(self::ROOT . '/src/Database/migrations/*.php') as $file) {
+            preg_match_all("/Schema::create\(\s*'(hr_manager_\w+)'/", file_get_contents($file), $found);
+            $made = array_merge($made, $found[1]);
+        }
+
+        $this->assertNotEmpty($made);
+        $this->assertSame([], array_values(array_diff(array_unique($made), $listed[1])));
+    }
+
+    public function test_only_seat_admins_get_to_diagnostics(): void
+    {
+        $routes = file_get_contents(self::SRC . 'Http/routes.php');
+        $this->assertSame(1, preg_match("/'middleware' => 'can:global\.superuser'\], function \(\) \{(.*?)\n    \}\);/s", $routes, $group));
+        $this->assertSame(substr_count($routes, 'DiagnosticController@'), substr_count($group[1], 'DiagnosticController@'));
+        $this->assertGreaterThan(0, substr_count($group[1], 'DiagnosticController@'));
+
+        $entries = (require self::SRC . 'Config/Menu/package.sidebar.php')['hr-manager']['entries'];
+        $at = array_search('hr-manager.diagnostic', array_column($entries, 'route'), true);
+        $this->assertNotFalse($at);
+        $this->assertSame('global.superuser', $entries[$at]['permission']);
+        $this->assertSame('Settings', $entries[$at + 1]['name']);
+
+        // Only the pages everybody opens: the page itself is behind the route.
+        $lang = require self::SRC . 'Resources/lang/en/help.php';
+        foreach (self::files('.blade.php', 'Resources/views') as $path) {
+            if (str_contains($path, '/views/diagnostic/')) {
+                continue;
+            }
+            $page = preg_replace('/\{\{--.*?--\}\}/s', '', file_get_contents($path));
+            $page = preg_replace("/@can\('global\.superuser'\).*?@endcan/s", '', $page);
+            $this->assertDoesNotMatchRegularExpression('/diagnostic/i', $page, basename(dirname($path)) . '/' . basename($path));
+            preg_match_all("/hr-manager::help\.(\w+)/", $page, $keys);
+            foreach ($keys[1] as $key) {
+                $this->assertDoesNotMatchRegularExpression('/diagnostic/i', json_encode($lang[$key] ?? ''), "help.{$key}");
+            }
+        }
+    }
+
+    /**
+     * The template list is a tab on Recruitment Pages. A message like "saved"
+     * lives for one request, so going there by way of the old address loses it.
+     */
+    public function test_form_templates_are_a_tab_on_recruitment_pages(): void
+    {
+        $routes = array_column((require self::SRC . 'Config/Menu/package.sidebar.php')['hr-manager']['entries'], 'route');
+        $this->assertContains('hr-manager.landings.index', $routes);
+        $this->assertNotContains('hr-manager.templates.index', $routes);
+
+        foreach (['.php', '.blade.php'] as $kind) {
+            foreach (self::files($kind) as $path) {
+                $this->assertDoesNotMatchRegularExpression("/route\(\s*['\"]hr-manager\.templates\.index['\"]/", file_get_contents($path), basename($path));
+            }
+        }
+        $this->assertStringContainsString("'hr-manager.templates.index'", file_get_contents(self::SRC . 'Http/routes.php'), 'bookmarks still work');
+    }
+
+    /** A link of its own would need its version typed by hand, and that gets forgotten. */
+    public function test_every_page_gets_the_stylesheet_from_one_place(): void
+    {
+        foreach (self::files('.blade.php') as $path) {
+            if (basename($path) !== '_stylesheet.blade.php') {
+                $this->assertStringNotContainsString('hr-manager/css/hr-manager.css', file_get_contents($path), basename($path));
+            }
+        }
+    }
+
+    /**
+     * A server that restarts in the middle of a job has the queue hand the same
+     * one out again. With a single try Laravel records that as a failed job,
+     * "attempted too many times", though nothing went wrong.
+     */
+    public function test_a_restart_in_the_middle_of_a_job_is_not_a_failed_job(): void
+    {
+        $jobs = self::files('.php', 'Jobs');
+        $this->assertNotEmpty($jobs);
+
+        foreach ($jobs as $path) {
+            $source = file_get_contents($path);
+            $this->assertMatchesRegularExpression('/public \$tries = ([2-9]|\d{2,});/', $source, basename($path));
+            $this->assertStringContainsString('public $maxExceptions = 1;', $source, basename($path) . ' would run again after a real error');
         }
     }
 }

@@ -16,9 +16,6 @@ class NotificationService
 {
     private WebhookService $webhookService;
 
-    /** Memoized master webhook toggle (resolved once per request). */
-    private ?bool $webhooksEnabled = null;
-
     public function __construct(WebhookService $webhookService)
     {
         $this->webhookService = $webhookService;
@@ -32,14 +29,9 @@ class NotificationService
      */
     private function webhooksEnabled(): bool
     {
-        if ($this->webhooksEnabled === null) {
-            $this->webhooksEnabled = (bool) \HrManager\Models\Setting::getValue(
-                'enable_webhooks',
-                config('hr-manager.features.enable_webhooks', true)
-            );
-        }
-
-        return $this->webhooksEnabled;
+        // Read every time: this object lives as long as a queue worker does, and
+        // one that remembered would keep sending after the switch went off.
+        return NotificationCatalog::webhooksOn();
     }
 
     /**
@@ -269,16 +261,16 @@ class NotificationService
      * private note is a recruiter thinking aloud, and pinging someone about text
      * they may not be able to read is worse than silence.
      *
-     * The type's own switch decides whether a new note pings by itself. A ping
-     * somebody asked for goes out either way; the webhook category still says
-     * where to.
+     * Enable Webhooks and the type's own switch decide whether a new note pings
+     * by itself. A ping somebody asked for goes out either way; the webhook
+     * category still says where to.
      *
      * @param ?int $askedBy  who pressed Ping handlers, left out like the author
      * @return array{result:string, pinged:int}  result is sent, off, no_webhook, nobody or failed
      */
     public function notifyHandlerNote(Application $application, Note $note, ?int $askedBy = null): array
     {
-        if ($askedBy === null && !$this->typeActive('handler_note')) {
+        if ($askedBy === null && !($this->webhooksEnabled() && $this->typeActive('handler_note'))) {
             return ['result' => 'off', 'pinged' => 0];
         }
 
@@ -294,32 +286,9 @@ class NotificationService
         // Whoever wrote the note need not be a handler, so a single handler is
         // still somebody to tell.
         $authorUserId = (int) $note->author_id;
-        $recipients = ApplicationHandler::where('application_id', $application->id)
-            ->pluck('user_id')
-            ->map(fn ($uid) => (int) $uid)
-            ->filter(fn ($uid) => $uid > 0 && $uid !== $authorUserId && $uid !== $askedBy)
-            ->unique()->values()->all();
+        $recipients = $this->handlersOf($application, [$authorUserId, $askedBy]);
         if (empty($recipients)) {
             return ['result' => 'nobody', 'pinged' => 0];
-        }
-
-        // Resolve each handler to a Discord mention, degrading to their name so
-        // the note still surfaces on an install without SeAT Connector.
-        $connector = app(SeatConnectorService::class);
-        $connectorUp = $connector->isAvailable();
-        $names = $this->userNamesFor($recipients);
-
-        $mentions = [];
-        foreach ($recipients as $uid) {
-            $name = $names[$uid] ?? ('User #' . $uid);
-            $mention = '**' . $name . '**';
-            if ($connectorUp) {
-                $identity = $connector->getIdentityForUser($uid);
-                if (!empty($identity['available']) && !empty($identity['connector_id'])) {
-                    $mention = '<@' . $identity['connector_id'] . '>';
-                }
-            }
-            $mentions[] = $mention;
         }
 
         $authorName = $this->userNamesFor([$authorUserId])[$authorUserId] ?? ('User #' . $authorUserId);
@@ -334,10 +303,116 @@ class NotificationService
             $excerpt .= '…';
         }
 
-        $content = implode(' ', $mentions) . "\n"
-            . '**' . $authorName . '** added a note on the application for **' . $applicant . '**:' . "\n"
+        return $this->pingHandlers($webhooks, $recipients, '**' . $authorName . '** added a note on the application for **' . $applicant . '**:' . "\n"
             . '> ' . str_replace("\n", "\n> ", $excerpt) . "\n"
-            . $this->applicationLink($application->id);
+            . $this->applicationLink($application->id));
+    }
+
+    /**
+     * Ping the people handling an application that its status changed, all but
+     * whoever changed it.
+     *
+     * Its own webhook category next to "status changed", which tells the
+     * channel and pings nobody in particular.
+     *
+     * @param ?int $actorUserId who did it, null when it was the applicant
+     * @param bool $undone      a director took back a change made by mistake
+     * @return array{result:string, pinged:int}  result is sent, off, no_webhook, nobody or failed
+     */
+    public function notifyHandlerStatus(
+        Application $application,
+        string $oldStatus,
+        string $newStatus,
+        ?int $actorUserId = null,
+        ?string $comment = null,
+        bool $undone = false
+    ): array {
+        // These go to the channel without passing send(), which is where Enable
+        // Webhooks is checked for everything else.
+        if (!$this->webhooksEnabled() || !$this->typeActive('handler_status')) {
+            return ['result' => 'off', 'pinged' => 0];
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation((int) $application->corporation_id)
+            ->where('notify_handler_status', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return ['result' => 'no_webhook', 'pinged' => 0];
+        }
+
+        $recipients = $this->handlersOf($application, [$actorUserId]);
+        if (empty($recipients)) {
+            return ['result' => 'nobody', 'pinged' => 0];
+        }
+
+        $applicant = '**' . ($application->character->name ?? $this->characterName((int) $application->character_id)) . '**';
+        $actor = $actorUserId ? '**' . ($this->userNamesFor([$actorUserId])[$actorUserId] ?? ('User #' . $actorUserId)) . '**' : null;
+        $label = fn (string $status) => '**' . ucfirst(str_replace('_', ' ', $status)) . '**';
+
+        if ($undone) {
+            $says = ($actor ?? 'Somebody') . " undid a status change on the application for {$applicant}: "
+                . $label($oldStatus) . ' is back to ' . $label($newStatus) . '.';
+        } elseif ($actor !== null) {
+            $says = "{$actor} moved the application for {$applicant} from " . $label($oldStatus) . ' to ' . $label($newStatus) . '.';
+        } else {
+            $says = "The application for {$applicant} went from " . $label($oldStatus) . ' to ' . $label($newStatus) . '.';
+        }
+
+        // The applicant writes the reason when they withdraw.
+        $comment = trim((string) $comment);
+        if ($comment !== '') {
+            $short = mb_substr($comment, 0, 500) . (mb_strlen($comment) > 500 ? '…' : '');
+            $says .= "\n> " . str_replace("\n", "\n> ", self::typed($short));
+        }
+
+        return $this->pingHandlers($webhooks, $recipients, $says . "\n" . $this->applicationLink($application->id));
+    }
+
+    /**
+     * @param  array<int, ?int> $except accounts that know already
+     * @return array<int, int> accounts handling this application
+     */
+    private function handlersOf(Application $application, array $except): array
+    {
+        return ApplicationHandler::where('application_id', $application->id)
+            ->pluck('user_id')
+            ->map(fn ($uid) => (int) $uid)
+            ->filter(fn ($uid) => $uid > 0 && !in_array($uid, $except, true))
+            ->unique()->values()->all();
+    }
+
+    /**
+     * Post to each webhook with the handlers mentioned in front. The channel's
+     * role is left alone: the handlers are the audience, not the channel.
+     *
+     * @param  iterable<WebhookConfiguration> $webhooks
+     * @param  array<int, int>                $recipients
+     * @return array{result:string, pinged:int}
+     */
+    private function pingHandlers(iterable $webhooks, array $recipients, string $says): array
+    {
+        // Somebody without a linked Discord is named instead, so the message
+        // still says who it is for.
+        $connector = app(SeatConnectorService::class);
+        $connectorUp = $connector->isAvailable();
+        $names = $this->userNamesFor($recipients);
+
+        $mentions = [];
+        $named = [];
+        $discordIds = [];
+        foreach ($recipients as $uid) {
+            $name = '**' . ($names[$uid] ?? ('User #' . $uid)) . '**';
+            $named[] = $name;
+            $identity = $connectorUp ? $connector->getIdentityForUser($uid) : [];
+            if (!empty($identity['available']) && !empty($identity['connector_id'])) {
+                $discordIds[] = (string) $identity['connector_id'];
+                $mentions[] = '<@' . $identity['connector_id'] . '>';
+            } else {
+                $mentions[] = $name;
+            }
+        }
+        $content = implode(' ', $mentions) . "\n" . $says;
 
         $delivered = false;
         foreach ($webhooks as $webhook) {
@@ -345,14 +420,15 @@ class NotificationService
                 if ($webhook->type === 'discord') {
                     // Content-only post: a mention inside an embed renders but
                     // never pings, and the ping IS the feature here.
-                    $delivered = app(WebhookService::class)->sendDiscordContent($webhook, $content) || $delivered;
+                    $delivered = app(WebhookService::class)->sendDiscordContent($webhook, $content, $discordIds) || $delivered;
                 } elseif ($webhook->type === 'slack') {
                     $delivered = app(WebhookService::class)->sendSlackWebhook($webhook, [
-                        'text' => preg_replace('/<@!?\d+>/', '', $content),
+                        // A Discord mention means nothing on Slack, so everybody is named.
+                        'text' => WebhookService::forSlack(implode(' ', $named) . "\n" . $says),
                     ]) || $delivered;
                 }
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('[HR Manager] handler-note notify failed: ' . $e->getMessage());
+                \Illuminate\Support\Facades\Log::warning('[HR Manager] handler ping failed: ' . $e->getMessage());
             }
         }
 
@@ -712,12 +788,14 @@ class NotificationService
 
     /**
      * A known person joined the corp: an existing member's alt, or someone with
-     * a valid application. The message names the main. Routes to
+     * a valid application. The message names the main, and for an alt who
+     * invited it or that nobody is on record for it. Routes to
      * notify_member_joined.
      *
-     * @param string $type 'known_alt' | 'applied'
+     * @param string $type 'known_alt' | 'alt_no_request' | 'applied'
+     * @param array{how: string, by_user_id: ?int, by_character_id: ?int, at: ?\Carbon\Carbon}|null $invite from AltJoinService::onRecord()
      */
-    public function notifyMemberJoined(int $corporationId, int $characterId, string $type, ?int $mainCharacterId = null): void
+    public function notifyMemberJoined(int $corporationId, int $characterId, string $type, ?int $mainCharacterId = null, ?array $invite = null): void
     {
         if (!$this->typeActive('member_joined')) {
             return;
@@ -735,8 +813,12 @@ class NotificationService
         $corpName = CorporationInfo::where('corporation_id', $corporationId)->value('name') ?? ('#' . $corporationId);
         $mainName = ($mainCharacterId && $mainCharacterId !== $characterId) ? $this->characterName($mainCharacterId) : null;
 
-        if ($type === 'known_alt' && $mainName) {
-            $description = "[MEMBER JOINED] **{$charName}** joined **{$corpName}** — an alt of **{$mainName}** (an existing member).";
+        $unrequested = $type === 'alt_no_request';
+        if ($unrequested) {
+            $description = "[ALT WITHOUT A REQUEST] **{$charName}** joined **{$corpName}**" . ($mainName ? ", an alt of **{$mainName}** (an existing member)" : ', on the account of an existing member')
+                . '. Nobody is on record as inviting it. If you did, or know who did, please put it on record on Alt Invites.';
+        } elseif ($type === 'known_alt' && $mainName) {
+            $description = "[MEMBER JOINED] **{$charName}** joined **{$corpName}**, an alt of **{$mainName}** (an existing member).";
         } elseif ($mainName) {
             $description = "[MEMBER JOINED] **{$charName}** joined **{$corpName}** (applied; account main: **{$mainName}**).";
         } else {
@@ -747,18 +829,44 @@ class NotificationService
             ['name' => 'Character', 'value' => $charName, 'inline' => true],
             ['name' => 'Main', 'value' => $mainName ?: $charName, 'inline' => true],
             ['name' => 'Corp', 'value' => $corpName, 'inline' => true],
-            ['name' => 'Route', 'value' => $type === 'known_alt' ? 'Alt of a current member' : 'Valid application', 'inline' => false],
+            ['name' => 'Route', 'value' => $type === 'applied' ? 'Valid application' : 'Alt of a current member', 'inline' => false],
         ];
+        if ($invite !== null) {
+            $fields[] = ['name' => 'Invite', 'value' => $this->inviteText($invite), 'inline' => false];
+        }
 
         foreach ($webhooks as $webhook) {
-            $this->send($webhook, 'member_joined', [
-                'link'         => $this->memberLink($characterId),
-                'link_label'   => 'View character',
+            $message = [
+                'link'         => $unrequested ? $this->altRequestsLink() : $this->memberLink($characterId),
+                'link_label'   => $unrequested ? 'Open alt invites' : 'View character',
                 'character_id' => $mainCharacterId ?: $characterId,
                 'description'  => $description,
                 'fields'       => $fields,
-            ]);
+            ];
+            if ($unrequested) {
+                $this->send($webhook, 'alt_unrequested', $message);
+            } else {
+                $this->send($webhook, 'member_joined', $message);
+            }
         }
+    }
+
+    /** What is on record about an alt's invite, in a few words. */
+    private function inviteText(array $invite): string
+    {
+        $by = $invite['by_character_id']
+            ? $this->characterName((int) $invite['by_character_id'])
+            : ($invite['by_user_id'] ? ($this->userNamesFor([$invite['by_user_id']])[(int) $invite['by_user_id']] ?? 'somebody') : 'somebody');
+        $on = $invite['at'] ? ' on ' . $invite['at']->format('j M Y H:i') . ' EVE' : '';
+
+        return match ($invite['how']) {
+            AltJoinService::INVITED   => "Sent by {$by}{$on}",
+            AltJoinService::ACCEPTED  => "Its application was accepted by {$by}{$on}",
+            AltJoinService::ASKED     => "Asked for{$on}, but nobody marked the invite as sent",
+            AltJoinService::DECLINED  => "Declined by {$by}{$on}",
+            AltJoinService::WITHDRAWN => "The member withdrew their request{$on}",
+            default                   => 'No alt request for this character',
+        };
     }
 
     /**
@@ -982,6 +1090,478 @@ class NotificationService
      * A character left the corp. Routes to notify_member_left, noting whether
      * the account still has another character in the corp.
      */
+    /**
+     * A survey has opened. Meant for a channel members read, so it says what
+     * the survey is and where to answer, and nothing about who has answered.
+     */
+    public function notifySurveyOpened(\HrManager\Models\Survey $survey): void
+    {
+        if (!$this->typeActive('survey_opened')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($survey->corporation_id)
+            ->where('notify_survey_opened', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        $description = '**' . self::typed($survey->title) . '** is open.';
+        if ($survey->intro) {
+            $description .= "\n\n" . \Illuminate\Support\Str::limit($survey->intro, 600);
+        }
+        $fields = [
+            ['name' => 'Answers', 'value' => $survey->anonymous ? 'Anonymous' : 'With your name', 'inline' => true],
+        ];
+        if ($survey->closes_at) {
+            $fields[] = ['name' => 'Closes', 'value' => $survey->closes_at->format('j M Y H:i') . ' EVE', 'inline' => true];
+        }
+
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'survey_opened', [
+                'link'        => $this->surveyAnswerLink($survey->id),
+                'link_label'  => 'Answer the survey',
+                'description' => $description,
+                'fields'      => $fields,
+            ]);
+        }
+    }
+
+    /**
+     * A survey closes soon: for the members who were told that it opened.
+     *
+     * @return bool whether a webhook took it
+     */
+    public function notifySurveyClosing(\HrManager\Models\Survey $survey): bool
+    {
+        if (!$this->typeActive('survey_opened') || !$this->webhooksEnabled()) {
+            return false;
+        }
+
+        $told = false;
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($survey->corporation_id)
+            ->where('notify_survey_opened', true)
+            ->get();
+        foreach ($webhooks as $webhook) {
+            $told = $this->send($webhook, 'survey_closing', [
+                'link'        => $this->surveyAnswerLink($survey->id),
+                'link_label'  => 'Answer the survey',
+                'description' => '**' . self::typed($survey->title) . '** closes soon. If you have not answered yet, now is the time.',
+                'fields'      => [
+                    ['name' => 'Closes', 'value' => $survey->closes_at->format('j M Y H:i') . ' EVE', 'inline' => true],
+                ],
+            ]) || $told;
+        }
+
+        return $told;
+    }
+
+    /** A survey has closed: for directors, with the turnout and a link to the results. */
+    public function notifySurveyClosed(\HrManager\Models\Survey $survey, int $responses, int $roster): void
+    {
+        if (!$this->typeActive('survey_closed')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($survey->corporation_id)
+            ->where('notify_survey_closed', true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        $turnout = $roster > 0 ? " ({$responses} of {$roster} members)" : '';
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'survey_closed', [
+                'link'        => $this->surveyResultsLink($survey->id),
+                'link_label'  => 'See the results',
+                'description' => '**' . self::typed($survey->title) . "** has closed with {$responses} " . ($responses === 1 ? 'answer' : 'answers') . "{$turnout}.",
+            ]);
+        }
+    }
+
+    /**
+     * A member sent a report, or added to one.
+     *
+     * A channel is read by more people than an incident is for, so its message
+     * says that there is one and nothing else: not who, not about whom, not what.
+     */
+    public function notifyReport(\HrManager\Models\Report $report, string $reporter, bool $followUp): void
+    {
+        $type = $report->kind . '_reported';
+        if (!$this->typeActive($type)) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($report->corporation_id)
+            ->where('notify_' . $type, true)
+            ->get();
+        if ($webhooks->isEmpty()) {
+            return;
+        }
+
+        if ($report->isIncident()) {
+            $description = $followUp
+                ? 'A member added something to an HR incident they reported.'
+                : 'A member reported an HR incident.';
+            $description .= ' Whoever handles incidents can read it in HR Manager.';
+        } else {
+            $technical = $report->kind === \HrManager\Models\Report::KIND_TECHNICAL;
+            $did = $followUp
+                ? 'added to their ' . ($technical ? 'technical issue' : 'issue')
+                : 'reported ' . ($technical ? 'a technical issue' : 'an issue');
+            $description = '**' . self::typed($reporter) . '** ' . $did
+                . ': ' . self::typed($report->subject);
+        }
+
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, $type, [
+                'link'        => $this->reportLink($report->id),
+                'link_label'  => 'Open the report',
+                'description' => $description,
+            ]);
+        }
+    }
+
+    /**
+     * Somebody in HR answered a report, closed it, or opened it again. For the
+     * others who handle them, so nobody works on one that is taken care of. The
+     * answer and the reason stay in HR Manager, and an incident names nobody.
+     *
+     * @param string $what answered, closed or reopened
+     */
+    public function notifyReportHandled(\HrManager\Models\Report $report, string $what, string $handler, string $reporter): void
+    {
+        $type = $report->kind . '_reported';
+        if (!$this->typeActive($type)) {
+            return;
+        }
+
+        $description = $report->isIncident()
+            ? "An HR incident report was {$what}. Whoever handles incidents can read it in HR Manager."
+            : '**' . self::typed($handler) . "** {$what} the "
+                . ($report->kind === \HrManager\Models\Report::KIND_TECHNICAL ? 'technical issue' : 'issue')
+                . ' **' . self::typed($reporter) . '** reported: ' . self::typed($report->subject);
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($report->corporation_id)
+            ->where('notify_' . $type, true)
+            ->get();
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, 'report_' . $what, [
+                'link'        => $this->reportLink($report->id),
+                'link_label'  => 'Open the report',
+                'description' => $description,
+            ], null, self::QUIET);
+        }
+    }
+
+    /** Good to know, with nothing left to do: posted without pinging the webhook's role. */
+    private const QUIET = true;
+
+    /** A member asked for a character of theirs to be invited. */
+    public function notifyAltRequested(\HrManager\Models\AltRequest $request, string $main, string $alt): void
+    {
+        $this->sendAltInvite($request, 'alt_requested', "**{$main}** asks for a corp invite for their alt **{$alt}**.");
+    }
+
+    /** Somebody sent the invite, so nobody else needs to. */
+    public function notifyAltInvited(\HrManager\Models\AltRequest $request, string $handler, string $main, string $alt): void
+    {
+        $this->sendAltInvite($request, 'alt_invited', "**{$handler}** sent the corp invite for **{$alt}**, an alt of **{$main}**.");
+    }
+
+    /** HR said no. The reason is the member's to read, on My Corp. */
+    public function notifyAltDeclined(\HrManager\Models\AltRequest $request, string $handler, string $main, string $alt): void
+    {
+        $this->sendAltInvite($request, 'alt_declined', "**{$handler}** declined a corp invite for **{$alt}**, an alt of **{$main}**.", self::QUIET);
+    }
+
+    public function notifyAltWithdrawn(\HrManager\Models\AltRequest $request, string $main, string $alt): void
+    {
+        $this->sendAltInvite($request, 'alt_withdrawn', "**{$main}** no longer asks for a corp invite for their alt **{$alt}**.", self::QUIET);
+    }
+
+    /** All of them go where the request went: whoever saw it asked for hears what became of it. */
+    private function sendAltInvite(\HrManager\Models\AltRequest $request, string $event, string $description, bool $quiet = false): void
+    {
+        if (!$this->typeActive('alt_requested')) {
+            return;
+        }
+
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($request->corporation_id)
+            ->where('notify_alt_requested', true)
+            ->get();
+        foreach ($webhooks as $webhook) {
+            $this->send($webhook, $event, [
+                'link'         => $this->altRequestsLink(),
+                'link_label'   => 'Open alt invites',
+                'character_id' => $request->character_id,
+                'description'  => $description,
+            ], null, $quiet);
+        }
+    }
+
+    /** How many characters a message names before it says how many more there are. */
+    private const PROPOSED_LISTED = 5;
+
+    /**
+     * Somebody proposed characters for the blacklist, or it was decided or taken
+     * back. The reason stays on the page: a channel is no place to accuse
+     * somebody, and until it is approved it is one person's opinion.
+     */
+    public function notifyBlacklistProposal(\HrManager\Models\BlacklistProposal $proposal, string $proposer, string $handler): void
+    {
+        if (!$this->typeActive('blacklist_proposed')) {
+            return;
+        }
+
+        [$event, $names, $says] = match ($proposal->status) {
+            \HrManager\Models\BlacklistProposal::STATUS_APPROVED => ['proposal_approved', $proposal->listed(),
+                '**' . self::typed($handler) . '** approved what **' . self::typed($proposer) . '** proposed. On the blacklist now: %s.'],
+            \HrManager\Models\BlacklistProposal::STATUS_DECLINED => ['proposal_declined', $proposal->proposed(),
+                '**' . self::typed($handler) . '** declined what **' . self::typed($proposer) . '** proposed for the blacklist: %s.'],
+            \HrManager\Models\BlacklistProposal::STATUS_WITHDRAWN => ['proposal_withdrawn', $proposal->proposed(),
+                '**' . self::typed($proposer) . '** no longer proposes for the blacklist: %s.'],
+            default => ['proposal_made', $proposal->proposed(),
+                '**' . self::typed($proposer) . '** proposes for the blacklist, ' . $proposal->severity . ' severity: %s.'],
+        };
+        $listed = implode(', ', array_map(fn ($n) => '**' . self::typed($n) . '**', array_slice($names, 0, self::PROPOSED_LISTED)));
+        if (count($names) > self::PROPOSED_LISTED) {
+            $listed .= ' and ' . (count($names) - self::PROPOSED_LISTED) . ' more';
+        }
+
+        // One for every corporation still belongs in the channel of whoever
+        // made it, or it reaches nobody where each webhook has a corporation.
+        $corporationId = $proposal->corporation_id
+            ?? (\Illuminate\Support\Facades\DB::table('character_affiliations')->where('character_id', $proposal->main_character_id)->value('corporation_id') ?: null);
+        $webhooks = WebhookConfiguration::enabled()
+            ->forCorporation($corporationId === null ? null : (int) $corporationId)
+            ->where('notify_blacklist_proposed', true)
+            ->get();
+        foreach ($webhooks as $webhook) {
+            $this->sendProposal($webhook, $event, $proposal, str_replace('%s', $listed, $says));
+        }
+    }
+
+    /** Only a new one is a call to do something, so only that one mentions the role. */
+    private function sendProposal(WebhookConfiguration $webhook, string $event, \HrManager\Models\BlacklistProposal $proposal, string $description): void
+    {
+        $this->send($webhook, $event, [
+            'link'         => $this->proposalLink($proposal->id),
+            'link_label'   => 'Open the proposal',
+            'character_id' => array_key_first($proposal->proposed()),
+            'description'  => $description,
+        ], null, $event !== 'proposal_made');
+    }
+
+    /** How many transfers a message lists before it says how many more there are. */
+    private const TRANSFERS_LISTED = 10;
+
+    /** Whether messages about flagged ISK transfers can go out at all. */
+    public function hostileTransfersOn(): bool
+    {
+        return $this->typeActive('hostile_transfer') && $this->webhooksEnabled();
+    }
+
+    /**
+     * One person's newly flagged ISK transfers, to one webhook.
+     *
+     * @param  array<int, object> $flags
+     * @return bool|null whether it was delivered, null when switched off in Settings
+     */
+    public function notifyHostileTransfers(WebhookConfiguration $webhook, int $corporationId, array $flags): ?bool
+    {
+        if (!$this->hostileTransfersOn()) {
+            return null;
+        }
+
+        [$userId, $mainId] = $this->personBehind((int) $flags[0]->character_id);
+        $count = count($flags);
+
+        $lines = [];
+        foreach (array_slice($flags, 0, self::TRANSFERS_LISTED) as $flag) {
+            $lines[] = '• ' . $this->transferLine($flag, $mainId);
+        }
+        if ($count > self::TRANSFERS_LISTED) {
+            $lines[] = 'and ' . ($count - self::TRANSFERS_LISTED) . ' more on their page.';
+        }
+
+        return $this->send($webhook, 'hostile_transfer', [
+            'link'         => $this->playerLink($userId ?: null, $corporationId),
+            'link_label'   => 'Open player',
+            'character_id' => $mainId,
+            'description'  => '**' . self::typed($this->characterName($mainId)) . '** has '
+                . ($count === 1 ? 'a new flagged ISK transfer' : $count . ' new flagged ISK transfers') . ":\n"
+                . implode("\n", $lines) . "\n\nA transfer on its own proves nothing.",
+        ]);
+    }
+
+    /** @return array{0: int, 1: int} account and main character, or 0 and the character itself */
+    private function personBehind(int $characterId): array
+    {
+        $userId = (int) \Illuminate\Support\Facades\DB::table('refresh_tokens')->where('character_id', $characterId)->value('user_id');
+        $mainId = $userId ? (int) $this->mainCharacterIdFor($userId) : 0;
+
+        return [$userId, $mainId ?: $characterId];
+    }
+
+    /** Whether messages about forbidden ships on contract can go out at all. */
+    public function shipContractsOn(): bool
+    {
+        return $this->typeActive('ship_contract') && $this->webhooksEnabled();
+    }
+
+    /**
+     * One person's newly flagged ship contracts, to one webhook, or the ones
+     * flagged earlier that somebody has accepted now.
+     *
+     * @param  array<int, object> $flags
+     * @return bool|null whether it was delivered, null when switched off in Settings
+     */
+    public function notifyShipContracts(WebhookConfiguration $webhook, int $corporationId, array $flags, bool $accepted = false): ?bool
+    {
+        if (!$this->shipContractsOn()) {
+            return null;
+        }
+
+        [$userId, $mainId] = $this->personBehind((int) $flags[0]->character_id);
+        $count = count($flags);
+
+        $lines = [];
+        foreach (array_slice($flags, 0, self::TRANSFERS_LISTED) as $flag) {
+            $lines[] = '• ' . $this->shipContractLine($flag, $mainId);
+        }
+        if ($count > self::TRANSFERS_LISTED) {
+            $lines[] = 'and ' . ($count - self::TRANSFERS_LISTED) . ' more on their page.';
+        }
+
+        $who = '**' . self::typed($this->characterName($mainId)) . '**';
+        $what = $accepted
+            ? 'Somebody accepted ' . ($count === 1 ? 'a contract' : $count . ' contracts') . " with a forbidden ship from {$who}"
+            : $who . ' has ' . ($count === 1 ? 'a contract' : $count . ' contracts') . ' with a forbidden ship';
+
+        return $this->send($webhook, $accepted ? 'ship_accepted' : 'ship_contract', [
+            'link'         => $this->playerLink($userId ?: null, $corporationId),
+            'link_label'   => 'Open player',
+            'character_id' => $mainId,
+            'description'  => $what . ":\n" . implode("\n", $lines),
+        ]);
+    }
+
+    private function shipContractLine(object $flag, int $mainId): string
+    {
+        $ships = '**' . self::typed(\HrManager\Models\ShipFlag::shipList($flag->ships)) . '**';
+        $other = $flag->counterparty_id ? '**' . self::typed($flag->counterparty_name ?: '#' . $flag->counterparty_id) . '**' : null;
+        $isk   = fn ($amount) => (float) $amount > 0 ? number_format((float) $amount) . ' ISK' : 'nothing';
+        $on    = fn ($date) => \Carbon\Carbon::parse($date)->format('j M H:i');
+
+        if ($flag->kind === \HrManager\Models\ShipFlag::KIND_ACCEPTED) {
+            $line = "Gave {$ships} for " . $isk($flag->price) . " on a contract from {$other}";
+        } else {
+            $line = $ships . ($flag->contract_type === 'auction'
+                ? ' up for auction from ' . $isk($flag->price) . ((float) $flag->buyout > 0 ? ', buyout ' . $isk($flag->buyout) : '')
+                : ' for ' . $isk($flag->price))
+                . ($other ? ", offered to {$other}" : ', open to everybody');
+        }
+        if ($other && $flag->flagged_for === \HrManager\Models\ShipFlag::FOR_OUTSIDE) {
+            $line .= ' (outside the alliance)';
+        }
+
+        $line .= ', ' . $on($flag->issued_at)
+            . ((int) $flag->character_id !== $mainId ? ', by ' . self::typed($this->characterName((int) $flag->character_id)) : '')
+            . ($flag->for_corporation ? ', in the name of their corp' : '');
+
+        return $line . match (true) {
+            $flag->kind === \HrManager\Models\ShipFlag::KIND_ACCEPTED   => '',
+            $flag->state === \HrManager\Models\ShipFlag::SOLD           => '. Accepted' . ($flag->buyer_id ? ' by **' . self::typed($flag->buyer_name ?: '#' . $flag->buyer_id) . '**' : '')
+                . ($flag->closed_at ? ' on ' . $on($flag->closed_at) : ''),
+            $flag->state === \HrManager\Models\ShipFlag::OPEN           => '. Still up' . ($flag->expires_at ? ' until ' . $on($flag->expires_at) : ''),
+            default                                                     => '. No longer up, nobody accepted it',
+        };
+    }
+
+    private function transferLine(object $flag, int $mainId): string
+    {
+        $out = $flag->direction === \HrManager\Models\DonationFlag::DIRECTION_OUT;
+        $who = self::typed($flag->counterparty_name ?: '#' . $flag->counterparty_id);
+
+        if ($flag->flagged_for === \HrManager\Models\DonationFlag::FOR_OUTSIDE) {
+            $why = 'outside the alliance';
+        } else {
+            $why = 'rated ' . \HrManager\Models\StandingEntry::palette((int) $flag->standing)['label'];
+            if ($flag->via_type !== null && (int) $flag->via_id !== (int) $flag->counterparty_id) {
+                $why .= ' through their ' . $flag->via_type;
+            }
+        }
+
+        return ($out ? 'Sent' : 'Received') . ' **' . number_format((float) $flag->amount) . ' ISK** '
+            . ($out ? 'to' : 'from') . " **{$who}** ({$why})"
+            . ($flag->kind === \HrManager\Models\DonationFlag::KIND_TRADE ? ' in a direct trade' : '')
+            . ((int) $flag->character_id !== $mainId ? ', on ' . self::typed($this->characterName((int) $flag->character_id)) : '')
+            . ', ' . \Carbon\Carbon::parse($flag->occurred_at)->format('j M H:i')
+            . ($flag->tier === \HrManager\Models\DonationFlag::TIER_NEUTRAL ? ', before they joined or join date unknown' : '');
+    }
+
+    private function proposalLink(int $id): ?string
+    {
+        try {
+            return route('hr-manager.proposals.show', $id);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function altRequestsLink(): ?string
+    {
+        try {
+            return route('hr-manager.alt-requests.index');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** What a member typed, so that it can neither ping anybody nor pose as a link. */
+    private static function typed(string $text): string
+    {
+        $text = str_replace(['@', '<', '>'], ["@\u{200B}", '‹', '›'], $text);
+
+        return (string) preg_replace('/([\\\\*_~`|\[\]])/u', '\\\\$1', $text);
+    }
+
+    private function reportLink(int $reportId): ?string
+    {
+        try {
+            return route('hr-manager.reports.show', $reportId);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function surveyAnswerLink(int $surveyId): ?string
+    {
+        try {
+            return route('hr-manager.my-corp.survey', $surveyId);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function surveyResultsLink(int $surveyId): ?string
+    {
+        try {
+            return route('hr-manager.surveys.results', $surveyId);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     public function notifyMemberLeft(int $corporationId, int $characterId, ?int $mainCharacterId = null, bool $playerStillPresent = false): void
     {
         if (!$this->typeActive('member_left')) {
@@ -1482,6 +2062,27 @@ class NotificationService
         $fields[] = ['name' => 'Lost', 'value' => $health['lost'] . ($health['lost_recent'] > 0 ? " (+{$health['lost_recent']} recent)" : ''), 'inline' => true];
         $fields[] = ['name' => 'Never linked', 'value' => (string) $health['never_linked'], 'inline' => true];
 
+        // Names nobody can act on without knowing what is missing: one scope
+        // added to a profile leaves everybody short of the same one.
+        if ($health['by_scope']) {
+            $top = array_slice($health['by_scope'], 0, 3, true);
+            $lines = [];
+            foreach ($top as $scope => $n) {
+                $lines[] = "`{$scope}` {$n}" . (in_array($scope, $health['plugin_scopes'], true) ? ' (added by a plugin)' : '');
+            }
+            if (count($health['by_scope']) > count($top)) {
+                $lines[] = '+' . (count($health['by_scope']) - count($top)) . ' more';
+            }
+            $fields[] = ['name' => 'Missed most', 'value' => implode("\n", $lines), 'inline' => false];
+        }
+        if ($health['tracked']) {
+            $lines = array_map(
+                fn (array $t) => '**' . self::typed($t['name']) . "**: {$t['covered']} / {$health['linked']} linked (" . ($health['linked'] > 0 ? (int) round($t['covered'] / $health['linked'] * 100) : 0) . '%)',
+                array_slice($health['tracked'], 0, 8)
+            );
+            $fields[] = ['name' => 'Also tracked, not required', 'value' => implode("\n", $lines), 'inline' => false];
+        }
+
         if ($health['requirement_active'] && !empty($health['lists']['insufficient'])) {
             $fields[] = ['name' => 'Members missing scopes', 'value' => $sample($health['lists']['insufficient']), 'inline' => false];
         }
@@ -1526,29 +2127,29 @@ class NotificationService
         return number_format($value, 0);
     }
 
-    private function send(WebhookConfiguration $webhook, string $event, array $data, ?string $mentionUserId = null, bool $suppressRole = false): void
+    private function send(WebhookConfiguration $webhook, string $event, array $data, ?string $mentionUserId = null, bool $suppressRole = false): bool
     {
         // Master switch: when webhooks are disabled, send nothing. Every
         // notify* method funnels through here, so this single guard covers
         // them all.
         if (!$this->webhooksEnabled()) {
-            return;
+            return false;
         }
 
         try {
             if ($webhook->type === 'discord') {
                 $embed = $this->webhookService->buildApplicationEmbed($event, $data);
-                $this->webhookService->sendDiscordWebhook($webhook, $embed, $mentionUserId, $suppressRole);
-            } elseif ($webhook->type === 'slack') {
-                $text = $data['description'] ?? "HR Manager: {$event}";
-                if (!empty($data['link'])) {
-                    $text .= "\n<{$data['link']}|" . ($data['link_label'] ?? 'Open in HR Manager') . '>';
-                }
-                $this->webhookService->sendSlackWebhook($webhook, ['text' => $text]);
+
+                return $this->webhookService->sendDiscordWebhook($webhook, $embed, $mentionUserId, $suppressRole);
+            }
+            if ($webhook->type === 'slack') {
+                return $this->webhookService->sendSlackWebhook($webhook, ['text' => $this->webhookService->buildSlackText($event, $data)]);
             }
         } catch (\Exception $e) {
             Log::error("[HR Manager] Notification failed: {$e->getMessage()}");
         }
+
+        return false;
     }
 
     /**

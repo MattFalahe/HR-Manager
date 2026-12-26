@@ -4,6 +4,7 @@ namespace HrManager\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use HrManager\Support\Schema;
 
 /**
  * HR's ratting figures: Ratting Manager's, read through Manager Core, and the
@@ -27,6 +28,9 @@ class RattingManagerService
 {
     /** Ratting Manager answers for at most this many characters a call. */
     private const CHUNK = 1000;
+
+    /** As many calendar months as it keeps. */
+    private const MONTHS_KEPT = 25;
 
     /** What a pilot's own wallet calls bounties and ESS payouts. */
     public const WALLET_TYPES = ['bounty_prizes', 'bounty_prize', 'ess_escrow_transfer'];
@@ -75,30 +79,24 @@ class RattingManagerService
      * SeAT cannot read and Ratting Manager does not cover: they earned
      * something, and nothing here says how much.
      *
+     * A wallet does not say which corp the pilot was in, so somebody who joined
+     * inside the window brings along what they made before. $sinceJoining
+     * leaves that out, for figures held against what they paid this corp.
+     *
      * @param int[] $characterIds
      * @return array<int, array{ratting: ?float, bounty: float, ess: float, missions: float, from_rm: bool}>
      */
-    public function received(array $characterIds, int $corporationId, int $months = 6): array
+    public function received(array $characterIds, int $corporationId, int $months = 6, bool $sinceJoining = false): array
     {
         $rm = $this->characters($characterIds, $corporationId, $months);
         $paid = $this->paidToCorp($characterIds, $corporationId, $months);
 
-        $wallet = [];
-        $rows = DB::table('character_wallet_journals')
-            ->whereIn('character_id', $characterIds)
-            ->whereIn('ref_type', array_merge(self::WALLET_TYPES, self::WALLET_MISSION_TYPES))
-            ->where('date', '>=', now()->subMonthsNoOverflow($months)->startOfDay())
-            ->where('amount', '>', 0)
-            ->groupBy('character_id', 'ref_type')
-            ->selectRaw('character_id, ref_type, SUM(amount) AS total')
-            ->get();
-        foreach ($rows as $row) {
-            $stream = match (true) {
-                $row->ref_type === 'ess_escrow_transfer'                       => 'ess',
-                in_array($row->ref_type, self::WALLET_MISSION_TYPES, true) => 'missions',
-                default                                                        => 'bounty',
-            };
-            $wallet[(int) $row->character_id][$stream] = ($wallet[(int) $row->character_id][$stream] ?? 0.0) + (float) $row->total;
+        $from = now()->subMonthsNoOverflow($months)->startOfDay();
+        $wallet = $this->ownWallets($characterIds, $from);
+        if ($sinceJoining && $wallet !== []) {
+            foreach ($this->joinedAfter(array_keys($wallet), $corporationId, $from) as $id => $joined) {
+                $wallet[$id] = $this->ownWallets([$id], $joined)[$id] ?? [];
+            }
         }
 
         $received = [];
@@ -118,6 +116,57 @@ class RattingManagerService
         }
 
         return $received;
+    }
+
+    /**
+     * What each character's own wallet took in, by stream. Whoever has nothing
+     * is left out.
+     *
+     * @param int[] $characterIds
+     * @return array<int, array<string, float>>
+     */
+    private function ownWallets(array $characterIds, $since): array
+    {
+        $rows = DB::table('character_wallet_journals')
+            ->whereIn('character_id', $characterIds)
+            ->whereIn('ref_type', array_merge(self::WALLET_TYPES, self::WALLET_MISSION_TYPES))
+            ->where('date', '>=', $since)
+            ->where('amount', '>', 0)
+            ->groupBy('character_id', 'ref_type')
+            ->selectRaw('character_id, ref_type, SUM(amount) AS total')
+            ->get();
+
+        $wallet = [];
+        foreach ($rows as $row) {
+            $stream = match (true) {
+                $row->ref_type === 'ess_escrow_transfer'                       => 'ess',
+                in_array($row->ref_type, self::WALLET_MISSION_TYPES, true) => 'missions',
+                default                                                        => 'bounty',
+            };
+            $wallet[(int) $row->character_id][$stream] = ($wallet[(int) $row->character_id][$stream] ?? 0.0) + (float) $row->total;
+        }
+
+        return $wallet;
+    }
+
+    /**
+     * When each of these joined the corp, for those who did so after $from.
+     *
+     * @param int[] $characterIds
+     * @return array<int, string>
+     */
+    private function joinedAfter(array $characterIds, int $corporationId, $from): array
+    {
+        if (!Schema::hasTable('corporation_member_trackings')) {
+            return [];
+        }
+
+        return DB::table('corporation_member_trackings')
+            ->where('corporation_id', $corporationId)
+            ->whereIn('character_id', $characterIds)
+            ->where('start_date', '>', $from)
+            ->pluck('start_date', 'character_id')
+            ->all();
     }
 
     /**
@@ -148,6 +197,36 @@ class RattingManagerService
         }
 
         return $covered;
+    }
+
+    /**
+     * Each character's ratting for the corporation in every calendar month
+     * Ratting Manager keeps, by character id and YYYY-MM: received, corp_tax,
+     * systems and the rest it sends. Empty without a Ratting Manager that hands
+     * out months, and a month it has nothing for is not there.
+     *
+     * @param int[] $characterIds
+     * @return array<int, array<string, array>>
+     */
+    public function months(array $characterIds, int $corporationId): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $characterIds), fn (int $id) => $id > 0)));
+        sort($ids);
+
+        $months = [];
+        foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+            $answer = $this->answer($this->cross->getRattingManagerMonths($chunk, $corporationId, self::MONTHS_KEPT));
+            if ($answer === null) {
+                return [];
+            }
+            foreach ($answer['characters'] ?? [] as $id => $row) {
+                if (is_array($row['months'] ?? null) && $row['months'] !== []) {
+                    $months[(int) $id] = $row['months'];
+                }
+            }
+        }
+
+        return $months;
     }
 
     /**

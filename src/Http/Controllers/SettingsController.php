@@ -2,6 +2,7 @@
 
 namespace HrManager\Http\Controllers;
 
+use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
 use HrManager\Models\RoleTierMapping;
 use HrManager\Models\Setting;
 use HrManager\Models\WebhookConfiguration;
@@ -14,6 +15,8 @@ use Illuminate\Routing\Controller;
 
 class SettingsController extends Controller
 {
+    use ScopesCorporationAccess;
+
     /**
      * JSON endpoint that returns the merged Discord role list from all
      * detected providers (SeAT Broadcast + SeAT Connector + legacy
@@ -71,8 +74,7 @@ class SettingsController extends Controller
         ];
 
         $webhooks = WebhookConfiguration::orderBy('name')->get();
-        $corporations = \Seat\Eveapi\Models\Corporation\CorporationInfo::orderBy('name')
-            ->get(['corporation_id', 'name']);
+        $corporations = $this->corporationOptions(null);
 
         $discordRoles         = DiscordRoleResolver::listRoles();
         $discordRolesProvider = DiscordRoleResolver::providerLabel();
@@ -87,7 +89,7 @@ class SettingsController extends Controller
         // Onboarding welcome: per-corp template rows (keyed by corp id so the
         // editor pre-fills each corp's block) plus the shared casual default the
         // blank state falls back to. Empty collection before the table exists.
-        $onboardingTemplates = \Illuminate\Support\Facades\Schema::hasTable('hr_manager_onboarding_templates')
+        $onboardingTemplates = \HrManager\Support\Schema::hasTable('hr_manager_onboarding_templates')
             ? \HrManager\Models\OnboardingTemplate::get()->keyBy('corporation_id')
             : collect();
         $onboardingDefaultBody = (string) trans('hr-manager::onboarding.default_body');
@@ -100,7 +102,7 @@ class SettingsController extends Controller
         // no roster can never produce an onboarding welcome anyway.
         $onboardingCorps = $corporations;
         foreach (['corporation_members', 'corporation_member_trackings'] as $rosterTable) {
-            if (!\Illuminate\Support\Facades\Schema::hasTable($rosterTable)) {
+            if (!\HrManager\Support\Schema::hasTable($rosterTable)) {
                 continue;
             }
             $trackedIds = \Illuminate\Support\Facades\DB::table($rosterTable)
@@ -121,7 +123,7 @@ class SettingsController extends Controller
         // things and easy to confuse, so the tab states the delivery side
         // outright rather than leaving "why did nothing arrive?" to guesswork.
         $onboardingCoveredCorps = [];
-        if (\Illuminate\Support\Facades\Schema::hasColumn('hr_manager_webhook_configurations', 'notify_onboarding_welcome')) {
+        if (\HrManager\Support\Schema::hasColumn('hr_manager_webhook_configurations', 'notify_onboarding_welcome')) {
             $hooks = WebhookConfiguration::where('is_enabled', true)
                 ->where('notify_onboarding_welcome', true)
                 ->get(['corporation_id']);
@@ -161,6 +163,7 @@ class SettingsController extends Controller
                     ['key' => 'notify_status_change',         'label' => trans('hr-manager::settings.notify_status_change')],
                     ['key' => 'notify_flagged_applicant',     'label' => trans('hr-manager::settings.notify_flagged_applicant')],
                     ['key' => 'notify_handler_note',          'label' => trans('hr-manager::settings.notify_handler_note')],
+                    ['key' => 'notify_handler_status',        'label' => trans('hr-manager::settings.notify_handler_status')],
                 ],
             ],
             'retention' => [
@@ -175,6 +178,9 @@ class SettingsController extends Controller
                     ['key' => 'notify_purge_personal',         'label' => trans('hr-manager::settings.notify_purge_personal')],
                     ['key' => 'notify_status_cleared',         'label' => trans('hr-manager::settings.notify_status_cleared')],
                     ['key' => 'notify_token_revoked',         'label' => trans('hr-manager::settings.notify_token_revoked')],
+                    ['key' => 'notify_hostile_transfer',      'label' => trans('hr-manager::settings.notify_hostile_transfer')],
+                    ['key' => 'notify_ship_contract',         'label' => trans('hr-manager::settings.notify_ship_contract')],
+                    ['key' => 'notify_blacklist_proposed',    'label' => trans('hr-manager::settings.notify_blacklist_proposed')],
                     ['key' => 'notify_token_coverage',        'label' => trans('hr-manager::settings.notify_token_coverage')],
                 ],
             ],
@@ -194,6 +200,22 @@ class SettingsController extends Controller
                     ['key' => 'notify_wallet_stalled',            'label' => trans('hr-manager::settings.notify_wallet_stalled')],
                     ['key' => 'notify_wallet_compliance_dropped', 'label' => trans('hr-manager::settings.notify_wallet_compliance_dropped')],
                     ['key' => 'notify_wallet_milestone',          'label' => trans('hr-manager::settings.notify_wallet_milestone')],
+                ],
+            ],
+            'surveys' => [
+                'label' => trans('hr-manager::settings.routing_group_surveys'),
+                'items' => [
+                    ['key' => 'notify_survey_opened', 'label' => trans('hr-manager::settings.notify_survey_opened')],
+                    ['key' => 'notify_survey_closed', 'label' => trans('hr-manager::settings.notify_survey_closed')],
+                ],
+            ],
+            'reports' => [
+                'label' => trans('hr-manager::settings.routing_group_reports'),
+                'items' => [
+                    ['key' => 'notify_issue_reported',    'label' => trans('hr-manager::settings.notify_issue_reported')],
+                    ['key' => 'notify_technical_reported', 'label' => trans('hr-manager::settings.notify_technical_reported')],
+                    ['key' => 'notify_incident_reported', 'label' => trans('hr-manager::settings.notify_incident_reported')],
+                    ['key' => 'notify_alt_requested',     'label' => trans('hr-manager::settings.notify_alt_requested')],
                 ],
             ],
         ];
@@ -255,28 +277,32 @@ class SettingsController extends Controller
             'summary'         => $standingsAdmin->summary(),
         ];
 
-        // Donation flags: member ISK transfers to entities the standings rate
-        // badly. Counts read from the flags table rather than recomputed.
+        $shipSvc = app(\HrManager\Services\ShipContractService::class);
+        $shipSettings = ['enabled' => $shipSvc->isEnabled(), 'kinds' => $shipSvc->kinds(), 'rule' => $shipSvc->rule()];
+
+        // ISK transfer flags: ISK between members and hostile entities. Counts read from the flags table rather than recomputed.
         $donationSvc = app(\HrManager\Services\DonationScanService::class);
         $donationSettings = [
             'enabled'      => $donationSvc->isEnabled(),
             'floor_neutral' => $donationSvc->floorNeutral(),
             'floor_suspect' => $donationSvc->floorSuspect(),
             'max_standing' => $donationSvc->maxStanding(),
+            'scope'        => $donationSvc->scope(),
+            'excluded'     => $donationSvc->excluded(),
             'suspect'      => 0,
             'neutral'      => 0,
             'last_scan'    => null,
             'pending'      => 0,
         ];
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_donation_flags')) {
+        if (\HrManager\Support\Schema::hasTable('hr_manager_donation_flags')) {
             $tierCounts = \HrManager\Models\DonationFlag::selectRaw('tier, COUNT(*) as c')
                 ->groupBy('tier')->pluck('c', 'tier')->toArray();
             $donationSettings['suspect'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_SUSPECT] ?? 0);
             $donationSettings['neutral'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_NEUTRAL] ?? 0);
         }
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_donation_scan_state')) {
+        if (\HrManager\Support\Schema::hasTable('hr_manager_donation_scan_state')) {
             $donationSettings['last_scan'] = \Illuminate\Support\Facades\DB::table('hr_manager_donation_scan_state')
                 ->max('scanned_at');
             // Characters whose first full pass has not finished yet, so a
@@ -300,6 +326,8 @@ class SettingsController extends Controller
         $tokenRequiredProfile = $tokenHealthSvc->requiredProfileName();
         $tokenReqStale        = $tokenHealthSvc->requirementStale();
         $tokenRequiredScopes  = $tokenHealthSvc->requiredScopes();
+        $tokenTracked         = $tokenHealthSvc->trackedProfileNames();
+        $pluginScopes         = $tokenHealthSvc->pluginScopes();
 
         // Purge squad cleanup: opt-in toggle + timing + the never-touch
         // exclusions list, plus every squad on the install for the picker.
@@ -342,7 +370,7 @@ class SettingsController extends Controller
             $trackingSvc = app(\HrManager\Services\ActivityTrackingService::class);
             $activityTracking = [
                 'eve_enabled'        => app(\HrManager\Services\EveSessionService::class)->isEnabled(),
-                'eve_available'      => \Illuminate\Support\Facades\Schema::hasTable('character_onlines'),
+                'eve_available'      => \HrManager\Support\Schema::hasTable('character_onlines'),
                 'voice_enabled'      => $trackingSvc->voiceEnabled(),
                 'voice_classifier'   => $trackingSvc->voiceClassifierEnabled(),
                 'interval'           => $trackingSvc->interval(),
@@ -356,7 +384,10 @@ class SettingsController extends Controller
             \Illuminate\Support\Facades\Log::warning('[HR Manager] activity tracking settings could not load: ' . $e->getMessage());
         }
 
+        $memberFigures = app(\HrManager\Services\CorpFiguresService::class)->choices();
+
         return view('hr-manager::settings.index', compact(
+            'memberFigures',
             'activityTracking',
             'settings', 'webhooks', 'corporations',
             'discordRoles', 'discordRolesProvider', 'discordRoleMap',
@@ -365,8 +396,8 @@ class SettingsController extends Controller
             'accessSettings', 'connectorAccessSettings',
             'ssoProfiles', 'ssoSelectedProfile', 'ssoAnalysis', 'ssoScopesLost',
             'allianceTaxExemptText', 'allianceTaxExemptNames',
-            'assessmentCriteria', 'assessmentDefaults', 'standingsSettings', 'donationSettings', 'purgeSquads',
-            'tokenRequiredProfile', 'tokenReqStale', 'tokenRequiredScopes',
+            'assessmentCriteria', 'assessmentDefaults', 'standingsSettings', 'donationSettings', 'shipSettings', 'purgeSquads',
+            'tokenRequiredProfile', 'tokenReqStale', 'tokenRequiredScopes', 'tokenTracked', 'pluginScopes',
             'buybackProgrammes', 'buybackTiers', 'walletAlertRepeatHours', 'inactiveDirectorRepeatDays',
             'notifStates', 'connectorAvailable',
             'onboardingTemplates', 'onboardingDefaultBody', 'onboardingCoveredCorps', 'onboardingCorps'
@@ -430,6 +461,8 @@ class SettingsController extends Controller
     {
         // Set when a save invalidates already-scanned donation results.
         $rebuilt = false;
+        // Lines of the exclusion list nobody could be found for.
+        $unknown = [];
 
         $request->validate([
             'stale_days'              => 'nullable|integer|min:1|max:365',
@@ -465,10 +498,18 @@ class SettingsController extends Controller
             'onboarding_body'                   => 'nullable|array',
             'onboarding_roles'                  => 'nullable|array',
             'onboarding_corp_enabled'           => 'nullable|array',
+            // How much of a corporation's own year its members see
+            'corp_figures'                      => 'nullable|array',
+            // Days before an alt adds to a vote, and whether alts need a request
+            'survey_alt_days'                   => 'nullable|array',
+            'survey_alt_days.*'                 => 'nullable|integer|min:0|max:' . \HrManager\Services\VoteValueService::ALT_DAYS_TO,
+            'alt_request_expected'              => 'nullable|array',
             // Recruitment SSO scope profile (free string; self-heals to
             // default if it names a profile that no longer exists)
             'recruitment_sso_profile'           => 'nullable|string|max:255',
             'token_required_profile'            => 'nullable|string|max:255',
+            'token_tracked_profiles'            => 'nullable|array',
+            'token_tracked_profiles.*'          => 'string|max:255',
             // Applicant assessment criteria (scoring thresholds)
             'assess_min_age_days'        => 'nullable|integer|min:0|max:3650',
             'assess_hopper_corps_12mo'   => 'nullable|integer|min:1|max:50',
@@ -481,10 +522,16 @@ class SettingsController extends Controller
             'assess_standings_precedence'    => 'nullable|in:corp,alliance',
             'assess_standings_seat_profile'  => 'nullable|integer|min:0',
 
-            // Donation flags
+            // ISK transfer flags
             'donation_flags_max_standing'    => 'nullable|integer|in:-10,-5',
+            'donation_flags_scope'           => 'nullable|in:rated,outside',
+            'donation_flags_excluded'        => 'nullable|string|max:20000',
             'donation_flags_floor_neutral'   => 'nullable|numeric|min:0',
             'donation_flags_floor_suspect'   => 'nullable|numeric|min:0',
+            // Forbidden ship contracts
+            'ship_flags_kinds'               => 'nullable|array',
+            'ship_flags_kinds.*'             => 'string|in:' . implode(',', array_keys(\HrManager\Services\ShipContractService::KINDS)),
+            'ship_flags_rule'                => 'nullable|in:never,alliance',
             // Purge squad cleanup
             'purge_auto_squad_removal'       => 'nullable|boolean',
             'purge_auto_squad_removal_hours' => 'nullable|integer|in:12,24',
@@ -620,6 +667,12 @@ class SettingsController extends Controller
                 trim((string) $request->input('token_required_profile', '')),
                 'string'
             );
+            app(\HrManager\Services\TokenHealthService::class)->saveTracked((array) $request->input('token_tracked_profiles', []));
+            // Corp Health keeps its figures for a few minutes, and would show
+            // the profile from before until then.
+            foreach (app(\HrManager\Services\MembershipChangeService::class)->monitoredCorporations() as $corporationId) {
+                app(\HrManager\Services\CorpStatusService::class)->bustCache($corporationId);
+            }
         }
 
         // Applicant assessment criteria (id=assessment) — the scoring
@@ -658,13 +711,13 @@ class SettingsController extends Controller
             Setting::setValue($svc::SETTING_SEAT_PROFILE, (int) $request->input('assess_standings_seat_profile', 0), 'integer');
         }
 
-        // Donation flags (id=standings, second form).
+        // ISK transfer flags (id=standings, second form).
         if ($request->has('donation_flags_form')) {
             $donSvc = app(\HrManager\Services\DonationScanService::class);
             $don    = \HrManager\Services\DonationScanService::class;
 
             // What the results were produced under, before this save.
-            $before = [$donSvc->maxStanding(), $donSvc->floorNeutral(), $donSvc->floorSuspect()];
+            $before = $donSvc->criteria();
 
             Setting::setValue($don::SETTING_ENABLED, $request->boolean('donation_flags_enabled') ? '1' : '0', 'boolean');
 
@@ -681,15 +734,30 @@ class SettingsController extends Controller
                 Setting::setValue($key, (string) $val, 'string');
             }
 
+            Setting::setValue($don::SETTING_SCOPE, $request->input('donation_flags_scope') === $don::SCOPE_OUTSIDE ? $don::SCOPE_OUTSIDE : $don::SCOPE_RATED, 'string');
+
+            $list = app(\HrManager\Services\StandingsAdminService::class)
+                ->identify((string) $request->input('donation_flags_excluded', ''), $donSvc->excluded());
+            Setting::setValue($don::SETTING_EXCLUDED, $list['entities'], 'json');
+            $unknown = $list['unresolved'];
+
             // Changing what counts invalidates what has already been counted.
             // The scan never revisits a row it declined to flag, so without
             // this the list would mix findings from the old criteria with
             // findings from the new and give no way to tell them apart.
-            $after = [$donSvc->maxStanding(), $donSvc->floorNeutral(), $donSvc->floorSuspect()];
-            if ($before !== $after && $donSvc->hasScanned()) {
+            if ($before !== $donSvc->criteria() && $donSvc->hasScanned()) {
                 $donSvc->rebuild();
                 $rebuilt = true;
             }
+        }
+
+        // Forbidden ship contracts (id=standings, third form).
+        if ($request->has('ship_flags_form')) {
+            app(\HrManager\Services\ShipContractService::class)->configure(
+                $request->boolean('ship_flags_enabled'),
+                (array) $request->input('ship_flags_kinds', []),
+                (string) $request->input('ship_flags_rule')
+            );
         }
 
         // Purge squad cleanup (id=purge-squads). Opt-in auto-removal toggle +
@@ -859,7 +927,7 @@ class SettingsController extends Controller
                 'integer'
             );
 
-            if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_onboarding_templates')) {
+            if (\HrManager\Support\Schema::hasTable('hr_manager_onboarding_templates')) {
                 $defaultBody = trim((string) trans('hr-manager::onboarding.default_body'));
                 $bodies      = (array) $request->input('onboarding_body', []);
                 $roles       = (array) $request->input('onboarding_roles', []);
@@ -921,27 +989,41 @@ class SettingsController extends Controller
             }
         }
 
+        if ($request->has('my_corp_form')) {
+            $figures = app(\HrManager\Services\CorpFiguresService::class);
+            $figures->save((array) $request->input('corp_figures', []));
+            $looksAfter = array_keys($figures->choices());
+            \HrManager\Services\VoteValueService::saveAltDays((array) $request->input('survey_alt_days', []), $looksAfter);
+            \HrManager\Services\AltJoinService::saveExpected((array) $request->input('alt_request_expected', []), $looksAfter);
+        }
+
         $tab = match (true) {
             $request->has('activity_tracking_form')    => 'activity-tracking',
             $request->has('general_form')              => 'general',
             $request->has('features_form')             => 'features',
             $request->has('purge_squads_form')         => 'purge-squads',
+            $request->has('my_corp_form')              => 'my-corp',
             $request->has('access_settings_form'),
             $request->has('connector_access_form')     => 'recruiter-access',
             $request->has('sso_settings_form'),
             $request->has('token_req_form')            => 'sso',
             $request->has('assessment_criteria_form')   => 'assessment',
             $request->has('standings_form'),
-            $request->has('donation_flags_form')       => 'standings',
+            $request->has('donation_flags_form'),
+            $request->has('ship_flags_form')           => 'standings',
             $request->has('wallet_alerts_form')        => 'webhooks',
             $request->has('notifications_form')        => 'notifications',
             $request->has('onboarding_form')           => 'onboarding',
             default                                    => null,
         };
 
-        return $this->backToSettingsTab($tab)
+        $back = $this->backToSettingsTab($tab)
             ->with('success', trans('hr-manager::settings.settings_saved')
                 . ($rebuilt ? ' ' . trans('hr-manager::settings.don_rebuilt') : ''));
+
+        return $unknown === []
+            ? $back
+            : $back->with('error', trans('hr-manager::settings.don_excluded_unknown', ['names' => implode(', ', $unknown)]));
     }
 
     /**
@@ -971,6 +1053,7 @@ class SettingsController extends Controller
             'notify_inactive_director'     => 'nullable|boolean',
             'notify_silent_wallet_director' => 'nullable|boolean',
             'notify_handler_note'          => 'nullable|boolean',
+            'notify_handler_status'        => 'nullable|boolean',
             'notify_dead_weight'           => 'nullable|boolean',
             'notify_purge_reminder'        => 'nullable|boolean',
             'notify_loa_marked'            => 'nullable|boolean',
@@ -984,6 +1067,15 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => 'nullable|boolean',
             'notify_member_joined'         => 'nullable|boolean',
             'notify_member_left'           => 'nullable|boolean',
+            'notify_survey_opened'         => 'nullable|boolean',
+            'notify_survey_closed'         => 'nullable|boolean',
+            'notify_issue_reported'        => 'nullable|boolean',
+            'notify_technical_reported'    => 'nullable|boolean',
+            'notify_incident_reported'     => 'nullable|boolean',
+            'notify_alt_requested'         => 'nullable|boolean',
+            'notify_hostile_transfer'      => 'nullable|boolean',
+            'notify_ship_contract'         => 'nullable|boolean',
+            'notify_blacklist_proposed'    => 'nullable|boolean',
             'notify_join_no_application'   => 'nullable|boolean',
             'notify_member_unregistered'   => 'nullable|boolean',
             'notify_onboarding_welcome'    => 'nullable|boolean',
@@ -1009,6 +1101,7 @@ class SettingsController extends Controller
             'notify_inactive_director'     => (bool) $request->input('notify_inactive_director', false),
             'notify_silent_wallet_director' => (bool) $request->input('notify_silent_wallet_director', false),
             'notify_handler_note'          => (bool) $request->input('notify_handler_note', false),
+            'notify_handler_status'        => (bool) $request->input('notify_handler_status', false),
             'notify_dead_weight'           => (bool) $request->input('notify_dead_weight', false),
             'notify_purge_reminder'        => (bool) $request->input('notify_purge_reminder', false),
             'notify_loa_marked'            => (bool) $request->input('notify_loa_marked', false),
@@ -1022,6 +1115,15 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => (bool) $request->input('notify_wallet_milestone', false),
             'notify_member_joined'         => (bool) $request->input('notify_member_joined', false),
             'notify_member_left'           => (bool) $request->input('notify_member_left', false),
+            'notify_survey_opened'         => (bool) $request->input('notify_survey_opened', false),
+            'notify_survey_closed'         => (bool) $request->input('notify_survey_closed', false),
+            'notify_issue_reported'        => (bool) $request->input('notify_issue_reported', false),
+            'notify_technical_reported'    => (bool) $request->input('notify_technical_reported', false),
+            'notify_incident_reported'     => (bool) $request->input('notify_incident_reported', false),
+            'notify_alt_requested'         => (bool) $request->input('notify_alt_requested', false),
+            'notify_hostile_transfer'      => (bool) $request->input('notify_hostile_transfer', false),
+            'notify_ship_contract'         => (bool) $request->input('notify_ship_contract', false),
+            'notify_blacklist_proposed'    => (bool) $request->input('notify_blacklist_proposed', false),
             'notify_join_no_application'   => (bool) $request->input('notify_join_no_application', false),
             'notify_member_unregistered'   => (bool) $request->input('notify_member_unregistered', false),
             'notify_onboarding_welcome'    => (bool) $request->input('notify_onboarding_welcome', false),
@@ -1050,6 +1152,7 @@ class SettingsController extends Controller
             'notify_inactive_director'     => 'nullable|boolean',
             'notify_silent_wallet_director' => 'nullable|boolean',
             'notify_handler_note'          => 'nullable|boolean',
+            'notify_handler_status'        => 'nullable|boolean',
             'notify_dead_weight'           => 'nullable|boolean',
             'notify_purge_reminder'        => 'nullable|boolean',
             'notify_loa_marked'            => 'nullable|boolean',
@@ -1063,6 +1166,15 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => 'nullable|boolean',
             'notify_member_joined'         => 'nullable|boolean',
             'notify_member_left'           => 'nullable|boolean',
+            'notify_survey_opened'         => 'nullable|boolean',
+            'notify_survey_closed'         => 'nullable|boolean',
+            'notify_issue_reported'        => 'nullable|boolean',
+            'notify_technical_reported'    => 'nullable|boolean',
+            'notify_incident_reported'     => 'nullable|boolean',
+            'notify_alt_requested'         => 'nullable|boolean',
+            'notify_hostile_transfer'      => 'nullable|boolean',
+            'notify_ship_contract'         => 'nullable|boolean',
+            'notify_blacklist_proposed'    => 'nullable|boolean',
             'notify_join_no_application'   => 'nullable|boolean',
             'notify_member_unregistered'   => 'nullable|boolean',
             'notify_onboarding_welcome'    => 'nullable|boolean',
@@ -1092,6 +1204,7 @@ class SettingsController extends Controller
             'notify_inactive_director'     => (bool) $request->input('notify_inactive_director', false),
             'notify_silent_wallet_director' => (bool) $request->input('notify_silent_wallet_director', false),
             'notify_handler_note'          => (bool) $request->input('notify_handler_note', false),
+            'notify_handler_status'        => (bool) $request->input('notify_handler_status', false),
             'notify_dead_weight'           => (bool) $request->input('notify_dead_weight', false),
             'notify_purge_reminder'        => (bool) $request->input('notify_purge_reminder', false),
             'notify_loa_marked'            => (bool) $request->input('notify_loa_marked', false),
@@ -1105,6 +1218,15 @@ class SettingsController extends Controller
             'notify_wallet_milestone'      => (bool) $request->input('notify_wallet_milestone', false),
             'notify_member_joined'         => (bool) $request->input('notify_member_joined', false),
             'notify_member_left'           => (bool) $request->input('notify_member_left', false),
+            'notify_survey_opened'         => (bool) $request->input('notify_survey_opened', false),
+            'notify_survey_closed'         => (bool) $request->input('notify_survey_closed', false),
+            'notify_issue_reported'        => (bool) $request->input('notify_issue_reported', false),
+            'notify_technical_reported'    => (bool) $request->input('notify_technical_reported', false),
+            'notify_incident_reported'     => (bool) $request->input('notify_incident_reported', false),
+            'notify_alt_requested'         => (bool) $request->input('notify_alt_requested', false),
+            'notify_hostile_transfer'      => (bool) $request->input('notify_hostile_transfer', false),
+            'notify_ship_contract'         => (bool) $request->input('notify_ship_contract', false),
+            'notify_blacklist_proposed'    => (bool) $request->input('notify_blacklist_proposed', false),
             'notify_join_no_application'   => (bool) $request->input('notify_join_no_application', false),
             'notify_member_unregistered'   => (bool) $request->input('notify_member_unregistered', false),
             'notify_onboarding_welcome'    => (bool) $request->input('notify_onboarding_welcome', false),

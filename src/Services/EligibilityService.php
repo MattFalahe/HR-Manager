@@ -321,7 +321,7 @@ class EligibilityService
     private function seatConnectorLinked(int $userId): bool
     {
         try {
-            if (!\Illuminate\Support\Facades\Schema::hasTable('seat_connector_users')) {
+            if (!\HrManager\Support\Schema::hasTable('seat_connector_users')) {
                 return false;
             }
             return DB::table('seat_connector_users')

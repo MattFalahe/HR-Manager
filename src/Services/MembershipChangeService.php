@@ -9,7 +9,7 @@ use HrManager\Models\MembershipEvent;
 use HrManager\Models\PlayerStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Detects corp membership changes by diffing SeAT's live roster against HR's
@@ -23,11 +23,15 @@ use Illuminate\Support\Facades\Schema;
  * Join classification (in precedence order):
  *   - known_alt      — the same account already has a character in the corp
  *                      (an existing member added an alt). NOT a security flag.
+ *   - alt_no_request — the same, in a corp HR is used for, and nobody is on
+ *                      record as inviting it: no alt request marked as sent and
+ *                      no application of its own. Waits on Alt Invites.
  *   - applied        — a valid (non-rejected / non-withdrawn) HR application
  *                      exists for the character or the account.
  *   - no_application — a NEW person with no valid application (the security flag).
  *
- * known_alt + applied route to notify_member_joined (the message names the main);
+ * known_alt, alt_no_request + applied route to notify_member_joined (the message
+ * names the main, and who invited it or that nobody knows);
  * no_application routes to notify_join_no_application; leaves route to
  * notify_member_left. Each change fires exactly one category, so an "all
  * changes" channel just enables all three with no double-send.
@@ -248,16 +252,51 @@ class MembershipChangeService
                     ->map(fn ($c) => (int) $c)->all());
             }
         }
-        if (Schema::hasTable('hr_manager_player_status')) {
-            // Set by a person. The token watchdog flags accounts in whatever
-            // corp they are in, and that does not make it one HR looks after.
-            $ids = array_merge($ids, DB::table('hr_manager_player_status')
-                ->where('status_set_by', '>', 0)
-                ->distinct()->pluck('corporation_id')->map(fn ($c) => (int) $c)->all());
+
+        return $this->playerCorporations(array_merge($ids, $this->corporationsWithAStatusSetByHand()));
+    }
+
+    /**
+     * The corps somebody runs HR for: one with a recruitment page, a webhook,
+     * or somebody put on leave or up for purge in it.
+     *
+     * Narrower than monitoredCorporations(), which follows every corp SeAT has
+     * a member list for. A list is there as soon as one director adds a key,
+     * and says nothing about whether anybody here looks after that corp.
+     *
+     * @return array<int>
+     */
+    public function corporationsInUse(): array
+    {
+        $ids = $this->corporationsWithAStatusSetByHand();
+        foreach (['hr_manager_recruitment_landings', 'hr_manager_webhook_configurations'] as $table) {
+            if (Schema::hasTable($table)) {
+                $ids = array_merge($ids, DB::table($table)->distinct()->pluck('corporation_id')->all());
+            }
         }
 
-        // NPC corps have no membership to manage.
-        $ids = array_filter($ids, fn (int $id) => $id > 0 && ($id < 1000000 || $id >= 2000000));
+        return $this->playerCorporations($ids);
+    }
+
+    /**
+     * Set by a person. The token watchdog flags accounts in whatever corp they
+     * are in, and that does not make it one HR looks after.
+     */
+    private function corporationsWithAStatusSetByHand(): array
+    {
+        if (!Schema::hasTable('hr_manager_player_status')) {
+            return [];
+        }
+
+        return DB::table('hr_manager_player_status')
+            ->where('status_set_by', '>', 0)
+            ->distinct()->pluck('corporation_id')->all();
+    }
+
+    /** NPC corps have no membership to manage, and a webhook for every corp names none. */
+    private function playerCorporations(array $ids): array
+    {
+        $ids = array_filter(array_map('intval', $ids), fn (int $id) => $id > 0 && ($id < 1000000 || $id >= 2000000));
 
         return array_values(array_unique($ids));
     }
@@ -368,10 +407,18 @@ class MembershipChangeService
                 ->orderBy('first_seen_at')->get()
             : collect();
 
+        // Who looked at a flagged join, by the main character of their account.
+        $reviewers = [];
+        $by = $recent->pluck('reviewed_by')->filter()->map(fn ($u) => (int) $u)->unique()->values()->all();
+        if (!empty($by)) {
+            $reviewers = array_map('intval', array_filter(DB::table('users')->whereIn('id', $by)->pluck('main_character_id', 'id')->all()));
+        }
+
         $ids = $recent->pluck('character_id')
             ->merge($recent->pluck('main_character_id'))
             ->merge($queue->pluck('character_id'))
             ->merge($queue->pluck('main_character_id'))
+            ->merge($reviewers)
             ->merge($pending->pluck('character_id'))
             ->filter()->map(fn ($c) => (int) $c)->unique()->all();
 
@@ -383,6 +430,8 @@ class MembershipChangeService
             'pending'       => $pending,
             'pending_count' => $pending->count(),
             'names'         => $this->characterNames($ids),
+            'reviewers'     => $reviewers,
+            'alts_waiting'  => app(AltJoinService::class)->waiting([$corporationId]),
             'recent_days'   => $recentDays,
         ];
     }
@@ -428,7 +477,7 @@ class MembershipChangeService
         // including one whose own token is gone.
         foreach ($this->presence->linkedCharacterIds($userId) as $altId) {
             if ($altId !== $charId && isset($knownSet[$altId])) {
-                return ['type' => 'known_alt', 'main_character_id' => $mainId];
+                return $this->classifyAlt($corporationId, $charId, $mainId);
             }
         }
 
@@ -437,6 +486,32 @@ class MembershipChangeService
         }
 
         return ['type' => 'no_application', 'main_character_id' => $mainId];
+    }
+
+    /**
+     * A member's alt, with what is on record about its invite. Only in a corp
+     * somebody runs HR for: in the ones members keep alts in, nobody would be
+     * there to say who let it in.
+     */
+    private function classifyAlt(int $corporationId, int $charId, ?int $mainId): array
+    {
+        $plain = ['type' => MembershipEvent::CLASS_KNOWN_ALT, 'main_character_id' => $mainId];
+        try {
+            $joins = app(AltJoinService::class);
+            if (!$joins->available() || !AltJoinService::expected($corporationId) || !in_array($corporationId, $this->corporationsInUse(), true)) {
+                return $plain;
+            }
+            $invite = $joins->onRecord($corporationId, $charId);
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] looking up the invite of an alt failed: ' . $e->getMessage());
+
+            return $plain;
+        }
+        if (!in_array($invite['how'], AltJoinService::SETTLED, true)) {
+            $plain['type'] = MembershipEvent::CLASS_ALT_NO_REQUEST;
+        }
+
+        return $plain + ['invite' => $invite];
     }
 
     private function dispatchJoin(int $corporationId, int $charId, array $cls): void
@@ -450,7 +525,7 @@ class MembershipChangeService
             } elseif ($cls['type'] === 'no_application') {
                 $this->notifications->notifyJoinNoApplication($corporationId, $charId, $cls['main_character_id']);
             } else {
-                $this->notifications->notifyMemberJoined($corporationId, $charId, $cls['type'], $cls['main_character_id']);
+                $this->notifications->notifyMemberJoined($corporationId, $charId, $cls['type'], $cls['main_character_id'], $cls['invite'] ?? null);
             }
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] membership join notify failed: ' . $e->getMessage());
@@ -458,7 +533,7 @@ class MembershipChangeService
 
         // Queue an onboarding welcome for a genuinely NEW person: an applicant or
         // a join-without-application, both of which are a registered account newly
-        // in the corp. Skip known_alt (an existing member's alt) and unregistered
+        // in the corp. Skip an existing member's alt, invited or not, and unregistered
         // (no account to reach). The service dedups to one welcome per account.
         if (in_array($cls['type'], ['applied', 'no_application'], true)) {
             $userId = $this->userIdForCharacter($charId);

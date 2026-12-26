@@ -99,7 +99,7 @@
         ];
         $missing = [];
         foreach ($checked as $table => $label) {
-            if (!\Illuminate\Support\Facades\Schema::hasTable($table)) {
+            if (!\HrManager\Support\Schema::hasTable($table)) {
                 $missing[$table] = $label;
             }
         }
