@@ -5,6 +5,7 @@ namespace HrManager\Services;
 use Carbon\Carbon;
 use HrManager\Models\MemberHistoryEvent;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -77,14 +78,51 @@ class HistoryEventService
      */
     public function timelineForPlayer(int $userId, array $characterIds, int $limit = 200): \Illuminate\Database\Eloquent\Collection
     {
-        return MemberHistoryEvent::where(function ($q) use ($userId, $characterIds) {
-            $q->where('user_id', $userId);
-            if (!empty($characterIds)) {
-                $q->orWhereIn('character_id', $characterIds);
-            }
-        })
-            ->orderBy('occurred_at', 'desc')
+        return $this->load(
+            $this->newest('user_id', [$userId], $limit) + $this->newest('character_id', $characterIds, $limit),
+            $limit
+        );
+    }
+
+    /** The newest events about any of these characters, newest first. */
+    public function timelineForCharacters(array $characterIds, int $limit): \Illuminate\Database\Eloquent\Collection
+    {
+        return $this->load($this->newest('character_id', $characterIds, $limit), $limit);
+    }
+
+    /**
+     * Ids of the newest events, with when each happened. Asked apart for the
+     * account and for its characters, because each has an index with the time in
+     * it that answers this without opening a row. Asked for both at once, every
+     * event either ever had is read and sorted, and a few alts with an empty
+     * wallet add up to thousands.
+     *
+     * @return array<int, string>
+     */
+    private function newest(string $column, array $ids, int $limit): array
+    {
+        if (empty($ids)) {
+            return [];
+        }
+
+        return DB::table('hr_manager_member_history_events')
+            ->whereIn($column, $ids)
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
             ->limit($limit)
+            ->pluck('occurred_at', 'id')
+            ->all();
+    }
+
+    /** @param array<int, string> $times when each event happened, by id */
+    private function load(array $times, int $limit): \Illuminate\Database\Eloquent\Collection
+    {
+        $ids = array_keys($times);
+        usort($ids, fn ($a, $b) => [$times[$b], $b] <=> [$times[$a], $a]);
+
+        return MemberHistoryEvent::whereIn('id', array_slice($ids, 0, $limit))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
             ->get();
     }
 }

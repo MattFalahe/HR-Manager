@@ -2,9 +2,10 @@
 
 namespace HrManager\Console\Commands;
 
+use HrManager\Http\Controllers\DiagnosticController;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 class DiagnoseCommand extends Command
 {
@@ -40,11 +41,15 @@ class DiagnoseCommand extends Command
         // --- Blueprint Manager (blueprint panels + engagement signal) ---
         'blueprint-manager:blueprint.getCharacterStats',
         'blueprint-manager:blueprint.getCorpSummary',
+        // --- Mining Manager (moon box on the player page) ---
+        'mining-manager:mining.getCharacterMoonMining',
         // --- Structure Manager (Corp Health Structure Compliance tab) ---
         'structure-manager:compliance.getForCorporation',
         // --- Ratting Manager 1.0.1 and newer (Activity breakdown, Ratters count) ---
         'ratting-manager:ratting.getCharacterSummaries',
         'ratting-manager:ratting.getCorpRatters',
+        // --- Ratting Manager 1.0.2 and newer (months on My Corp) ---
+        'ratting-manager:ratting.getCharacterMonths',
     ];
 
     /**
@@ -145,40 +150,7 @@ class DiagnoseCommand extends Command
     private function checkDatabaseTables(): void
     {
         $this->info('Database Tables:');
-        $tables = [
-            'hr_manager_settings',
-            'hr_manager_webhook_configurations',
-            'hr_manager_form_templates',
-            'hr_manager_form_template_questions',
-            'hr_manager_applications',
-            'hr_manager_application_answers',
-            'hr_manager_application_status_history',
-            'hr_manager_notes',
-            'hr_manager_member_assessments',
-            'hr_manager_role_tier_mappings',
-            'hr_manager_player_status',
-            'hr_manager_member_history_events',
-            'hr_manager_player_classifications',
-            'hr_manager_purge_reminders',
-            'hr_manager_recruitment_landings',
-            'hr_manager_recruitment_views',
-            // Post-v1.0.0 additions
-            'hr_manager_watchlist_entries',
-            'hr_manager_watchlist_detections',
-            'hr_manager_intel_notes',
-            'hr_manager_player_identities',
-            'hr_manager_character_identity_mappings',
-            'hr_manager_recruiter_access_grants',
-            'hr_manager_applicant_connector_grants',
-            'hr_manager_wallet_alert_state',
-            'hr_manager_fc_activity',
-            'hr_manager_audit_log',
-            'hr_manager_standings',
-            'hr_manager_donation_flags',
-            'hr_manager_donation_scan_state',
-        ];
-
-        foreach ($tables as $table) {
+        foreach (DiagnosticController::HR_TABLES as $table) {
             $exists = Schema::hasTable($table);
             $count = $exists ? DB::table($table)->count() : 'N/A';
             $status = $exists ? '<fg=green>OK</>' : '<fg=red>MISSING</>';

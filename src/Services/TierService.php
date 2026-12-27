@@ -6,7 +6,7 @@ use HrManager\Models\RoleTierMapping;
 use HrManager\Models\Setting;
 use HrManager\Support\TierLevel;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Resolves a SeAT user's effective activity tier given their Discord roles

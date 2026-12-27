@@ -13,7 +13,7 @@
 return [
 
     'general' => [
-        'version'        => '1.0.2',
+        'version'        => '1.1.0',
         'author'         => 'Matt Falahe',
         'corporation_id' => null,
     ],

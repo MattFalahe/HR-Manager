@@ -20,6 +20,7 @@ class WebhookConfiguration extends Model
         'notify_inactive_director',
         'notify_silent_wallet_director',
         'notify_handler_note',
+        'notify_handler_status',
         'notify_dead_weight',
         'notify_purge_reminder',
         'notify_player_status',
@@ -34,6 +35,15 @@ class WebhookConfiguration extends Model
         'notify_wallet_milestone',
         'notify_member_joined',
         'notify_member_left',
+        'notify_survey_opened',
+        'notify_survey_closed',
+        'notify_issue_reported',
+        'notify_technical_reported',
+        'notify_incident_reported',
+        'notify_alt_requested',
+        'notify_hostile_transfer',
+        'notify_ship_contract',
+        'notify_blacklist_proposed',
         'notify_join_no_application',
         'notify_member_unregistered',
         'notify_onboarding_welcome',
@@ -59,6 +69,7 @@ class WebhookConfiguration extends Model
         'notify_inactive_director'      => 'boolean',
         'notify_silent_wallet_director' => 'boolean',
         'notify_handler_note'           => 'boolean',
+        'notify_handler_status'         => 'boolean',
         'notify_dead_weight'            => 'boolean',
         'notify_purge_reminder'         => 'boolean',
         'notify_player_status'          => 'boolean',
@@ -73,6 +84,17 @@ class WebhookConfiguration extends Model
         'notify_wallet_milestone'       => 'boolean',
         'notify_member_joined'          => 'boolean',
         'notify_member_left'            => 'boolean',
+        'notify_survey_opened'          => 'boolean',
+        'notify_survey_closed'          => 'boolean',
+        'notify_issue_reported'         => 'boolean',
+        'notify_technical_reported'     => 'boolean',
+        'notify_incident_reported'      => 'boolean',
+        'notify_alt_requested'          => 'boolean',
+        'notify_hostile_transfer'       => 'boolean',
+        'hostile_transfer_since'        => 'datetime',
+        'notify_ship_contract'          => 'boolean',
+        'notify_blacklist_proposed'     => 'boolean',
+        'ship_contract_since'           => 'datetime',
         'notify_join_no_application'    => 'boolean',
         'notify_member_unregistered'    => 'boolean',
         'notify_onboarding_welcome'     => 'boolean',
@@ -80,6 +102,25 @@ class WebhookConfiguration extends Model
         'last_success_at'               => 'datetime',
         'last_failure_at'               => 'datetime',
     ];
+
+    /**
+     * Stamp when this webhook starts listening for ISK transfers, wherever it
+     * is switched on from. Pointing it at another corp starts it over: that
+     * corp's transfers from before are no more news than any others.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $webhook) {
+            if ($webhook->notify_hostile_transfer && $webhook->is_enabled
+                && $webhook->isDirty(['notify_hostile_transfer', 'is_enabled', 'corporation_id'])) {
+                $webhook->hostile_transfer_since = now();
+            }
+            if ($webhook->notify_ship_contract && $webhook->is_enabled
+                && $webhook->isDirty(['notify_ship_contract', 'is_enabled', 'corporation_id'])) {
+                $webhook->ship_contract_since = now();
+            }
+        });
+    }
 
     public function scopeEnabled($query)
     {

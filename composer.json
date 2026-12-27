@@ -1,6 +1,6 @@
 {
   "name": "mattfalahe/hr-manager",
-  "description": "HR Manager - Two Faces - The new era of recruitment for SeAT. A public recruitment funnel for applicants and a director-side assessment console for tracking member health, classifying activity, and running purge workflows. Pure consumer of SeAT-synced data and Manager Core EventBus / PluginBridge - no ESI calls of its own.",
+  "description": "HR Manager - Two Faces - The new era of recruitment and corporation management for SeAT. For the corporation: public recruitment pages, applications with background checks, Corp Health, purge workflow and surveys. For its members: My Corp, a page of their own with their activity and years in the corp, reports to HR and invites for their alts.",
   "type": "seat-plugin",
   "keywords": [
     "seat",

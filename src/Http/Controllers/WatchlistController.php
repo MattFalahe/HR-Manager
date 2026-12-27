@@ -3,16 +3,18 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
-use HrManager\Models\MemberHistoryEvent;
+use HrManager\Models\BlacklistProposal;
 use HrManager\Models\WatchlistEntry;
 use HrManager\Services\AuditService;
+use HrManager\Services\BlacklistProposalService;
+use HrManager\Services\HistoryEventService;
 use HrManager\Services\IntelService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\WatchlistService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 class WatchlistController extends Controller
@@ -21,7 +23,17 @@ class WatchlistController extends Controller
 
     public function index(Request $request)
     {
+        // Somebody can decide proposals without being a recruiter, and then
+        // the proposals are all there is for them here.
+        $recruiter = auth()->user()->can('hr-manager.recruiter');
+        abort_unless($recruiter || BlacklistProposalService::mayDecide(auth()->user()), 403);
+
         $allowedCorps = $this->getAllowedCorpIds();
+        $tabs = $this->tabs($allowedCorps, $recruiter);
+        if (array_key_exists('proposals', $tabs) && (!$recruiter || $request->input('list_type') === 'proposals')) {
+            return $this->proposals($request, $tabs);
+        }
+        abort_unless($recruiter, 503, 'The blacklist proposal table is missing: restart SeAT to run the pending migration.');
 
         // List filter: blacklist / whitelist / cleared.
         $listType = $request->input('list_type', WatchlistEntry::TYPE_BLACKLIST);
@@ -42,7 +54,7 @@ class WatchlistController extends Controller
         // Scope visibility: viewer must have access to the scope corp,
         // be in the scope alliance, or it's global.
         if ($allowedCorps !== null) {
-            $allowedAlliances = !empty($allowedCorps) && \Illuminate\Support\Facades\Schema::hasTable('corporation_infos')
+            $allowedAlliances = !empty($allowedCorps) && \HrManager\Support\Schema::hasTable('corporation_infos')
                 ? \Illuminate\Support\Facades\DB::table('corporation_infos')
                     ->whereIn('corporation_id', $allowedCorps)
                     ->whereNotNull('alliance_id')
@@ -95,26 +107,8 @@ class WatchlistController extends Controller
             ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')->toArray()
             : [];
 
-        // Headline counts — ACTIVE entries only. The badges must not count
-        // cleared entries (those live in the audit list), otherwise the
-        // blacklist/whitelist chip still reads "1" after you clear the last
-        // entry. active() adds both the status='active' and not-expired
-        // filters the list itself uses.
-        $countsQuery = WatchlistEntry::active()
-            ->selectRaw('list_type, COUNT(*) as cnt')
-            ->groupBy('list_type');
-        if ($allowedCorps !== null) {
-            $countsQuery->where(function ($q) use ($allowedCorps) {
-                $q->whereNull('scope_corporation_id')
-                  ->orWhereIn('scope_corporation_id', $allowedCorps);
-            });
-        }
-        $counts = $countsQuery->pluck('cnt', 'list_type')->toArray();
-        $blacklistCount = (int) ($counts[WatchlistEntry::TYPE_BLACKLIST] ?? 0);
-        $whitelistCount = (int) ($counts[WatchlistEntry::TYPE_WHITELIST] ?? 0);
-
         // Corporation picker for the "scope" dropdown on the add form.
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
 
         // Per-character count of ACTIVE entries across its whole account, so the
         // clear button can offer "clear all N on this account" when a spy's alts
@@ -125,7 +119,7 @@ class WatchlistController extends Controller
         // badge itself "suspected / confirmed / refuted alt of X". Keyed by
         // character id; empty before the table exists.
         $altLinks = collect();
-        if (\Illuminate\Support\Facades\Schema::hasTable('hr_manager_suspected_alt_links')) {
+        if (\HrManager\Support\Schema::hasTable('hr_manager_suspected_alt_links')) {
             $pageCharIds = collect($entries ?? [])->pluck('character_id')
                 ->merge(collect($accountGroups ?? [])->pluck('entries')->flatten(1)->pluck('character_id'))
                 ->filter()->map(function ($id) { return (int) $id; })->unique()->values()->all();
@@ -144,11 +138,101 @@ class WatchlistController extends Controller
             'groupMode',
             'listType',
             'corpNames',
-            'blacklistCount',
-            'whitelistCount',
+            'tabs',
             'corporations',
             'accountActiveCounts'
         ));
+    }
+
+    /**
+     * The lists this person can open, each with how many are on it.
+     *
+     * @return array<string, ?int> null for a tab without a number
+     */
+    private function tabs(?array $allowedCorps, bool $recruiter): array
+    {
+        $tabs = [];
+        if ($recruiter) {
+            // ACTIVE entries only. The badges must not count cleared entries
+            // (those live in the audit list), otherwise the blacklist/whitelist
+            // chip still reads "1" after you clear the last entry. active()
+            // adds both the status='active' and not-expired filters the list
+            // itself uses.
+            $countsQuery = WatchlistEntry::active()
+                ->selectRaw('list_type, COUNT(*) as cnt')
+                ->groupBy('list_type');
+            if ($allowedCorps !== null) {
+                $countsQuery->where(function ($q) use ($allowedCorps) {
+                    $q->whereNull('scope_corporation_id')
+                      ->orWhereIn('scope_corporation_id', $allowedCorps);
+                });
+            }
+            $counts = $countsQuery->pluck('cnt', 'list_type')->toArray();
+            $tabs = [
+                WatchlistEntry::TYPE_BLACKLIST => (int) ($counts[WatchlistEntry::TYPE_BLACKLIST] ?? 0),
+                WatchlistEntry::TYPE_WHITELIST => (int) ($counts[WatchlistEntry::TYPE_WHITELIST] ?? 0),
+                'cleared'                      => null,
+            ];
+        }
+
+        $proposals = app(BlacklistProposalService::class);
+        $user = auth()->user();
+        if ($proposals->available() && (BlacklistProposalService::mayPropose($user) || BlacklistProposalService::mayDecide($user))) {
+            $tabs['proposals'] = $proposals->readableBy($user, $allowedCorps)->where('status', BlacklistProposal::STATUS_WAITING)->count();
+        }
+
+        return $tabs;
+    }
+
+
+    private function proposals(Request $request, array $tabs)
+    {
+        $user = auth()->user();
+        $userId = (int) $user->id;
+        $makes = BlacklistProposalService::mayPropose($user);
+        $decides = BlacklistProposalService::mayDecide($user);
+        $service = app(BlacklistProposalService::class);
+
+        // Whoever decides starts with what waits for them. Anybody with news
+        // about their own starts where they can see it.
+        $usual = $decides && $service->unread($userId) === 0 ? 'waiting' : 'all';
+        $filter = in_array($request->query('show'), ['waiting', 'decided', 'all'], true) ? $request->query('show') : $usual;
+        $query = $service->readableBy($user, $this->getAllowedCorpIds());
+        if ($filter === 'waiting') {
+            // Whoever has waited longest comes first.
+            $query->where('status', BlacklistProposal::STATUS_WAITING)->orderBy('id');
+        } elseif ($filter === 'decided') {
+            $query->where('status', '!=', BlacklistProposal::STATUS_WAITING)->orderByDesc('id');
+        } else {
+            $query->orderByDesc('id');
+        }
+        $proposals = $query->paginate(30);
+        if ($filter !== 'waiting') {
+            $service->markRead($userId);
+        }
+
+        $characterIds = [];
+        $corporationIds = [];
+        foreach ($proposals as $p) {
+            array_push($characterIds, $p->main_character_id, $p->handled_by_character_id);
+            $corporationIds[] = $p->corporation_id;
+        }
+        $resolver = app(NameResolutionService::class);
+        $about = (int) $request->query('character');
+
+        return view('hr-manager::watchlist.proposals', [
+            'proposals'    => $proposals,
+            'filter'       => $filter,
+            'tabs'         => $tabs,
+            'listType'     => 'proposals',
+            'makes'        => $makes,
+            'decides'      => $decides,
+            'userId'       => $userId,
+            'names'        => $resolver->getCharacterNames(array_values(array_unique(array_filter($characterIds)))),
+            'corporations' => array_map(fn ($e) => $e['name'], $resolver->resolveEntityNames(array_values(array_unique(array_filter($corporationIds))))),
+            'picker'       => $makes ? $this->managedCorporations() : [],
+            'prefill'      => $makes && $about > 0 ? ($resolver->getCharacterName($about) ?? (string) $about) : '',
+        ]);
     }
 
     /**
@@ -299,10 +383,7 @@ class WatchlistController extends Controller
         // History — director-only, across the account.
         $history = collect();
         if ($isDirector && Schema::hasTable('hr_manager_member_history_events')) {
-            $history = MemberHistoryEvent::whereIn('character_id', $accountCharIds)
-                ->orderByDesc('occurred_at')
-                ->limit(50)
-                ->get();
+            $history = app(HistoryEventService::class)->timelineForCharacters($accountCharIds, 50);
         }
 
         // Nothing visible and not a contributor → 404 (mirrors intel show).
@@ -747,15 +828,5 @@ class WatchlistController extends Controller
 
         return redirect()->route('hr-manager.watchlist.index', ['list_type' => $entry->list_type])
             ->with('success', trans('hr-manager::watchlist.entry_cleared'));
-    }
-
-    private function corporationPickerOptions(?array $allowedCorps)
-    {
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowedCorps !== null) {
-            if (empty($allowedCorps)) return collect();
-            $query->whereIn('corporation_id', $allowedCorps);
-        }
-        return $query->get();
     }
 }

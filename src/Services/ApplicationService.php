@@ -178,6 +178,7 @@ class ApplicationService
 
         if ($success && $oldStatus !== null) {
             $this->safelyNotify(fn() => $this->notifications->notifyStatusChange($application, $oldStatus, $newStatus, $userId, $comment));
+            $this->safelyNotify(fn() => $this->notifications->notifyHandlerStatus($application, $oldStatus, $newStatus, $userId, $comment));
             $this->publishApplicationEvent($this->eventNameForStatus($newStatus), $application, $oldStatus, $comment);
             $this->revokeOnApplicationClose($application, $newStatus);
         }
@@ -250,6 +251,14 @@ class ApplicationService
                 $result['restored'],
                 $userId,
                 $reason
+            ));
+            $this->safelyNotify(fn() => $this->notifications->notifyHandlerStatus(
+                $application,
+                $result['voided'],
+                $result['restored'],
+                $userId,
+                $reason,
+                undone: true
             ));
         }
 
@@ -329,6 +338,7 @@ class ApplicationService
 
         if ($success && $oldStatus !== null) {
             $this->safelyNotify(fn() => $this->notifications->notifyStatusChange($application, $oldStatus, 'withdrawn', $actorUserId, $comment));
+            $this->safelyNotify(fn() => $this->notifications->notifyHandlerStatus($application, $oldStatus, 'withdrawn', null, $comment));
             $this->publishApplicationEvent('hr.application.withdrawn', $application, $oldStatus, $comment);
             $this->revokeOnApplicationClose($application, 'withdrawn');
         }

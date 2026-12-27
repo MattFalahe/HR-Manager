@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use HrManager\Models\BuybackActivity;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * MC EventBus subscriber for Buyback Manager activity.

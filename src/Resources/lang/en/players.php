@@ -13,22 +13,46 @@ return [
     'alt_flags_has_alt'           => 'Claimed as a possible alt of this player:',
     'alt_flags_other_blacklisted' => 'that character is blacklisted',
 
-    // Donation flags (direct ISK transfers with badly-rated entities)
-    'donation_heading'        => 'ISK transfers with rated entities',
+    // ISK transfer flags (direct ISK transfers with hostile entities)
+    'donation_heading'        => 'Flagged ISK transfers',
     'donation_suspect_badge'  => '{1}:count since joining|[2,*]:count since joining',
-    'donation_intro_suspect'  => 'Direct wallet transfers between this player and entities your standings rate badly. The highlighted ones happened while they were already in the corp.',
-    'donation_intro_neutral'  => 'Direct wallet transfers between this player and entities your standings rate badly. All of these predate their joining the corp, so they are a matter of record rather than something that happened on your watch.',
+    'donation_intro_suspect'  => 'ISK handed over directly between this player and entities your ISK transfer flags watch for. The highlighted ones happened while they were already in the corp.',
+    'donation_intro_neutral'  => 'ISK handed over directly between this player and entities your ISK transfer flags watch for. All of these predate their joining the corp, so they are a matter of record rather than something that happened on your watch.',
     'donation_sent'           => 'Sent',
     'donation_received'       => 'Received',
     'donation_to'             => 'to',
     'donation_from'           => 'from',
     'donation_tier_suspect'   => 'since joining',
     'donation_tier_neutral'   => 'before joining',
+    'donation_outside'        => 'outside the alliance',
+    'donation_trade'          => 'direct trade',
     'donation_via_corporation' => 'rated via their corp',
     'donation_via_alliance'   => 'rated via their alliance',
     'donation_via_character'  => 'rated by name',
     'donation_more'           => 'Showing :shown of :total. Older entries are on the record but not listed here.',
     'donation_footnote'       => 'A transfer is an observation, not an accusation: members trade with people the corp dislikes for ordinary reasons. Standings were resolved when the scan ran, and reflect who the counterparty belonged to at that moment.',
+
+    // Forbidden ships on contracts
+    'ship_heading'     => 'Forbidden ships on contracts',
+    'ship_open_badge'  => '{1}:count still up|[2,*]:count still up',
+    'ship_intro'       => 'Contracts on which this player offered or gave away a ship your settings forbid.',
+    'ship_offered'     => 'Offered',
+    'ship_auctioned'   => 'Auctioned',
+    'ship_gave'        => 'Gave',
+    'ship_for'         => 'for',
+    'ship_nothing'     => 'nothing',
+    'ship_buyout'      => 'buyout :isk ISK',
+    'ship_to'          => 'to',
+    'ship_public'      => 'open to everybody',
+    'ship_outside'     => 'outside the alliance',
+    'ship_corporation' => 'in the name of their corp',
+    'ship_state_open'      => 'still up',
+    'ship_state_sold'      => 'accepted',
+    'ship_state_expired'   => 'expired',
+    'ship_state_withdrawn' => 'withdrawn',
+    'ship_bought_by'   => 'Accepted by :name',
+    'ship_up_until'    => 'up until',
+    'ship_footnote'    => 'Judged by the rule in force when HR found the contract. A ship handed over in a trade window never shows up here.',
 
     'blacklisted_heading' =>'{1}This player is on the BLACKLIST|[2,*]This player is on the BLACKLIST (:count characters)',
 
@@ -209,7 +233,8 @@ return [
     // rolled up across all their alts.
     'impact_heading'          => 'Corp impact',
     'impact_intro'            => 'What this player contributes, across every alt. Weigh this before marking them for purge.',
-    'impact_unavailable'      => 'No contribution data yet (needs Corp Wallet Manager, or wait for the next assessment refresh).',
+    'impact_unavailable'      => 'No contribution data yet. The next assessment refresh may bring some.',
+    'impact_needs'            => 'What they paid in and took out is not known here. That needs :plugins.',
     'impact_net_giver'        => 'Net giver',
     'impact_net_taker'        => 'Net taker',
     'impact_lifetime'         => 'Lifetime contributed',
@@ -237,6 +262,15 @@ return [
     'act_fc'        => 'FC broadcasts',
 
     // Mining engagement — broader than op attendance alone
+    'moon_heading'       => 'Moon mining',
+    'moon_window'        => 'last :n days',
+    'moon_moons'         => 'Moons mined',
+    'moon_days'          => 'Mining days',
+    'moon_chunks'        => 'Chunks',
+    'moon_value'         => 'ISK',
+    'moon_last'          => 'Last mined :date.',
+    'moon_note'          => 'All characters together, at every refinery Mining Manager follows. Chunks are the ones they mined while the field was up.',
+
     'mine_heading'       => 'Mining engagement',
     'mine_ore_value'     => 'Ore value',
     'mine_active_months' => 'Active months',
@@ -244,6 +278,7 @@ return [
     'mine_ops'           => 'Ops attended',
     'mine_moon_note'     => 'The corp pulled :pulls moon chunk(s) in the window; the value above is moon ore mined at the corp\'s own structures.',
     'mine_ops_note'      => 'Attended :attended of :total scheduled corp mining ops.',
+    'mine_seat_note'     => 'An estimate: SeAT\'s own mining ledger at SeAT\'s average prices of today. Only characters with a working key are in it.',
     'mine_no_ops_note'   => 'This corp doesn\'t run tracked mining ops or moon extractions, so engagement is measured by ore output — not op attendance.',
 
     // PvP activity — the account's most active killers (cache-peek)

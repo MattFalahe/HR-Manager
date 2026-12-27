@@ -30,7 +30,11 @@
         @if(empty($walletActivity['available']))
             <p class="text-muted text-center mb-0" style="color: var(--hr-text-muted) !important;">
                 <i class="fas fa-info-circle"></i>
-                Wallet signals unavailable (Corp Wallet Manager / Manager Core not installed)
+                @if(($walletActivity['reason'] ?? null) === 'call_failed')
+                    {{ trans('hr-manager::members.wallet_no_answer') }}
+                @else
+                    Wallet signals unavailable (Corp Wallet Manager / Manager Core not installed)
+                @endif
             </p>
         @else
 

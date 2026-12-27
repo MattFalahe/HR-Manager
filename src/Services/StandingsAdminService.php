@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use HrManager\Models\StandingEntry;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Editing side of HR's own standings list: everything the settings tab needs
@@ -64,6 +64,59 @@ class StandingsAdminService
         }
 
         return $out;
+    }
+
+    /**
+     * Who the lines of a free-text list are, one name or ID per line.
+     *
+     * $known are entries identified before. Their lines are taken as they are,
+     * so saving a list again while ESI is down does not lose half of it.
+     *
+     * @param  array<int, array{id:int, type:?string, name:?string}> $known
+     * @return array{entities: array<int, array{id:int, type:?string, name:?string}>, unresolved: array<string>}
+     */
+    public function identify(string $raw, array $known = []): array
+    {
+        [$ids, $names] = $this->splitTokens($raw);
+
+        $byId = array_column($known, null, 'id');
+        $byName = [];
+        foreach ($known as $entry) {
+            if (!empty($entry['name'])) {
+                $byName[mb_strtolower($entry['name'])] = $entry;
+            }
+        }
+
+        $newIds = array_values(array_filter($ids, fn ($id) => empty($byId[$id]['name'])));
+        $newNames = array_values(array_filter($names, fn ($name) => !isset($byName[mb_strtolower($name)])));
+        $foundIds = $newIds === [] ? [] : $this->names->resolveEntityNames($newIds);
+        $foundNames = $newNames === [] ? [] : $this->names->resolveNamesToEntities($newNames);
+
+        $entities = [];
+        $unresolved = [];
+        foreach ($ids as $id) {
+            $hit = $foundIds[$id] ?? null;
+            $type = $hit['category'] ?? $byId[$id]['type'] ?? null;
+            if ($type !== null && !StandingEntry::isValidType($type)) {
+                $unresolved[] = $id . ' (' . $type . ')';
+                continue;
+            }
+            $entities[$id] = ['id' => $id, 'type' => $type, 'name' => $hit['name'] ?? $byId[$id]['name'] ?? null];
+        }
+        foreach ($names as $name) {
+            $hit = $foundNames[mb_strtolower($name)] ?? null;
+            $entry = $byName[mb_strtolower($name)]
+                ?? ($hit !== null && StandingEntry::isValidType($hit['category'])
+                    ? ['id' => (int) $hit['id'], 'type' => $hit['category'], 'name' => $hit['name']]
+                    : null);
+            if ($entry === null) {
+                $unresolved[] = $name;
+                continue;
+            }
+            $entities[$entry['id']] = $entry;
+        }
+
+        return ['entities' => array_values($entities), 'unresolved' => $unresolved];
     }
 
     /**

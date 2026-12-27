@@ -205,6 +205,15 @@ class WatchlistService
             ->first();
     }
 
+    /** As findMatch(), blacklist entries only: a whitelist entry is no warning. */
+    public function activeBlacklist(int $characterId, ?array $allowedCorpIds = null, ?int $applicantCorpId = null, ?int $applicantAllianceId = null): ?WatchlistEntry
+    {
+        return $this->buildMatchQuery($characterId, $allowedCorpIds, $applicantCorpId, $applicantAllianceId)
+            ->active()
+            ->where('list_type', WatchlistEntry::TYPE_BLACKLIST)
+            ->first();
+    }
+
     /**
      * Full history for a character including cleared and expired
      * entries. Used on application detail to surface the audit trail

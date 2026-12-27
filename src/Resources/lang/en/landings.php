@@ -2,6 +2,10 @@
 
 return [
     'landings'              => 'Recruitment Pages',
+    'tab_pages'             => 'Pages',
+    'tab_templates'         => 'Form Templates',
+    'pages_hint'            => 'The public pages people apply on. Each one asks the questions of the form template you pick for it.',
+    'templates_hint'        => 'The questions applicants answer. Pick one of these on each recruitment page.',
     'landing'               => 'Recruitment Page',
     'create_landing'        => 'Create Recruitment Page',
     'edit_landing'          => 'Edit Recruitment Page',
@@ -25,7 +29,7 @@ return [
     'corporation'           => 'Recruiting Corporation',
     'corporation_help'      => 'Applications submitted via this page are stamped with this corporation and routed to its recruiters.',
     'template_form'         => 'Application Form Template',
-    'template_form_help'    => 'Which form template applicants fill out. Create form templates under Templates.',
+    'template_form_help'    => 'Which form template applicants fill out. Create them on the Form Templates tab of Recruitment Pages.',
     'page_template'         => 'Visual Template',
     'page_template_help'    => 'Pick a layout/style for the public page.',
     'template_classic'      => 'Classic (hero + about + apply CTA)',

@@ -218,6 +218,55 @@ class TokenLossService
         return $left;
     }
 
+    /**
+     * Whether the auto-response is armed and what it would do, for
+     * Diagnostics. Off is a choice, not a fault.
+     *
+     * @return array<int, array{label: string, status: string, message: string}>
+     */
+    public function diagnosticChecks(): array
+    {
+        $hours = max(0, (int) Setting::getValue(self::SETTING_PURGE_HOURS, 72));
+        $enabled = (bool) Setting::getValue(self::SETTING_ENABLED, false);
+        $drops = (bool) Setting::getValue(self::SETTING_SQUAD_DROP_ENABLED, false);
+
+        if (!$enabled) {
+            $status = $drops ? 'warn' : 'info';
+            $says = 'Off. A lost key still goes on the player\'s History and to any webhook with the SeAT Token Revoked category, but nobody is marked for purge.'
+                . ($drops ? ' Dropping squads is on and does nothing for new losses, because it only acts on those purges.' : '');
+        } elseif ($hours === 0) {
+            $status = 'warn';
+            $says = 'On, but the purge horizon is 0 hours, so nobody is ever marked for purge. Set it in Settings, Security.';
+        } else {
+            $status = 'ok';
+            $trigger = match ($this->triggerMode()) {
+                self::TRIGGER_MAIN     => 'when the main character loses its key',
+                self::TRIGGER_COVERAGE => 'when ' . $this->coveragePct() . '% of the characters in the corp have lost theirs',
+                default                => 'when any character loses its key',
+            };
+            $grace = max(0, (int) Setting::getValue(self::SETTING_SQUAD_DROP_HOURS, 24));
+            $says = "Armed: marks for purge in {$hours} hours {$trigger}, and always for a director or an account with one character. "
+                . ($drops
+                    ? "Squads are dropped after {$grace} hours"
+                        . ((bool) Setting::getValue(self::SETTING_SQUAD_DROP_DIRECTOR_IMMEDIATE, false) ? ', a director\'s at once.' : ', a director\'s too.')
+                    : 'Squads are left alone until the purge.');
+        }
+        $checks = [['label' => 'Token watchdog', 'status' => $status, 'message' => $says]];
+
+        // It runs every ten minutes. An hour without one means keys are being
+        // lost unseen, armed or not.
+        $scan = Setting::getValue('security_token_loss_last_scan_at');
+        $late = !$scan || Carbon::parse($scan)->lt(now()->subHour());
+        $checks[] = [
+            'label'   => 'Token watchdog last looked',
+            'status'  => $late ? 'warn' : 'ok',
+            'message' => ($scan ? Carbon::parse($scan)->diffForHumans() : 'Never')
+                . ($late ? '. It should run every 10 minutes: check that SeAT\'s scheduler is running and that hr-manager:detect-token-loss is on its schedule.' : ''),
+        ];
+
+        return $checks;
+    }
+
     /** Configured trigger mode, defaulting to 'any' (the original behaviour). */
     public function triggerMode(): string
     {
@@ -481,7 +530,7 @@ class TokenLossService
     public function processSquadDrops(): int
     {
         if (!(bool) Setting::getValue(self::SETTING_SQUAD_DROP_ENABLED, false)
-            || !\Illuminate\Support\Facades\Schema::hasColumn('hr_manager_player_status', 'purge_squads_removed_at')) {
+            || !\HrManager\Support\Schema::hasColumn('hr_manager_player_status', 'purge_squads_removed_at')) {
             return 0;
         }
 
@@ -580,7 +629,7 @@ class TokenLossService
         }
 
         foreach (['corporation_members', 'corporation_member_trackings'] as $table) {
-            if (\Illuminate\Support\Facades\Schema::hasTable($table)) {
+            if (\HrManager\Support\Schema::hasTable($table)) {
                 $corpId = DB::table($table)
                     ->where('character_id', $characterId)
                     ->value('corporation_id');

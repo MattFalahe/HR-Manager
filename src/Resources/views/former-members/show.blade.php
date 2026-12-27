@@ -4,14 +4,14 @@
 @section('page_header', trans('hr-manager::former.record_for', ['name' => $displayName]))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
 <div class="hr-manager-wrapper">
 
     <div class="mb-3">
-        <a href="{{ route('hr-manager.former-members.index') }}" class="btn btn-sm btn-hr-secondary btn-icon">
+        <a href="{{ route('hr-manager.former-members.index', request()->only(['corporation_id', 'search'])) }}" class="btn btn-sm btn-hr-secondary btn-icon">
             <i class="fas fa-arrow-left"></i> {{ trans('hr-manager::former.back_to_index') }}
         </a>
     </div>

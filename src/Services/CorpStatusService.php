@@ -10,7 +10,7 @@ use HrManager\Support\TierLevel;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Aggregates "quick corp status" data from SeAT core tables + HR tables
@@ -54,8 +54,8 @@ class CorpStatusService
     // v4: tabbed + lazy-loaded. Cache key now includes the tab so each
     // tab builds + caches independently — opening the Economy tab no
     // longer pays for building Overview's sections and vice-versa.
-    // v5: untaxed earners carry one earned figure.
-    private const STATUS_CACHE_PREFIX = 'hr-corp-status-v5-';
+    // v6: earned holds the ratting itself, not the corp's cut of it.
+    private const STATUS_CACHE_PREFIX = 'hr-corp-status-v6-';
     private const STATUS_CACHE_TTL    = 300; // 5 minutes
 
     // NEG is only meaningful when the member took corp ISK AND gave little
@@ -81,7 +81,8 @@ class CorpStatusService
     // weight >= T*2) where T is the configured Member-tier threshold — so an
     // unregistered member is bucketed exactly as a registered Member would be
     // on login signal alone. Falls back to 90d if no Member threshold is set.
-    private const ROSTER_ACTIVITY_CACHE_PREFIX = 'hr-roster-activity-';
+    // v2: counted per person, with the character counts beside it.
+    private const ROSTER_ACTIVITY_CACHE_PREFIX = 'hr-roster-activity-v2-';
     private const ROSTER_FALLBACK_THRESHOLD = 90;
     // Cap on the flagged member drill-down list so a huge dormant roster can't
     // bloat the cached payload (counts are always exact; the list is a sample).
@@ -394,10 +395,18 @@ class CorpStatusService
         }
 
         // --- Miners from Mining Manager's mining_ledger (distinct roster chars
-        // who mined in the window). Needs Mining Manager — it populates the
-        // table; empty / absent → no miners counted (bar reads 0).
+        // who mined in the window), which knows unregistered members too, from
+        // the corp's moon observers. Without Mining Manager, SeAT's own ledger
+        // still has everybody with a token.
         $minerIds = [];
-        if (Schema::hasTable('mining_ledger')) {
+        $seatMiners = !Schema::hasTable('mining_ledger');
+        if ($seatMiners && Schema::hasTable('character_minings')) {
+            $minerIds = DB::table('character_minings')
+                ->whereIn('character_id', $rosterIds)
+                ->where('date', '>=', $since)
+                ->distinct()
+                ->pluck('character_id')->map(fn($id) => (int) $id)->all();
+        } elseif (!$seatMiners) {
             $minerIds = DB::table('mining_ledger')
                 ->whereIn('character_id', $rosterIds)
                 ->whereNull('deleted_at')
@@ -462,7 +471,7 @@ class CorpStatusService
             'roles'        => $roles,
             'no_activity'  => $noActivity,
             'no_activity_pct' => $rosterSize > 0 ? round(($noActivity / $rosterSize) * 100, 1) : 0,
-            'cwm_present'  => !empty($ratterIds) || !empty($minerIds),
+            'miners_from_seat' => $seatMiners,
         ];
     }
 
@@ -482,10 +491,15 @@ class CorpStatusService
      * people who left and corporations it paid. Both paths are narrowed to the
      * members the corp has now.
      *
-     * Returns ['source' => 'corp-wide'|'registered'|'none', 'rows' => Collection].
-     * Each row: {character_id, contribution (ever), net, earned, tax_owed,
-     * tax_paid, compliance (?float, null when nothing has come due),
-     * active_months, is_registered}. net, earned and tax cover six months.
+     * Returns ['source' => 'corp-wide'|'registered'|'none', 'bills_known' => bool, 'rows' => Collection].
+     * Each row: {character_id, contribution (ever), net, cut (what the corp took
+     * of their ratting), mined, earned (ratting and mining), tax_owed, tax_paid,
+     * compliance (?float, null when nothing has come due), active_months,
+     * is_registered, wallet_known}. All but contribution and active_months cover
+     * six months. Without wallet_known the contribution and net are 0 because
+     * nobody could be asked, not because the member never paid.
+     *
+     * bills_known is false when there are no tax bills to read at all.
      */
     private function memberFinancialRows(int $corpId): array
     {
@@ -494,6 +508,7 @@ class CorpStatusService
         }
 
         $cross = app(CrossPluginDataService::class);
+        $billsKnown = $cross->getTaxTotals([]) !== null;
 
         // 1. Corp-wide via CWM (covers unregistered members).
         $wrapper = $cross->getCorpMemberFinancials($corpId);
@@ -522,11 +537,12 @@ class CorpStatusService
                 'character_id'  => (int) $id,
                 'contribution'  => (float) ($ever[$id]['lifetime_contribution'] ?? 0),
                 'net'           => (float) ($recent[$id]['net_position'] ?? 0),
-                'earned'        => (float) ($recent[$id]['ratting_income'] ?? 0),
+                'cut'           => (float) ($recent[$id]['ratting_income'] ?? 0),
                 'active_months' => (int) ($ever[$id]['active_months'] ?? 0),
                 'is_registered' => isset($registered[(int) $id]),
+                'wallet_known'  => true,
             ]);
-            return $this->memberRowsMemo[$corpId] = ['source' => 'corp-wide', 'rows' => $this->aggregateByPlayer($this->withMiningFigures($rows))];
+            return $this->memberRowsMemo[$corpId] = ['source' => 'corp-wide', 'bills_known' => $billsKnown, 'rows' => $this->aggregateByPlayer($this->withIncomeAndTax($corpId, $rows))];
         }
 
         // 2. Fallback: registered-only assessment cache.
@@ -545,14 +561,15 @@ class CorpStatusService
                     'character_id'  => (int) $a->character_id,
                     'contribution'  => (float) ($a->lifetime_contribution ?? 0),
                     'net'           => $a->net_position_6mo !== null ? (float) $a->net_position_6mo : 0.0,
-                    'earned'        => (float) ($a->total_ratting_income ?? 0),
+                    'cut'           => (float) ($a->total_ratting_income ?? 0),
                     'active_months' => (int) ($a->active_months ?? 0),
                     'is_registered' => true,
+                    'wallet_known'  => $a->lifetime_contribution !== null,
                 ]);
-            return $this->memberRowsMemo[$corpId] = ['source' => 'registered', 'rows' => $this->aggregateByPlayer($this->withMiningFigures($rows))];
+            return $this->memberRowsMemo[$corpId] = ['source' => 'registered', 'bills_known' => $billsKnown, 'rows' => $this->aggregateByPlayer($this->withIncomeAndTax($corpId, $rows))];
         }
 
-        return $this->memberRowsMemo[$corpId] = ['source' => 'none', 'rows' => collect()];
+        return $this->memberRowsMemo[$corpId] = ['source' => 'none', 'bills_known' => $billsKnown, 'rows' => collect()];
     }
 
     /**
@@ -576,23 +593,52 @@ class CorpStatusService
     }
 
     /**
-     * Put what each character owed, paid and mined on its row. Read from Mining
-     * Manager for both sources: the assessment cache holds 0% for everybody
-     * when there are no bills to read, which is nobody's tax record.
+     * Put what each character owed, paid, mined and earned on its row. Read
+     * from Mining Manager for both sources: the assessment cache holds 0% for
+     * everybody when there are no bills to read, which is nobody's tax record.
      */
-    private function withMiningFigures($rows)
+    private function withIncomeAndTax(int $corpId, $rows)
     {
-        $cross = app(CrossPluginDataService::class);
-        $ids   = $rows->pluck('character_id')->all();
-        $tax   = $cross->getTaxTotals($ids) ?? [];
-        $mined = $cross->getMiningValueTotals($ids);
+        $cross  = app(CrossPluginDataService::class);
+        $ids    = $rows->pluck('character_id')->all();
+        $tax    = $cross->getTaxTotals($ids) ?? [];
+        $mined  = $cross->getMiningValueTotals($ids);
+        $ratted = $this->rattingReceived($corpId, $ids);
 
-        return $rows->each(function ($row) use ($tax, $mined) {
+        return $rows->each(function ($row) use ($tax, $mined, $ratted) {
             $row->tax_owed   = $tax[$row->character_id]['owed'] ?? 0.0;
             $row->tax_paid   = $tax[$row->character_id]['paid'] ?? 0.0;
             $row->compliance = CrossPluginDataService::compliancePct($row->tax_owed, $row->tax_paid);
-            $row->earned    += $mined[$row->character_id] ?? 0.0;
+            $row->mined      = $mined[$row->character_id] ?? 0.0;
+            // The corp's cut is the least they can have made, for somebody
+            // whose own wallet SeAT cannot read or can only read in part.
+            $row->earned     = $row->mined + max($row->cut, $ratted[$row->character_id] ?? 0.0);
         });
+    }
+
+    /**
+     * What ratting and missions left each character with in six months, for
+     * this corp. The corp wallet holds only the corp's share, so by that a
+     * ratter looked ten times poorer than a miner with the same income.
+     *
+     * @param  array<int> $ids
+     * @return array<int, float>
+     */
+    private function rattingReceived(int $corpId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            return array_map(
+                fn (array $got) => (float) $got['ratting'] + $got['missions'],
+                (new RattingManagerService(app(CrossPluginDataService::class)))->received($ids, $corpId, 6, true)
+            );
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] Ratting income for Corp Health failed: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -653,16 +699,19 @@ class CorpStatusService
                 continue;
             }
 
-            $contribution = 0.0; $net = 0.0; $earned = 0.0; $activeMonths = 0;
+            $contribution = 0.0; $net = 0.0; $earned = 0.0; $mined = 0.0; $activeMonths = 0;
             $taxOwed = 0.0; $taxPaid = 0.0;
             $isRegistered = false;
+            $walletKnown = false;
             $alts = [];
             foreach ($rows as $r) {
                 $contribution += (float) $r->contribution;
                 $net          += (float) $r->net;
                 $earned       += (float) $r->earned;
+                $mined        += (float) $r->mined;
                 $activeMonths  = max($activeMonths, (int) $r->active_months);
                 $isRegistered  = $isRegistered || (bool) $r->is_registered;
+                $walletKnown   = $walletKnown || $r->wallet_known;
                 $taxOwed      += (float) $r->tax_owed;
                 $taxPaid      += (float) $r->tax_paid;
                 $alts[] = [
@@ -682,8 +731,10 @@ class CorpStatusService
                 'tax_paid'      => $taxPaid,
                 'compliance'    => CrossPluginDataService::compliancePct($taxOwed, $taxPaid),
                 'earned'        => $earned,
+                'mined'         => $mined,
                 'active_months' => $activeMonths,
                 'is_registered' => $isRegistered,
+                'wallet_known'  => $walletKnown,
                 'alt_count'     => count($rows),
                 'alts'          => $alts,
             ]);
@@ -704,7 +755,13 @@ class CorpStatusService
             return ['available' => false, 'reason' => 'cwm_columns_missing'];
         }
 
-        $rows = $data['rows']
+        // A member nobody could be asked about is no purge candidate.
+        $known = $data['rows']->filter(fn ($r) => $r->wallet_known);
+        if ($known->isEmpty()) {
+            return ['available' => false, 'reason' => 'wallet_unknown'];
+        }
+
+        $rows = $known
             ->filter(fn ($r) => $r->contribution < $threshold)
             ->sortBy('contribution')
             ->take(10)
@@ -714,8 +771,10 @@ class CorpStatusService
         $nonChar = $this->nonCharacterEntities($rows->pluck('character_id')->all());
 
         $list = $rows->map(function ($r) use ($names, $nonChar, $threshold) {
-            // "Active but not paying" is the worst signal — earned ISK
-            // (ratting/mining) but contributed almost nothing.
+            // "Active but not paying" is the worst signal: made ISK here but
+            // contributed almost nothing. Mining only, because the corp's share
+            // of ratting is taken before the pilot is paid. A ratter who paid
+            // nothing is in a corp that asks for nothing.
             return [
                 'character_id' => $r->character_id,
                 'name'         => $names[$r->character_id] ?? ('#' . $r->character_id),
@@ -723,7 +782,7 @@ class CorpStatusService
                 'contributed'  => $r->contribution,
                 'active_months' => $r->active_months,
                 'earned'       => $r->earned,
-                'active_but_not_paying' => $r->earned > 100_000_000 && $r->contribution < $threshold,
+                'active_but_not_paying' => $r->mined > 100_000_000 && $r->contribution < $threshold,
                 'is_registered' => $r->is_registered,
                 'alt_count'    => $r->alt_count ?? 1,
                 'alts'         => $this->namedAlts($r->alts ?? [], $names),
@@ -774,6 +833,11 @@ class CorpStatusService
         if ($data['source'] === 'none') {
             return ['available' => false, 'reason' => 'cwm_columns_missing'];
         }
+        // With neither the wallet nor the bills to go by, nothing was checked,
+        // and an empty board would read as everybody being fine.
+        if (!$data['bills_known'] && !$data['rows']->contains(fn ($r) => $r->wallet_known)) {
+            return ['available' => false, 'reason' => 'nothing_to_check'];
+        }
 
         $exempt = $this->allianceTaxExemptChars();
         $exemptFor = fn ($r) => $this->paysAlliance($r, $exempt);
@@ -801,7 +865,7 @@ class CorpStatusService
                 'character_id'   => $r->character_id,
                 'name'           => $names[$r->character_id] ?? ('#' . $r->character_id),
                 'entity_type'    => $nonChar[$r->character_id] ?? null,
-                'net_position'   => $r->net,
+                'net_position'   => $r->wallet_known ? $r->net : null,
                 'compliance_pct' => $r->compliance,
                 'flags'          => $flags,
                 'is_registered'  => $r->is_registered,
@@ -827,6 +891,9 @@ class CorpStatusService
         $data = $this->memberFinancialRows($corpId);
         if ($data['source'] === 'none') {
             return ['available' => false, 'reason' => 'cwm_columns_missing'];
+        }
+        if (!$data['bills_known']) {
+            return ['available' => false, 'reason' => 'no_tax_bills'];
         }
 
         // Earned >= floor AND tax compliance below the ceiling. Compliance
@@ -2023,11 +2090,14 @@ class CorpStatusService
     }
 
     // -----------------------------------------------------------------
-    // Corp-wide activity — buckets EVERY member by last login, so the
+    // Corp-wide activity — buckets EVERYBODY in the corp by last login, so the
     // dashboard reflects the whole corp instead of only the registered
     // pilots the token-based classifier can see. The classifier stays the
     // authoritative source for registered players (it folds in wallet /
     // mining / skill signals); this is the login-only picture for everyone.
+    // Counted per person, by whichever of their characters in the corp was on
+    // last: one player's five parked alts are not five people going quiet. The
+    // same counts per character sit beside it for the dormant-character bar.
     // -----------------------------------------------------------------
 
     public function getRosterActivity(int $corpId): array
@@ -2081,7 +2151,6 @@ class CorpStatusService
             $registeredSet[$cid] = true;
             $charToUser[$cid] = (int) $tr->user_id;
         }
-        $registeredCount = count($registeredSet);
 
         // Mirror the classifier's Member-tier bands so an unregistered member
         // is bucketed exactly like a registered Member would be on login alone.
@@ -2091,40 +2160,63 @@ class CorpStatusService
             $threshold = self::ROSTER_FALLBACK_THRESHOLD;
         }
 
-        $buckets = ['active' => 0, 'at_risk' => 0, 'inactive' => 0, 'dead_weight' => 0, 'unknown' => 0];
-        $flagged = [];
+        // Exact mirror of ClassifierService::categorize (T*2 / T / T/2).
+        $bucketOf = fn (?int $days): string => match (true) {
+            $days === null         => 'unknown',
+            $days >= $threshold * 2 => 'dead_weight',
+            $days >= $threshold     => 'inactive',
+            $days >= $threshold / 2 => 'at_risk',
+            default                 => 'active',
+        };
+
+        $buckets = $charBuckets = ['active' => 0, 'at_risk' => 0, 'inactive' => 0, 'dead_weight' => 0, 'unknown' => 0];
         $now = now();
+        $people = [];
+        $accounts = app(AccountCharacterResolver::class)->accountKeysFor($memberIds);
         foreach ($memberIds as $cid) {
-            $logon = $logons[$cid] ?? null;
-            if (!$logon) {
-                $buckets['unknown']++;
-                continue;
+            $days = null;
+            if (!empty($logons[$cid])) {
+                try {
+                    $days = (int) abs(\Carbon\Carbon::parse($logons[$cid])->diffInDays($now));
+                } catch (\Throwable $e) {
+                    $days = null;
+                }
             }
-            try {
-                $days = (int) abs(\Carbon\Carbon::parse($logon)->diffInDays($now));
-            } catch (\Throwable $e) {
-                $buckets['unknown']++;
-                continue;
+            $charBuckets[$bucketOf($days)]++;
+            $people[$accounts[$cid] ?? 'char:' . $cid][$cid] = $days;
+        }
+
+        $mains = Schema::hasTable('users') && $charToUser !== []
+            ? DB::table('users')->whereIn('id', array_values(array_unique($charToUser)))->pluck('main_character_id', 'id')->toArray()
+            : [];
+
+        $registeredCount = 0;
+        $flagged = [];
+        foreach ($people as $characters) {
+            $inSeat = array_intersect_key($characters, $registeredSet);
+            $registeredCount += $inSeat === [] ? 0 : 1;
+
+            $seen = array_filter($characters, fn (?int $days) => $days !== null);
+            $days = $seen === [] ? null : min($seen);
+            $cat = $bucketOf($days);
+            $buckets[$cat]++;
+            if ($cat === 'active' || $cat === 'unknown') {
+                continue; // neither is part of the drill-down
             }
-            // Exact mirror of ClassifierService::categorize (T*2 / T / T/2).
-            if ($days >= $threshold * 2) {
-                $buckets['dead_weight']++;
-                $cat = 'dead_weight';
-            } elseif ($days >= $threshold) {
-                $buckets['inactive']++;
-                $cat = 'inactive';
-            } elseif ($days >= $threshold / 2) {
-                $buckets['at_risk']++;
-                $cat = 'at_risk';
-            } else {
-                $buckets['active']++;
-                continue; // active members aren't part of the at-risk drill-down
-            }
+
+            // Named by the main when it is in the corp, else by whichever
+            // character was on last.
+            $latest = array_search($days, $characters, true);
+            $userId = $inSeat === [] ? null : $charToUser[array_key_first($inSeat)];
+            $main = $userId === null ? 0 : (int) ($mains[$userId] ?? 0);
             $flagged[] = [
-                'character_id' => $cid,
+                'character_id' => array_key_exists($main, $characters) ? $main : $latest,
+                'characters'   => count($characters),
                 'days'         => $days,
                 'category'     => $cat,
-                'logon'        => (string) $logon,
+                'logon'        => (string) $logons[$latest],
+                'registered'   => $userId !== null,
+                'user_id'      => $userId,
             ];
         }
 
@@ -2136,19 +2228,18 @@ class CorpStatusService
         if (!empty($flagged)) {
             $names = $this->namesFor(array_column($flagged, 'character_id'));
             foreach ($flagged as &$f) {
-                $f['name']       = $names[$f['character_id']] ?? ('#' . $f['character_id']);
-                $f['registered'] = isset($registeredSet[$f['character_id']]);
-                $f['user_id']    = $charToUser[$f['character_id']] ?? null;
+                $f['name'] = $names[$f['character_id']] ?? ('#' . $f['character_id']);
             }
             unset($f);
         }
 
         return [
             'available'      => true,
-            'total'          => $total,
+            'total'          => count($people),
             'registered'     => $registeredCount,
-            'unregistered'   => max(0, $total - $registeredCount),
+            'unregistered'   => count($people) - $registeredCount,
             'buckets'        => $buckets,
+            'characters'     => ['total' => $total, 'buckets' => $charBuckets],
             'threshold_days' => $threshold,
             'active_days'    => (int) round($threshold / 2),
             'at_risk_days'   => $threshold,

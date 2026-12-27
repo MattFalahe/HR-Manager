@@ -8,7 +8,7 @@ use HrManager\Services\NameResolutionService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -97,7 +97,7 @@ class AuditController extends Controller
 
         return response()->streamDownload(function () use ($filters, $cap) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['occurred_at', 'actor', 'action', 'category', 'target_type', 'target', 'summary', 'route', 'ip_hash']);
+            fputcsv($out, ['occurred_at', 'actor', 'action', 'category', 'target_type', 'target', 'summary', 'route', 'ip_hash'], escape: '\\');
 
             $written = 0;
             $this->baseQuery($filters)->orderByDesc('occurred_at')->orderByDesc('id')
@@ -117,7 +117,7 @@ class AuditController extends Controller
                             $r->summary ?? '',
                             is_array($r->context) ? ($r->context['route'] ?? '') : '',
                             $r->ip_hash ?? '',
-                        ]);
+                        ], escape: '\\');
                         $written++;
                     }
                     return true;
@@ -257,6 +257,7 @@ class AuditController extends Controller
                 'member'      => route('hr-manager.members.show', $r->target_id),
                 'intel'       => route('hr-manager.intel.show', $r->target_id),
                 'dossier'     => route('hr-manager.watchlist.dossier', $r->target_id),
+                'report'      => route('hr-manager.reports.show', $r->target_id),
                 default       => null,
             };
         } catch (\Throwable $e) {

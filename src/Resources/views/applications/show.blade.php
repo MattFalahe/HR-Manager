@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::applications.application_detail'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.10">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -69,6 +69,25 @@
                         {{ trans('hr-manager::watchlist.app_match_added_at') }}
                         @hrDate($watchlistMatch->added_at)
                     </small>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Proposed for the blacklist and not decided yet. Names the character and
+         nothing else: the reason is one recruiter's opinion until somebody has
+         approved it. --}}
+    @if(!empty($blacklistProposed))
+        @php $bp = $blacklistProposed['proposal']; @endphp
+        <div class="cleared-watchlist-banner mb-3" style="border-color: rgba(255,193,7,0.55); background: rgba(255,193,7,0.08);">
+            <div style="display: flex; align-items: flex-start; gap: 14px;">
+                <div style="font-size: 1.6rem; flex-shrink: 0; color: #ffc107;"><i class="fas fa-hand-paper"></i></div>
+                <div style="flex: 1;">
+                    <strong style="color: var(--hr-text-white, #fff);">{{ trans('hr-manager::proposals.app_heading') }}</strong>
+                    <p class="mb-0 mt-1" style="color: var(--hr-text-light);">{{ trans_choice('hr-manager::proposals.app_body', count($blacklistProposed['names']), ['names' => implode(', ', $blacklistProposed['names'])]) }}</p>
+                    @if($bp->user_id === (int) auth()->id() || \HrManager\Services\BlacklistProposalService::mayDecide(auth()->user()))
+                        <a href="{{ route('hr-manager.proposals.show', $bp->id) }}" class="btn btn-sm btn-hr-secondary btn-icon mt-2"><i class="fas fa-folder-open"></i> {{ trans('hr-manager::proposals.open') }}</a>
+                    @endif
                 </div>
             </div>
         </div>
@@ -847,6 +866,10 @@
                         </div>
                     </div>
                 </div>
+            @endif
+
+            @if(empty($blacklistProposed))
+                @include('hr-manager::watchlist.partials._propose_button', ['about' => $application->character_id, 'wrap' => 'btn-block mb-2'])
             @endif
 
             {{-- Back Button --}}

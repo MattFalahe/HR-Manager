@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::recruit.hydrating_heading'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.0">
+@include('hr-manager::partials._stylesheet')
 <style>
     .hydrate-card { max-width: 720px; margin: 2rem auto; }
     .hydrate-card .card-body { padding: 3rem 2rem; }

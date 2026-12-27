@@ -23,7 +23,7 @@
 @endphp
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.1.0">
+@include('hr-manager::partials._stylesheet')
 <style>
     /* Tabs follow the suite-wide diagnostic pattern (CWM / Structure Manager):
        a flat flex underline bar, no Bootstrap nav-tabs. The whole page is
@@ -60,6 +60,13 @@
     .diag-badge { min-width: 58px; text-align: center; font-size: 0.7rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
     .diag-label { flex: 0 0 280px; color: #e6e9ef; font-size: 0.88rem; font-weight: 500; }
     .diag-msg { flex: 1; color: #9aa1ad; font-size: 0.84rem; }
+    /* A phone has no room for the label column, so the message goes under it.
+       The rows set their own label width inline, which only !important beats. */
+    @media (max-width: 767.98px) {
+        .diag-row { flex-wrap: wrap; }
+        .diag-label { flex: 1 1 0 !important; min-width: 0; }
+        .diag-msg { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+    }
     .diag-summary span { font-weight: 700; }
     /* The wrapper now supplies the btn-hr-* styling, but we keep a local copy
        as a harmless fallback so Send test / Trace never render bare. */
@@ -91,7 +98,7 @@
     <div class="diag-body">
 
         <p class="text-muted" style="font-size: 0.85rem;">
-            Admin-only health, integration and data checks for HR Manager. Read-only (except the notification test). Reach this page directly at <code>/hr-manager/diagnostic</code> — it is deliberately not in the sidebar.
+            Health, integration and data checks for HR Manager. Read-only, except the notification test. Only SeAT admins see this page: HR Manager's own Admin permission does not open it.
         </p>
 
         {{-- ============================ HEALTH ============================ --}}
@@ -148,7 +155,7 @@
             <div class="diag-tab-intro">
                 <strong>What this tab does:</strong> verifies HR's cross-plugin contract with Manager Core — capabilities it consumes, EventBus subscriptions it owns, and topics it publishes (which must be registered in MC or they're silently dropped).
                <br><strong>When to use:</strong> when CWM/MM/Broadcast data isn't flowing, or after a Manager Core upgrade.
-               <br><strong>Heads up:</strong> a published-topic FAIL means a publish site outran the MC registry.
+               <br><strong>Heads up:</strong> a published-topic FAIL means a publish site outran the MC registry. Events received goes by Manager Core's log, which it keeps for 30 days unless its config says otherwise.
             </div>
             <h5 class="mt-1" style="color:#e6e9ef;">Suite plugins detected</h5>
             <p class="text-muted" style="font-size:0.8rem; margin-bottom:6px;">Which sibling plugins are installed alongside HR. A WARN here just means that (optional) plugin isn't installed, which explains any "not registered" rows below.</p>
@@ -163,7 +170,7 @@
                 @endforeach
             </div>
 
-            @foreach(['capabilities' => 'Consumed capabilities (via Manager Core bridge)', 'direct' => 'Direct-query integrations', 'subscriptions' => 'EventBus subscriptions (HR-owned)', 'topics' => 'Published topics (must be MC-registered)'] as $k => $title)
+            @foreach(['capabilities' => 'Consumed capabilities (via Manager Core bridge)', 'direct' => 'Direct-query integrations', 'subscriptions' => 'EventBus subscriptions (HR-owned)', 'received' => 'Events received, and what HR did with them', 'topics' => 'Published topics (must be MC-registered)'] as $k => $title)
                 <h5 class="mt-3" style="color:#e6e9ef;">{{ $title }}</h5>
                 <div class="card card-dark mb-0">
                     @foreach($validation[$k] as $c)
@@ -227,7 +234,7 @@
         {{-- =========================== SETTINGS ========================== --}}
         @elseif($activeTab === 'settings')
             <div class="diag-tab-intro">
-                <strong>What this tab does:</strong> checks operator configuration — tier mappings, recruitment landings, templates, and webhook URLs (HTTPS-only).
+                <strong>What this tab does:</strong> checks operator configuration — tier mappings, recruitment landings, templates, webhook URLs (HTTPS-only), and whether the token watchdog is armed.
                <br><strong>When to use:</strong> after editing settings, or when notifications/recruitment behave unexpectedly.
                <br><strong>Heads up:</strong> a non-HTTPS webhook FAIL means that webhook will be rejected at send time.
             </div>

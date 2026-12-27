@@ -10,7 +10,6 @@ use HrManager\Services\NameResolutionService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Log;
-use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 /**
  * People who used to be members.
@@ -38,19 +37,29 @@ class FormerMemberController extends Controller
         $allowedCorps = $this->getAllowedCorpIds();
         $search       = trim((string) $request->input('search', ''));
 
-        $people = $archives->formerMembers($allowedCorps, $search ?: null);
+        $asked = $request->input('corporation_id');
+        $asked = is_scalar($asked) ? trim((string) $asked) : '';
+        if (ctype_digit($asked)) {
+            $this->assertCanAccessCorp((int) $asked);
+        }
 
-        // Corp names for the badges. Only the corps actually on the page, not
-        // every corporation SeAT has ever resolved -- that list runs to
+        $picker = $archives->corporationPicker($allowedCorps, $asked);
+        ['people' => $people, 'cut' => $cut] = $archives->formerMembers($picker['corporations'], $search ?: null);
+
+        // Corp names for the picker and the badges. Only corps with a record,
+        // not every corporation SeAT has ever resolved -- that list runs to
         // thousands and rendering against it is what blew the settings page.
-        $corpIds = [];
+        $corpIds = array_merge($picker['used'], $picker['others']);
         foreach ($people as $person) {
             foreach ($person['corporation_ids'] as $cid) {
-                $corpIds[$cid] = $cid;
+                $corpIds[] = $cid;
             }
         }
-        $corpNames = empty($corpIds) ? [] : CorporationInfo::whereIn('corporation_id', array_values($corpIds))
-            ->pluck('name', 'corporation_id')->toArray();
+        $corpNames = $this->corporationNames($corpIds);
+
+        foreach (['used', 'others'] as $group) {
+            usort($picker[$group], fn (int $a, int $b) => strcasecmp($corpNames[$a] ?? '~' . $a, $corpNames[$b] ?? '~' . $b));
+        }
 
         $reconstructed = 0;
         foreach ($people as $person) {
@@ -60,7 +69,7 @@ class FormerMemberController extends Controller
         }
 
         return view('hr-manager::former-members.index', compact(
-            'people', 'corpNames', 'search', 'reconstructed'
+            'people', 'corpNames', 'search', 'reconstructed', 'picker', 'cut'
         ));
     }
 
@@ -83,16 +92,19 @@ class FormerMemberController extends Controller
         $characterIds = $stints->pluck('character_id')->map(fn ($c) => (int) $c)->unique()->values()->all();
         $userId       = $stints->first()->user_id;
 
-        $names = app(NameResolutionService::class)->getCharacterNamesWithFallback($characterIds);
+        $resolver = app(NameResolutionService::class);
+        $names    = $resolver->getCharacterNamesWithFallback($characterIds);
 
         $corpIds = $stints->pluck('corporation_id')->merge(
             $stints->pluck('destination_corporation_id')
         )->filter()->map(fn ($c) => (int) $c)->unique()->values()->all();
 
-        $corpNames = empty($corpIds) ? [] : CorporationInfo::whereIn('corporation_id', $corpIds)
-            ->pluck('name', 'corporation_id')->toArray();
+        $corpNames = $this->corporationNames($corpIds);
 
-        $displayName = $stints->first()->character_name ?: ($names[$stints->first()->character_id] ?? ('#' . $stints->first()->character_id));
+        $latest      = $stints->first();
+        $displayName = $resolver->isUsableName($latest->character_name)
+            ? $latest->character_name
+            : ($names[$latest->character_id] ?? ('#' . $latest->character_id));
 
         // Notes are keyed to the ACCOUNT, so an unregistered member has none to
         // find. That is a fact about the record, not a failure to look.
@@ -134,5 +146,20 @@ class FormerMemberController extends Controller
             'key', 'stints', 'displayName', 'names', 'corpNames',
             'notes', 'intelNotes', 'noteAuthorNames', 'userId', 'characterIds'
         ));
+    }
+
+    /**
+     * SeAT only holds the corps its own characters have been in, and a leaver
+     * can go anywhere.
+     *
+     * @param array<int> $corporationIds
+     * @return array<int, string>
+     */
+    private function corporationNames(array $corporationIds): array
+    {
+        return array_map(
+            fn (array $entity) => $entity['name'],
+            app(NameResolutionService::class)->resolveEntityNames($corporationIds)
+        );
     }
 }

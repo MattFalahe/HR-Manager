@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  * hook. Covers BOTH grant families:
  *   - recruiter -> applicant-data grants (ApplicantAccessService)
  *   - applicant -> Connector-link grants (ApplicantConnectorAccessService)
+ * It also names the characters in roles made before HR wrote the names,
+ * see ApplicantAccessService::addMissingNames().
  * Scheduled via the ScheduleSeeder. Idempotent — running twice
  * back-to-back the second pass finds nothing to do.
  */
@@ -31,6 +33,11 @@ class SweepExpiredAccessGrantsCommand extends Command
         } else {
             $this->info('[HR Manager] No expired access grants to revoke.');
         }
+
+        if ($named = $recruiter->addMissingNames()) {
+            $this->info("[HR Manager] Added the character names to {$named} temporary role(s).");
+        }
+
         return self::SUCCESS;
     }
 }

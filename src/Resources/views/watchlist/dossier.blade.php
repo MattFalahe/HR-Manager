@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::watchlist.dossier_title', ['name' => $displayName]))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -27,6 +27,7 @@
                         <a href="https://zkillboard.com/character/{{ $characterId }}/" target="_blank" rel="noopener" class="btn btn-sm btn-hr-secondary btn-icon">
                             <i class="fas fa-crosshairs"></i> zKillboard
                         </a>
+                        @include('hr-manager::watchlist.partials._propose_button', ['about' => $characterId])
                     </div>
                 </div>
             </div>

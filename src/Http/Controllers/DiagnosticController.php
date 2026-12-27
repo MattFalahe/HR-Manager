@@ -2,15 +2,16 @@
 
 namespace HrManager\Http\Controllers;
 
+use HrManager\Services\DatabaseMemoryService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
- * HR Manager diagnostic dashboard. Admin-only, NOT in the sidebar (reach it
- * directly at /hr-manager/diagnostic). Read-only health + integration checks
- * plus a notification test and an application-pipeline trace.
+ * HR Manager diagnostic dashboard, for SeAT admins only. Read-only health +
+ * integration checks plus a notification test and an application-pipeline
+ * trace.
  *
  * Tab structure follows the suite-wide diagnostic standard:
  *   Health Checks (default) / System Validation / Settings Health /
@@ -28,8 +29,8 @@ class DiagnosticController extends Controller
         'corporation_roles', 'character_info_skills', 'universe_names',
     ];
 
-    /** HR-owned tables (mirrors DiagnoseCommand). */
-    private const HR_TABLES = [
+    /** HR's own tables, also what hr-manager:diagnose goes through. */
+    public const HR_TABLES = [
         'hr_manager_settings', 'hr_manager_webhook_configurations',
         'hr_manager_form_templates', 'hr_manager_form_template_questions',
         'hr_manager_applications', 'hr_manager_application_answers',
@@ -47,6 +48,16 @@ class DiagnosticController extends Controller
         'hr_manager_onboarding_templates',
         'hr_manager_suspected_alt_links',
         'hr_manager_eve_sessions', 'hr_manager_voice_sessions',
+        'hr_manager_member_months', 'hr_manager_member_summaries', 'hr_manager_corp_months',
+        'hr_manager_surveys', 'hr_manager_survey_questions', 'hr_manager_survey_responses',
+        'hr_manager_survey_participants',
+        'hr_manager_reports', 'hr_manager_report_messages', 'hr_manager_alt_requests', 'hr_manager_member_squads',
+        'hr_manager_blacklist_proposals',
+        'hr_manager_timeline',
+        'hr_manager_application_handlers', 'hr_manager_corp_members', 'hr_manager_membership_events',
+        'hr_manager_member_archives', 'hr_manager_external_roster', 'hr_manager_standings',
+        'hr_manager_buyback_policies', 'hr_manager_buyback_activity',
+        'hr_manager_donation_flags', 'hr_manager_donation_scan_state', 'hr_manager_transfer_alerts', 'hr_manager_ship_flags',
     ];
 
     /** Manager Core capabilities HR consumes (plugin:capability). */
@@ -68,6 +79,9 @@ class DiagnosticController extends Controller
         // the classifier's blueprint-engagement signal (via CrossPluginDataService).
         'blueprint-manager:blueprint.getCharacterStats',
         'blueprint-manager:blueprint.getCorpSummary',
+        // Mining Manager — the player page's moon box. Everything else of its
+        // HR reads directly.
+        'mining-manager:mining.getCharacterMoonMining',
         // Structure Manager — the Corp Health Structure Compliance tab consumes
         // SM's doctrine-compliance report (SM owns the feature; HR retired its
         // local copy).
@@ -76,6 +90,9 @@ class DiagnosticController extends Controller
         // badge and the Corp Health Ratters count.
         'ratting-manager:ratting.getCharacterSummaries',
         'ratting-manager:ratting.getCorpRatters',
+        // From 1.0.2 on: the months on My Corp. With an older one they come
+        // from the member's own wallet.
+        'ratting-manager:ratting.getCharacterMonths',
     ];
 
     /** EventBus subscriptions HR owns. Mirror HrManagerServiceProvider::subscribe. */
@@ -90,25 +107,6 @@ class DiagnosticController extends Controller
         'buyback.contract.matched', 'buyback.contract.flagged', 'buyback.contract.completed',
         'ratting.gone_quiet', 'ratting.departed',
     ];
-
-    // TODO (HR-side subscription-receipt panel): MC v1.0.1 added a Topic Matrix
-    // on its own diagnostic that shows the publish/subscribe graph from MC's
-    // vantage point. The complement we want HERE is the RECEIVE side: for each
-    // OWNED_SUBSCRIPTIONS pattern, prove HR actually consumed the events, not
-    // just that a subscription row exists. Sketch:
-    //   - Per pattern: last event received (from manager_core_event_log joined
-    //     on fnmatch, or simpler — from HR's own member_history_events /
-    //     fc_activity write timestamps which prove the handler ran), count in
-    //     24h, and what the handler DID (e.g. "12 member.* events -> 3
-    //     assessment-cache invalidations, 1 watchlist nudge").
-    //   - Surface on a new "Integration" sub-section of the Health or a
-    //     dedicated tab. Flags a subscription that exists but has never fired a
-    //     handler (the silent-failure case the MC matrix can't see from its
-    //     side, because MC only knows it dispatched, not that HR acted).
-    //   - Pairs with MC's matrix: MC says "delivered", HR says "and here's what
-    //     I did with it". Together they close the loop end-to-end.
-    // Not blocking; do when next touching HR's diagnostic. See MC's
-    // DiagnosticController::integrationMatrix for the publish-side reference.
 
     /** EventBus topics HR publishes (must be registered in MC). */
     private const OWNED_PUBLISHED_TOPICS = [
@@ -134,8 +132,9 @@ class DiagnosticController extends Controller
         'hr-manager:sweep-access-grants', 'hr-manager:token-coverage-digest',
         'hr-manager:prune-audit-log', 'hr-manager:send-onboarding-welcomes',
         'hr-manager:reconcile-suspected-alts', 'hr-manager:warm-player-profiles',
-        'hr-manager:sync-external-rosters', 'hr-manager:scan-donations',
+        'hr-manager:sync-external-rosters', 'hr-manager:scan-donations', 'hr-manager:scan-contracts',
         'hr-manager:record-eve-sessions', 'hr-manager:poll-voice',
+        'hr-manager:member-stats', 'hr-manager:surveys',
     ];
 
     private const VALID_TABS = ['health', 'master', 'validation', 'ecosystem', 'settings', 'integrity', 'notifications', 'trace'];
@@ -222,6 +221,17 @@ class DiagnosticController extends Controller
         $checks[] = $this->result('PHP version', version_compare(PHP_VERSION, '8.1', '>=') ? 'ok' : 'warn', PHP_VERSION);
         $checks[] = $this->result('Cache backend', $cacheOk ? 'ok' : 'fail', $cacheOk ? 'reachable' : 'cache read/write failed');
 
+        // Never a warning: more is a suggestion, and everything works without it.
+        if ($memory = app(DatabaseMemoryService::class)->read()) {
+            $size = fn (int $bytes) => DatabaseMemoryService::size($bytes);
+            $checks[] = $this->result(
+                'Database memory',
+                $memory['enough'] ? 'ok' : 'info',
+                $size($memory['set']) . ' for ' . $size($memory['data']) . ' of data'
+                    . ($memory['enough'] ? '' : '. ' . $size($memory['suggested']) . ' could make SeAT faster, a suggestion only. See Help, Performance.')
+            );
+        }
+
         // SeAT tables
         $missingSeat = array_values(array_filter(self::SEAT_TABLES, fn ($t) => !Schema::hasTable($t)));
         $checks[] = $this->result(
@@ -298,7 +308,7 @@ class DiagnosticController extends Controller
 
     private function systemValidation(): array
     {
-        $out = ['plugins' => [], 'capabilities' => [], 'direct' => [], 'subscriptions' => [], 'topics' => []];
+        $out = ['plugins' => [], 'capabilities' => [], 'direct' => [], 'subscriptions' => [], 'received' => [], 'topics' => []];
         // Resolve via ::class, NOT a leading-backslash string. MC binds the
         // bridge as a singleton under 'ManagerCore\Services\PluginBridge';
         // app('\Manager...') with a leading backslash misses that binding and
@@ -320,8 +330,8 @@ class DiagnosticController extends Controller
                 $row['detail']
             );
         }
-        // Consumed capabilities, grouped by the providing sibling (CWM +
-        // Blueprint Manager). The provider slug is the part before ':' in each
+        // Consumed capabilities, grouped by the providing sibling. The
+        // provider slug is the part before ':' in each
         // entry, so the messaging can name the exact plugin that's missing.
         foreach (self::CONSUMED_CAPABILITIES as $cap) {
             [$plugin, $name] = explode(':', $cap, 2);
@@ -375,6 +385,11 @@ class DiagnosticController extends Controller
         } else {
             $out['subscriptions'][] = $this->result('manager_core_event_subscriptions', 'warn', 'table absent — Manager Core not installed/migrated');
         }
+
+        $out['received'] = array_map(
+            fn (array $check) => $this->result($check['label'], $check['status'], $check['message']),
+            app(\HrManager\Services\EventReceiptService::class)->checks(self::OWNED_SUBSCRIPTIONS)
+        );
 
         // Published topics registered in MC
         $topicsKnown = class_exists('\\ManagerCore\\Topics');
@@ -471,9 +486,37 @@ class DiagnosticController extends Controller
             $out[] = $this->result('Member token requirement', 'warn', 'Could not resolve: ' . $e->getMessage());
         }
 
+        try {
+            $tracked = app(\HrManager\Services\TokenHealthService::class)->trackedProfileNames();
+            $gone = array_values(array_diff($tracked, array_map(fn ($p) => (string) ($p->name ?? ''), app(\HrManager\Services\RecruitmentSsoService::class)->availableProfiles())));
+            $out[] = $this->result(
+                'Tracked SSO profiles',
+                $gone === [] ? 'ok' : 'warn',
+                $gone === []
+                    ? ($tracked === [] ? 'none picked (Settings, SSO & Scopes)' : implode(', ', $tracked))
+                    : ('no longer in SeAT, so Corp Health leaves them out: ' . implode(', ', $gone))
+            );
+        } catch (\Throwable $e) {
+            $out[] = $this->result('Tracked SSO profiles', 'warn', 'Could not read them: ' . $e->getMessage());
+        }
+
+        // SeAT gives a new permission to nobody, so after an update the menu
+        // entry is missing for every member until a role gets it.
+        $membersIn = $this->inARole('hr-manager.member');
+        $out[] = $this->result(
+            'My Corp for members',
+            $membersIn ? 'ok' : 'info',
+            $membersIn
+                ? 'a role has HR Manager\'s Member permission'
+                : 'no role has HR Manager\'s Member permission, so only SeAT admins can open My Corp. Give it to your members\' role in SeAT, Settings, Access Management'
+        );
+
         // Webhook config sanity — HTTPS + non-empty
         if (Schema::hasTable('hr_manager_webhook_configurations')) {
             $webhooks = DB::table('hr_manager_webhook_configurations')->where('is_enabled', true)->get();
+            if ($webhooks->isNotEmpty() && !\HrManager\Services\NotificationCatalog::webhooksOn()) {
+                $out[] = $this->result('Webhooks', 'warn', 'Enable Webhooks is off under Settings, Features, so no message goes out by itself. The Test buttons still work');
+            }
             foreach ($webhooks as $wh) {
                 $url = (string) ($wh->webhook_url ?? '');
                 $https = str_starts_with($url, 'https://');
@@ -497,6 +540,30 @@ class DiagnosticController extends Controller
                         : 'No enabled webhook has the SeAT Token Revoked category, so token-loss security alerts will not be delivered'
                 );
             }
+        }
+
+        try {
+            foreach (app(\HrManager\Services\TokenLossService::class)->diagnosticChecks() as $check) {
+                $out[] = $this->result($check['label'], $check['status'], $check['message']);
+            }
+        } catch (\Throwable $e) {
+            $out[] = $this->result('Token watchdog', 'warn', 'Could not read its settings: ' . $e->getMessage());
+        }
+
+        try {
+            foreach (app(\HrManager\Services\TransferAlertService::class)->diagnosticChecks() as $check) {
+                $out[] = $this->result($check['label'], $check['status'], $check['message']);
+            }
+        } catch (\Throwable $e) {
+            $out[] = $this->result('ISK transfer flags', 'warn', 'Could not read their settings: ' . $e->getMessage());
+        }
+
+        try {
+            foreach (app(\HrManager\Services\ShipContractService::class)->diagnosticChecks() as $check) {
+                $out[] = $this->result($check['label'], $check['status'], $check['message']);
+            }
+        } catch (\Throwable $e) {
+            $out[] = $this->result('Forbidden ship contracts', 'warn', 'Could not read their settings: ' . $e->getMessage());
         }
 
         try {
@@ -544,6 +611,129 @@ class DiagnosticController extends Controller
                     ? (count($listed) . ' corp(s), each with a Director token that keeps the list up to date')
                     : ('no Director token with the corp membership scope for ' . (implode(', ', $names) ?: count($frozen) . ' corp(s)')
                         . ', so SeAT no longer updates the list. HR finds who left through EVE\'s public records, but only sees new members who register.')
+            );
+        }
+
+        // My Corp reads only what the hourly build wrote. Accounts left behind
+        // mean the five-minute budget no longer covers the server.
+        if (Schema::hasTable('hr_manager_member_summaries')) {
+            $built = DB::table('hr_manager_member_summaries')->count();
+            $latest = DB::table('hr_manager_member_summaries')->max('computed_at');
+            $behind = DB::table('hr_manager_member_summaries')->where('computed_at', '<', now()->subDays(2))->count();
+            $out[] = $this->result(
+                'My Corp figures',
+                $built === 0 || $behind > 0 ? 'warn' : 'ok',
+                $built === 0
+                    ? 'not built yet. hr-manager:member-stats builds them every hour, a few hundred accounts at a time'
+                    : ($behind > 0
+                        ? ($behind . ' of ' . $built . ' accounts not brought up to date for over two days. Each run stops after five minutes; run hr-manager:member-stats --minutes=30 once to catch up')
+                        : ($built . ' accounts, last built ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans()))
+            );
+        }
+
+        // Only the newest build says anything: a corporation with nothing new
+        // in its open months keeps the date of the last one that wrote a row.
+        if (Schema::hasTable('hr_manager_corp_months')) {
+            $corps = DB::table('hr_manager_corp_months')->distinct()->count('corporation_id');
+            $latest = DB::table('hr_manager_corp_months')->max('computed_at');
+            $late = $latest && \Illuminate\Support\Carbon::parse($latest)->lt(now()->subDays(2));
+            $out[] = $this->result(
+                'Corp Year figures',
+                !$latest || $late ? 'warn' : 'ok',
+                !$latest
+                    ? 'not built yet. hr-manager:member-stats builds them, after the figures of the members'
+                    : ($corps . ' corp(s), last built ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans()
+                        . ($late ? ': is hr-manager:member-stats on the schedule?' : ''))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_surveys')) {
+            $open = DB::table('hr_manager_surveys')->where('status', 'open')->count();
+            $overdue = DB::table('hr_manager_surveys')->where('status', 'open')
+                ->whereNotNull('closes_at')->where('closes_at', '<', now()->subMinutes(30))->count();
+            $out[] = $this->result(
+                'Surveys',
+                $overdue > 0 ? 'warn' : 'ok',
+                $overdue > 0
+                    ? ($overdue . ' survey(s) past their close date and still open: is hr-manager:surveys on the schedule?')
+                    : ($open . ' open')
+            );
+            if (Schema::hasColumn('hr_manager_survey_responses', 'member_key')) {
+                $kept = DB::table('hr_manager_survey_responses as r')
+                    ->join('hr_manager_surveys as s', 's.id', '=', 'r.survey_id')
+                    ->where('s.status', 'closed')->whereNotNull('r.member_key')->count();
+                $out[] = $this->result(
+                    'Anonymous answers',
+                    $kept > 0 ? 'warn' : 'ok',
+                    $kept > 0
+                        ? ($kept . ' answer(s) on closed surveys still tied to a member. Closing should have erased that')
+                        : 'nothing on a closed survey is tied to a member'
+                );
+            }
+        }
+
+        if (Schema::hasTable('hr_manager_reports')) {
+            $open = DB::table('hr_manager_reports')->where('status', '!=', 'closed')->count();
+            $forgotten = DB::table('hr_manager_reports')->where('status', '!=', 'closed')
+                ->where('awaiting_hr', true)->where('updated_at', '<', now()->subDays(7))->count();
+            // Nobody is told about a report unless a webhook is bound to it.
+            $unheard = array_keys(array_filter([
+                'Issue reported'           => $this->nobodyListens('notify_issue_reported'),
+                'Technical issue reported' => $this->nobodyListens('notify_technical_reported'),
+                'HR incident reported'     => $this->nobodyListens('notify_incident_reported'),
+            ]));
+            $nobody = array_keys(array_filter(['Handle issues' => !$this->inARole('hr-manager.issues'), 'Handle technical issues' => !$this->inARole('hr-manager.technical'), 'Handle incidents' => !$this->inARole('hr-manager.incidents')]));
+            $out[] = $this->result(
+                'Who handles reports',
+                empty($nobody) ? 'ok' : 'info',
+                empty($nobody)
+                    ? 'all three permissions are in a role'
+                    : ('no role has ' . implode(' or ', $nobody) . ', so only HR and SeAT admins can open those reports')
+            );
+            $out[] = $this->result(
+                'Reports',
+                $forgotten > 0 ? 'warn' : ($unheard ? 'info' : 'ok'),
+                $forgotten > 0
+                    ? ($forgotten . ' waiting for an answer for over a week')
+                    : ($open . ' open' . ($unheard ? '. No webhook is bound to ' . implode(' or ', $unheard) . ', so nobody finds out about those without opening Reports' : ''))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_alt_requests')) {
+            $new = DB::table('hr_manager_alt_requests')->where('status', 'new')->count();
+            $old = DB::table('hr_manager_alt_requests')->where('status', 'new')->where('created_at', '<', now()->subDays(7))->count();
+            $out[] = $this->result(
+                'Alt invites',
+                $old > 0 ? 'warn' : ($this->nobodyListens('notify_alt_requested') ? 'info' : 'ok'),
+                $old > 0
+                    ? ($old . ' asked for over a week ago and not answered')
+                    : ($new . ' waiting' . ($this->nobodyListens('notify_alt_requested') ? '. No webhook is bound to Alt invites, so nobody finds out about one without opening the list' : ''))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_blacklist_proposals')) {
+            $new = DB::table('hr_manager_blacklist_proposals')->where('status', 'waiting')->count();
+            $old = DB::table('hr_manager_blacklist_proposals')->where('status', 'waiting')->where('created_at', '<', now()->subDays(7))->count();
+            $missing = array_filter([
+                !$this->inARole('hr-manager.blacklist') ? 'No role has Approve blacklist proposals, so only HR and SeAT admins can decide them' : null,
+                $this->nobodyListens('notify_blacklist_proposed') ? 'No webhook is bound to Blacklist proposals, so nobody finds out about one without opening the list' : null,
+            ]);
+            $out[] = $this->result(
+                'Blacklist proposals',
+                $old > 0 ? 'warn' : ($missing ? 'info' : 'ok'),
+                implode('. ', array_merge([$old > 0 ? ($old . ' waiting for over a week') : ($new . ' waiting')], $missing))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_member_squads')) {
+            $picked = DB::table('hr_manager_member_squads')->count();
+            $stale = app(\HrManager\Services\MemberSquadService::class)->stale();
+            $out[] = $this->result(
+                'Squads on My Corp',
+                $stale > 0 ? 'warn' : 'ok',
+                $stale > 0
+                    ? ($stale . ' picked but gone, automatic or hidden in SeAT now, so members do not see them. Save the list on HR Manager > My Corp Page again to clear them')
+                    : ($picked . ' picked')
             );
         }
 
@@ -745,7 +935,7 @@ class DiagnosticController extends Controller
         $v = $this->systemValidation();
         $groups = [
             'Health Checks'     => $this->healthChecks(),
-            'System Validation' => array_merge($v['plugins'], $v['capabilities'], $v['direct'], $v['subscriptions'], $v['topics']),
+            'System Validation' => array_merge($v['plugins'], $v['capabilities'], $v['direct'], $v['subscriptions'], $v['received'], $v['topics']),
             'Settings Health'   => $this->settingsHealth(),
             'Data Integrity'    => $this->dataIntegrity(),
         ];
@@ -777,37 +967,37 @@ class DiagnosticController extends Controller
             'corp-wallet-manager' => [
                 'receives' => ['EventBus: member.contribution.{stalled,milestone,drop_detected}, member.tax.compliance_dropped, wallet.unusual_recipient_detected', 'Bridge: wallet.getCorpSummary + per-character lifetime / net-position / tax-compliance + what every pilot\'s ratting paid the corp'],
                 'sends'    => [],
-                'surfaces' => ['Classifier wallet-signal layer, member Wallet Activity + Audit panels, 5 Corp Health wallet-insight cards, the Economy Financial Pulse'],
+                'surfaces' => ['Classifier wallet-signal layer, member Wallet Activity + Audit panels, 5 Corp Health wallet-insight cards, the Economy Financial Pulse', 'Paid to the corp on My Corp'],
             ],
             'mining-manager' => [
-                'receives' => ['EventBus: mining.* (bills, payments, theft incidents, mining events)', 'Read directly, without Manager Core: the mining ledger, monthly summaries and tax bills'],
+                'receives' => ['EventBus: mining.* (bills, payments, theft incidents, mining events)', 'Read directly, without Manager Core: the mining ledger, monthly summaries and tax bills', 'Capability: mining.getCharacterMoonMining (Mining Manager 3.0.1+)'],
                 'sends'    => [],
-                'surfaces' => ['Mining and tax compliance on member and player pages, last activity, corp ore-op attendance, bills and incidents on the player History'],
+                'surfaces' => ['Mining and tax compliance on member and player pages, moon mining on the player page, last activity, corp ore-op attendance, bills and incidents on the player History', 'Mining and moon stats on My Corp, mined ISK on Corp Year, survey votes weighed by contribution'],
             ],
             'ratting-manager' => [
-                'receives' => ['EventBus: ratting.gone_quiet + ratting.departed', 'Bridge: ratting.getCharacterSummaries / getCorpRatters'],
+                'receives' => ['EventBus: ratting.gone_quiet + ratting.departed', 'Bridge: ratting.getCharacterSummaries / getCorpRatters, and getCharacterMonths (Ratting Manager 1.0.2+)'],
                 'sends'    => [],
-                'surfaces' => ['Activity breakdown on member and player pages, Ratter badge, Corp Health Ratters count, player History'],
+                'surfaces' => ['Activity breakdown on member and player pages, Ratter badge, Corp Health Ratters count, player History', 'Ratting on My Corp, PvE ISK on Corp Year, survey votes weighed by contribution'],
             ],
             'blueprint-manager' => [
                 'receives' => ['EventBus: blueprint.request.* (created / approved / rejected / fulfilled)', 'Bridge: blueprint.getCharacterStats / getCorpSummary'],
                 'sends'    => [],
-                'surfaces' => ['Player Blueprint Activity panel, Corp Health Blueprint Engagement card, Industrialist role badge, positive classifier modifier'],
+                'surfaces' => ['Player Blueprint Activity panel, Corp Health Blueprint Engagement card, Industrialist role badge, positive classifier modifier', 'Blueprint requests on My Corp'],
             ],
             'structure-manager' => [
-                'receives' => ['Bridge: compliance.getForCorporation'],
+                'receives' => ['EventBus: structure.alert.*', 'Bridge: compliance.getForCorporation'],
                 'sends'    => [],
-                'surfaces' => ['Corp Health Structure Compliance tab — SM owns the doctrines, HR renders the verdict + Copy / Appraise'],
+                'surfaces' => ['Corp Health Structure Compliance tab — SM owns the doctrines, HR renders the verdict + Copy / Appraise', 'Corp Health Structure Health trend, from the alerts'],
             ],
             'buyback-manager' => [
                 'receives' => ['EventBus: buyback.contract.matched, .flagged + .completed'],
                 'sends'    => ['Doctrine-fit hand-off to the buyback appraiser (Structure Compliance tab)'],
-                'surfaces' => ['Player Buyback panel, Corp Health Economy buyback card, per-corp contribution policy, the buyback_hold classifier modifier'],
+                'surfaces' => ['Player Buyback panel, Corp Health Economy buyback card, per-corp contribution policy, the buyback_hold classifier modifier', 'Buyback on My Corp'],
             ],
             'seat-discord-pings' => [
                 'receives' => ['EventBus: pings.broadcast.sent + pings.formup.scheduled'],
                 'sends'    => ['hr.* events SeAT Broadcast can consume'],
-                'surfaces' => ['Player FC Activity panel, Corp Health fleet-commander roster + Organizers, FC role badge'],
+                'surfaces' => ['Player FC Activity panel, Corp Health fleet-commander roster + Organizers, FC role badge', 'Fleets called on My Corp, survey votes weighed by contribution'],
             ],
         ];
 
@@ -830,6 +1020,20 @@ class DiagnosticController extends Controller
             // Single source of truth shared with the Settings webhook badge.
             'fast_poll' => \HrManager\Services\MembershipNotificationHandler::fastPollAvailable(),
         ];
+    }
+
+    /** Whether no enabled webhook has this category on. False until its column is there. */
+    private function nobodyListens(string $column): bool
+    {
+        return Schema::hasColumn('hr_manager_webhook_configurations', $column)
+            && DB::table('hr_manager_webhook_configurations')->where('is_enabled', true)->where($column, true)->doesntExist();
+    }
+
+    /** Whether any role in SeAT has this permission. No tier brings the add-ons, so somebody has to give them out. */
+    private function inARole(string $permission): bool
+    {
+        return Schema::hasTable('permission_role') && DB::table('permission_role as pr')
+            ->join('permissions as p', 'p.id', '=', 'pr.permission_id')->where('p.title', $permission)->exists();
     }
 
     private function result(string $label, string $status, string $message, array $details = []): array

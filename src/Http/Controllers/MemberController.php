@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Character\CharacterAffiliation;
 use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
@@ -257,7 +257,7 @@ class MemberController extends Controller
             return $row;
         });
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
 
         // Headline counts based on the same authoritative roster source.
         $totalMembers = (int) DB::table($rosterSource)
@@ -533,11 +533,9 @@ class MemberController extends Controller
             ->whereNull('deleted_at')
             ->exists();
 
-        // Display name via the shared NameResolutionService (mirrors
-        // MM's ExternalCharacterService pattern: SeAT cache first, then
-        // ESI /characters/{id}/ with 24h Cache::remember, then zKill
-        // fallback). Persists to universe_names so subsequent loads
-        // skip the network entirely.
+        // Display name via the shared NameResolutionService: SeAT's own
+        // tables first, then ESI. Persists to universe_names so
+        // subsequent loads skip the network entirely.
         //
         // SeAT writes the LITERAL string "Unknown" into
         // character_infos.name when its own ESI sync failed — that's
@@ -725,15 +723,5 @@ class MemberController extends Controller
         }
 
         return (int) $allowedCorps[0];
-    }
-
-    private function corporationPickerOptions(?array $allowedCorps)
-    {
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowedCorps !== null) {
-            if (empty($allowedCorps)) return collect();
-            $query->whereIn('corporation_id', $allowedCorps);
-        }
-        return $query->get();
     }
 }

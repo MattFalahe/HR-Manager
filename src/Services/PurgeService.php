@@ -7,7 +7,7 @@ use HrManager\Models\PlayerStatus;
 use HrManager\Models\PurgeReminder;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Illuminate\Support\Str;
 
 /**

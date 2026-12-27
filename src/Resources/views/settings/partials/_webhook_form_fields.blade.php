@@ -18,6 +18,7 @@
         'notify_application_rejected'       => false,
         'notify_status_change'              => true,
         'notify_handler_note'               => false,
+        'notify_handler_status'             => false,
         'notify_inactive_director'          => true,
         'notify_silent_wallet_director'     => false,
         'notify_dead_weight'                => false,
@@ -37,6 +38,15 @@
         'notify_member_unregistered'        => true,
         'notify_onboarding_welcome'         => false,
         'notify_flagged_applicant'          => true,
+        'notify_survey_opened'              => false,
+        'notify_survey_closed'              => false,
+        'notify_issue_reported'             => false,
+        'notify_technical_reported'         => false,
+        'notify_incident_reported'          => false,
+        'notify_alt_requested'              => false,
+        'notify_hostile_transfer'           => false,
+        'notify_ship_contract'              => false,
+        'notify_blacklist_proposed'         => false,
     ];
     $whChecked = function ($key) use ($webhook, $whDefaults) {
         return $webhook ? (bool) $webhook->{$key} : ($whDefaults[$key] ?? false);
@@ -48,12 +58,12 @@
         [
             'title' => trans('hr-manager::settings.webhook_box_applications'),
             'icon'  => 'fa-file-signature',
-            'keys'  => ['notify_application_submitted', 'notify_application_accepted', 'notify_application_rejected', 'notify_status_change', 'notify_handler_note'],
+            'keys'  => ['notify_application_submitted', 'notify_application_accepted', 'notify_application_rejected', 'notify_status_change', 'notify_handler_note', 'notify_handler_status'],
         ],
         [
             'title' => trans('hr-manager::settings.webhook_box_security'),
             'icon'  => 'fa-shield-alt',
-            'keys'  => ['notify_flagged_applicant', 'notify_token_revoked', 'notify_join_no_application', 'notify_member_unregistered'],
+            'keys'  => ['notify_flagged_applicant', 'notify_token_revoked', 'notify_hostile_transfer', 'notify_ship_contract', 'notify_blacklist_proposed', 'notify_join_no_application', 'notify_member_unregistered'],
         ],
         [
             'title' => trans('hr-manager::settings.webhook_box_retention'),
@@ -70,13 +80,33 @@
             'icon'  => 'fa-coins',
             'keys'  => ['notify_wallet_stalled', 'notify_wallet_compliance_dropped', 'notify_wallet_milestone'],
         ],
+        [
+            'title' => trans('hr-manager::settings.webhook_box_surveys'),
+            'icon'  => 'fa-poll',
+            'keys'  => ['notify_survey_opened', 'notify_survey_closed'],
+        ],
+        [
+            'title' => trans('hr-manager::settings.webhook_box_reports'),
+            'icon'  => 'fa-inbox',
+            'keys'  => ['notify_issue_reported', 'notify_technical_reported', 'notify_incident_reported', 'notify_alt_requested'],
+        ],
     ];
 
     // Keys that render an extra help line under the checkbox.
     $whHints = [
         'notify_purge_personal'         => trans('hr-manager::settings.notify_purge_personal_help'),
         'notify_handler_note'           => trans('hr-manager::settings.notify_handler_note_help'),
+        'notify_handler_status'         => trans('hr-manager::settings.notify_handler_status_help'),
         'notify_silent_wallet_director' => trans('hr-manager::settings.notify_silent_wallet_director_help'),
+        'notify_survey_opened'          => trans('hr-manager::settings.notify_survey_opened_help'),
+        'notify_survey_closed'          => trans('hr-manager::settings.notify_survey_closed_help'),
+        'notify_issue_reported'         => trans('hr-manager::settings.notify_issue_reported_help'),
+        'notify_technical_reported'     => trans('hr-manager::settings.notify_technical_reported_help'),
+        'notify_incident_reported'      => trans('hr-manager::settings.notify_incident_reported_help'),
+        'notify_alt_requested'          => trans('hr-manager::settings.notify_alt_requested_help'),
+        'notify_hostile_transfer'       => trans('hr-manager::settings.notify_hostile_transfer_help'),
+        'notify_ship_contract'          => trans('hr-manager::settings.notify_ship_contract_help'),
+        'notify_blacklist_proposed'     => trans('hr-manager::settings.notify_blacklist_proposed_help'),
     ];
 
     // Categories the MC fast-poll accelerates, and whether it's live. Marked with
@@ -105,12 +135,7 @@
     <div class="col-md-3">
         <div class="form-group">
             <label>{{ trans('hr-manager::settings.webhook_corporation') }}</label>
-            <select name="corporation_id" class="form-control">
-                <option value="">{{ trans('hr-manager::settings.webhook_corporation_global') }}</option>
-                @foreach(($corporations ?? []) as $corp)
-                    <option value="{{ $corp->corporation_id }}" {{ (int) ($webhook->corporation_id ?? 0) === (int) $corp->corporation_id ? 'selected' : '' }}>{{ $corp->name }}</option>
-                @endforeach
-            </select>
+            @include('hr-manager::settings.partials._corporation_select', ['selectName' => 'corporation_id', 'blankLabel' => trans('hr-manager::settings.webhook_corporation_global'), 'picked' => (int) ($webhook->corporation_id ?? 0)])
         </div>
     </div>
     <div class="col-md-4">

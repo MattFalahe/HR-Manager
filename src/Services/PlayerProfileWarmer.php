@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Pre-computes and caches the EXPENSIVE half of a player profile so the view

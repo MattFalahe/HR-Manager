@@ -36,7 +36,7 @@ class PlayerController extends Controller
         $players = app(PlayerService::class)
             ->indexForCorporation($corporationId, $request->input('search'), 50);
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
         $tierAuto = app(TierService::class)->autoResolutionAvailable();
 
         // Identities folded into another human. SeAT still sees two accounts,
@@ -44,7 +44,7 @@ class PlayerController extends Controller
         // where its characters actually live, instead of leaving a director to
         // wonder why the person they merged is still listed twice.
         $mergedInto = [];
-        if (\Illuminate\Support\Facades\Schema::hasColumn('hr_manager_player_identities', 'merged_into_id')) {
+        if (\HrManager\Support\Schema::hasColumn('hr_manager_player_identities', 'merged_into_id')) {
             $userIds = collect($players)->pluck('id')->map(fn ($i) => (int) $i)->all();
             if (!empty($userIds)) {
                 $mergedInto = \HrManager\Models\PlayerIdentity::whereIn('seat_user_id', $userIds)
@@ -152,7 +152,7 @@ class PlayerController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        $corporations = $this->corporationPickerOptions($allowedCorps);
+        $corporations = $this->corporationOptions($allowedCorps);
         $tierAuto = app(TierService::class)->autoResolutionAvailable();
 
         // Ensure the identity mirrors the full SeAT account before we
@@ -215,6 +215,8 @@ class PlayerController extends Controller
         $miningEngagement = app(\HrManager\Services\CrossPluginDataService::class)
             ->getMiningEngagement($characterIds, $corporationId, (int) config('hr-manager.performance.activity_window_months', 6));
 
+        $moonMining = app(\HrManager\Services\CrossPluginDataService::class)->getMoonMining($characterIds);
+
         // Game and comms time: EVE sessions merged across alts, Discord voice
         // for the account. Local reads only; nothing here calls Discord.
         $commsActivity = ($userId !== null && $userId > 0)
@@ -244,7 +246,7 @@ class PlayerController extends Controller
 
         $activeBlacklist = collect();
         try {
-            if (!empty($blCharIds) && \Illuminate\Support\Facades\Schema::hasTable('hr_manager_watchlist_entries')) {
+            if (!empty($blCharIds) && \HrManager\Support\Schema::hasTable('hr_manager_watchlist_entries')) {
                 $blQuery = \HrManager\Models\WatchlistEntry::whereIn('character_id', $blCharIds)
                     ->where('list_type', \HrManager\Models\WatchlistEntry::TYPE_BLACKLIST)
                     ->active()
@@ -277,7 +279,7 @@ class PlayerController extends Controller
         // as a flag, not as the red blacklist banner.
         $altFlags = collect();
         try {
-            if (!empty($blCharIds) && \Illuminate\Support\Facades\Schema::hasTable('hr_manager_suspected_alt_links')) {
+            if (!empty($blCharIds) && \HrManager\Support\Schema::hasTable('hr_manager_suspected_alt_links')) {
                 $links = \HrManager\Models\SuspectedAltLink::whereIn('suspected_character_id', $blCharIds)
                     ->orWhereIn('main_character_id', $blCharIds)
                     ->orderByDesc('asserted_at')
@@ -376,6 +378,8 @@ class PlayerController extends Controller
         // nothing here touches the wallet journal.
         $donationFlags = app(\HrManager\Services\DonationScanService::class)
             ->flagsForCharacters($blCharIds, $allowedCorps);
+        $shipFlags = app(\HrManager\Services\ShipContractService::class)
+            ->flagsForCharacters($blCharIds, $allowedCorps);
 
         // Intel on this human. Notes are filed per CHARACTER while a profile is
         // a whole account, so a note written against an alt was invisible here
@@ -408,6 +412,8 @@ class PlayerController extends Controller
         return view('hr-manager::players.show', compact(
             'activeBlacklist',
             'donationFlags',
+            'shipFlags',
+            'moonMining',
             'intelNotes',
             'intelNoteNames',
             'altFlags',
@@ -558,7 +564,7 @@ class PlayerController extends Controller
             return;
         }
 
-        $allowedAlliances = !empty($allowedCorps) && \Illuminate\Support\Facades\Schema::hasTable('corporation_infos')
+        $allowedAlliances = !empty($allowedCorps) && \HrManager\Support\Schema::hasTable('corporation_infos')
             ? DB::table('corporation_infos')
                 ->whereIn('corporation_id', $allowedCorps)
                 ->whereNotNull('alliance_id')
@@ -1102,16 +1108,6 @@ class PlayerController extends Controller
         }
 
         return (int) $allowedCorps[0];
-    }
-
-    private function corporationPickerOptions(?array $allowedCorps)
-    {
-        $query = CorporationInfo::orderBy('name')->select(['corporation_id', 'name', 'ticker']);
-        if ($allowedCorps !== null) {
-            if (empty($allowedCorps)) return collect();
-            $query->whereIn('corporation_id', $allowedCorps);
-        }
-        return $query->get();
     }
 
     /** @param array<int>|null $allowedCorps null = admin (all corps) */

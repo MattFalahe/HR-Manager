@@ -3,7 +3,7 @@
 namespace HrManager\Services;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Reads SeAT's corporation_titles + corporation_member_titles +

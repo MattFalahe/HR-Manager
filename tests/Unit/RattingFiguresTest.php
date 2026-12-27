@@ -54,6 +54,7 @@ class RattingFiguresTest extends TestCase
         Rows::table('mining_ledger_monthly_summaries', [
             ['character_id' => self::PILOT, 'month' => Carbon::now()->startOfMonth()->toDateString(), 'total_value' => 60e6, 'total_tax' => 6e6],
         ]);
+        Rows::table('mining_ledger', [['character_id' => self::PILOT, 'date' => Carbon::now()->startOfMonth()->toDateString(), 'total_value' => 60e6, 'deleted_at' => null]]);
         Rows::table('mining_taxes', []);
     }
 

@@ -6,7 +6,7 @@ use Carbon\Carbon;
 use HrManager\Models\MemberArchive;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Keeps a record of people after they leave.
@@ -33,6 +33,12 @@ class MemberArchiveService
 {
     /** How long after a purge was confirmed a departure still belongs to it. */
     private const KICK_WINDOW_DAYS = 7;
+
+    /** How many people the list shows, the last to leave first. */
+    public const LIST_LIMIT = 500;
+
+    /** How many records without a name a search looks up: one ESI request. */
+    private const NAMELESS_LIMIT = 1000;
 
     /**
      * Freeze one character's completed membership.
@@ -87,7 +93,7 @@ class MemberArchiveService
             ];
 
             $archive += $this->judgementsAtDeparture($userId, $corporationId);
-            $archive += $this->contributionForStint($characterId, $joinedAt, $leftAt);
+            $archive += $this->contributionForStint($characterId, $corporationId, $joinedAt, $leftAt);
             $archive += $this->recordCounts($characterId, $userId);
 
             $this->writeStint($characterId, $corporationId, $joinedAt, $archive);
@@ -145,13 +151,17 @@ class MemberArchiveService
      * Derived: a closed stint whose character is not on the roster now. Anyone
      * who rejoined drops out of this on their own, with nothing to update.
      *
+     * The newest departures come first and the list stops at $limit people;
+     * "cut" says that somebody was left off the end.
+     *
      * @param array<int>|null $allowedCorps null = admin (all corps)
-     * @return array<int, array<string, mixed>>
+     * @return array{people: array<int, array<string, mixed>>, cut: bool}
      */
-    public function formerMembers(?array $allowedCorps, ?string $search = null, int $limit = 500): array
+    public function formerMembers(?array $allowedCorps, ?string $search = null, int $limit = self::LIST_LIMIT): array
     {
+        $nobody = ['people' => [], 'cut' => false];
         if (!Schema::hasTable('hr_manager_member_archives')) {
-            return [];
+            return $nobody;
         }
 
         try {
@@ -162,26 +172,30 @@ class MemberArchiveService
             }
 
             if ($search !== null && trim($search) !== '') {
-                $needle = '%' . trim($search) . '%';
-                $query->where(function ($q) use ($needle) {
+                $needle   = '%' . trim($search) . '%';
+                $nameless = $this->namelessMatching(trim($search), $allowedCorps);
+                $query->where(function ($q) use ($needle, $nameless) {
                     $q->where('character_name', 'like', $needle)
-                      ->orWhere('character_id', 'like', $needle);
+                      ->orWhere('character_id', 'like', $needle)
+                      ->orWhereIn('character_id', $nameless);
                 });
             }
 
             // Pull more than the display limit: rows collapse per human, so one
             // person with several alts would otherwise cost several slots.
-            $rows = $query->limit($limit * 4)->get();
+            $rows = $query->limit($limit * 4 + 1)->get();
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] former-member read failed: ' . $e->getMessage());
-            return [];
+            return $nobody;
         }
 
         if ($rows->isEmpty()) {
-            return [];
+            return $nobody;
         }
 
         $onRoster = $this->currentRosterPairs($rows);
+        $found    = $this->missingNames($rows);
+        $resolver = app(NameResolutionService::class);
 
         $people = [];
         foreach ($rows as $row) {
@@ -191,13 +205,15 @@ class MemberArchiveService
                 continue;
             }
 
-            $key = $row->humanKey();
+            $key   = $row->humanKey();
+            $known = $resolver->isUsableName($row->character_name) ? $row->character_name : ($found[(int) $row->character_id] ?? null);
+            $name  = $known ?? ('Character #' . $row->character_id);
 
             if (!isset($people[$key])) {
                 $people[$key] = [
                     'key'             => $key,
                     'user_id'         => $row->user_id,
-                    'display_name'    => $row->character_name ?: ('Character #' . $row->character_id),
+                    'display_name'    => $name,
                     'lead_character'  => (int) $row->character_id,
                     'characters'      => [],
                     'left_at'         => $row->left_at,
@@ -214,7 +230,7 @@ class MemberArchiveService
 
             $people[$key]['characters'][] = [
                 'character_id'   => (int) $row->character_id,
-                'name'           => $row->character_name ?: ('Character #' . $row->character_id),
+                'name'           => $name,
                 'corporation_id' => (int) $row->corporation_id,
                 'left_at'        => $row->left_at,
                 'days_in_corp'   => $row->days_in_corp,
@@ -233,7 +249,7 @@ class MemberArchiveService
             // The most recent departure across their characters heads the row.
             if ($row->left_at && (!$people[$key]['left_at'] || $row->left_at->greaterThan($people[$key]['left_at']))) {
                 $people[$key]['left_at']        = $row->left_at;
-                $people[$key]['display_name']   = $row->character_name ?: $people[$key]['display_name'];
+                $people[$key]['display_name']   = $known ?? $people[$key]['display_name'];
                 $people[$key]['lead_character'] = (int) $row->character_id;
                 $people[$key]['departure_type'] = $row->departure_type;
             }
@@ -265,7 +281,134 @@ class MemberArchiveService
             return $bt <=> $at;
         });
 
-        return array_slice($people, 0, $limit);
+        return [
+            'people' => array_slice($people, 0, $limit),
+            'cut'    => count($people) > $limit || $rows->count() > $limit * 4,
+        ];
+    }
+
+    /**
+     * The corp picker on Former Members: what it offers this viewer, and which
+     * corps the list then covers.
+     *
+     * It opens on the corps HR is used for. Leavers are recorded for every corp
+     * SeAT has a member list for, and one big corp nobody here runs is enough
+     * to push everybody else off the end of the list.
+     *
+     * @param array<int>|null $allowedCorps null = admin (all corps)
+     * @param string|null     $asked        a corporation ID, 'used', 'all', or nothing picked yet
+     * @return array{choice: string, corporations: array<int>|null, used: array<int>, others: array<int>, elsewhere: int}
+     *         elsewhere: how many corps with a record the choice leaves out
+     */
+    public function corporationPicker(?array $allowedCorps, ?string $asked = null): array
+    {
+        $used = app(MembershipChangeService::class)->corporationsInUse();
+        if ($allowedCorps !== null) {
+            $used = array_values(array_intersect($used, $allowedCorps));
+        }
+        $recorded = $this->recordedCorporations($allowedCorps);
+        $others   = array_values(array_diff($recorded, $used));
+
+        $choice = (string) $asked;
+        if (ctype_digit($choice) && (int) $choice > 0) {
+            // A corp with no records is still what they asked for, and the
+            // picker has to be able to show it as the one that is picked.
+            if (!in_array((int) $choice, array_merge($used, $others), true)) {
+                $others[] = (int) $choice;
+            }
+        } elseif ($choice !== 'all' && ($choice !== 'used' || count($used) < 2)) {
+            $choice = match (count($used)) {
+                0       => 'all',
+                1       => (string) $used[0],
+                default => 'used',
+            };
+        }
+
+        $corporations = match ($choice) {
+            'all'   => $allowedCorps,
+            'used'  => $used,
+            default => [(int) $choice],
+        };
+
+        return [
+            'choice'       => $choice,
+            'corporations' => $corporations,
+            'used'         => $used,
+            'others'       => $others,
+            'elsewhere'    => $choice === 'all' ? 0 : count(array_diff($recorded, $corporations)),
+        ];
+    }
+
+    /**
+     * @param array<int>|null $allowedCorps
+     * @return array<int> corps somebody has a record in
+     */
+    private function recordedCorporations(?array $allowedCorps): array
+    {
+        if (!Schema::hasTable('hr_manager_member_archives')) {
+            return [];
+        }
+
+        $query = DB::table('hr_manager_member_archives');
+        if ($allowedCorps !== null) {
+            $query->whereIn('corporation_id', $allowedCorps ?: [0]);
+        }
+
+        return $query->distinct()->pluck('corporation_id')->map(fn ($c) => (int) $c)->all();
+    }
+
+    /**
+     * Names for the records that were taken without one.
+     *
+     * Asked for when the page is read and never written into the record, which
+     * stays as it was taken. The resolver keeps what it finds in SeAT's own
+     * name cache, so each character is looked up outside SeAT once.
+     *
+     * @return array<int, string> character_id => name, only for those found
+     */
+    private function missingNames($rows): array
+    {
+        $resolver = app(NameResolutionService::class);
+
+        $ids = [];
+        foreach ($rows as $row) {
+            if (!$resolver->isUsableName($row->character_name)) {
+                $ids[(int) $row->character_id] = (int) $row->character_id;
+            }
+        }
+
+        try {
+            return $ids === [] ? [] : $resolver->getCharacterNames(array_values($ids));
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] former-member name lookup failed: ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * Characters recorded without a name whose name matches a search. The
+     * table cannot be asked for a name it does not hold.
+     *
+     * @param array<int>|null $allowedCorps
+     * @return array<int>
+     */
+    private function namelessMatching(string $search, ?array $allowedCorps): array
+    {
+        $query = MemberArchive::query()->where(function ($q) {
+            $q->whereNull('character_name')->orWhereIn('character_name', ['', 'Unknown']);
+        });
+
+        if ($allowedCorps !== null) {
+            $query->whereIn('corporation_id', $allowedCorps ?: [0]);
+        }
+
+        $rows = $query->orderByDesc('left_at')->limit(self::NAMELESS_LIMIT)->get(['character_id', 'character_name']);
+
+        return array_keys(array_filter(
+            $this->missingNames($rows),
+            fn (string $name) => mb_stripos($name, $search) !== false
+        ));
     }
 
     /**
@@ -490,17 +633,19 @@ class MemberArchiveService
 
     /**
      * Wallet and mining over this stint only, so the figure means "contributed
-     * while a member" rather than "ever".
+     * while a member" rather than "ever". ISK sent to other characters carries
+     * the same ref type as ISK sent to the corp, so it goes by who received it.
      *
-     * mining_contributed is ore UNITS (mining_ledger.quantity), not ISK. The
-     * ledger records what was pulled out of the rock, and converting to value
+     * mining_contributed is ore UNITS, not ISK, from Mining Manager's ledger
+     * or SeAT's own where Mining Manager is not installed. Both
+     * record what was pulled out of the rock, and converting to value
      * would need prices from the day of each entry, which is exactly the sort
      * of after-the-fact reconstruction this record exists to avoid. The UI
      * labels it as units for the same reason.
      *
      * @return array<string, mixed>
      */
-    private function contributionForStint(int $characterId, ?Carbon $from, Carbon $to): array
+    private function contributionForStint(int $characterId, int $corporationId, ?Carbon $from, Carbon $to): array
     {
         $out = ['wallet_contributed' => null, 'mining_contributed' => null, 'tax_compliance_pct' => null];
 
@@ -509,6 +654,7 @@ class MemberArchiveService
                 $q = DB::table('character_wallet_journals')
                     ->where('character_id', $characterId)
                     ->where('amount', '<', 0)
+                    ->where('second_party_id', $corporationId)
                     ->whereIn('ref_type', ['corporation_account_withdrawal', 'player_donation'])
                     ->where('date', '<=', $to);
                 if ($from) {
@@ -521,7 +667,10 @@ class MemberArchiveService
         }
 
         try {
-            if (Schema::hasTable('mining_ledger')) {
+            // A Mining Manager that was taken off can leave its table behind.
+            if (!app(CrossPluginDataService::class)->readsMiningManager()) {
+                $out['mining_contributed'] = app(SeatMiningService::class)->units($characterId, $from, $to);
+            } else {
                 $q = DB::table('mining_ledger')
                     ->where('character_id', $characterId)
                     ->whereNull('deleted_at')
@@ -612,7 +761,8 @@ class MemberArchiveService
     {
         try {
             // Not character_infos alone, which has no row for anyone who never
-            // registered, nor for a leaver SeAT's data cleanup has got to.
+            // registered, nor for a leaver SeAT's data cleanup has got to. Some
+            // of them were deleted, which is how they left.
             return app(NameResolutionService::class)->getCharacterName($characterId);
         } catch (\Throwable $e) {
             return null;

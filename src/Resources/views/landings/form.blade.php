@@ -4,7 +4,7 @@
 @section('page_header', $landing ? trans('hr-manager::landings.edit_landing') : trans('hr-manager::landings.create_landing'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.0">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -39,12 +39,7 @@
                             <label>{{ trans('hr-manager::landings.corporation') }} <span class="text-danger">*</span></label>
                             <select name="corporation_id" class="form-control" required>
                                 <option value="">--</option>
-                                @foreach($corporations as $corp)
-                                    <option value="{{ $corp->corporation_id }}"
-                                        {{ (int) old('corporation_id', $landing->corporation_id ?? 0) === (int) $corp->corporation_id ? 'selected' : '' }}>
-                                        [{{ $corp->ticker ?? '?' }}] {{ $corp->name }}
-                                    </option>
-                                @endforeach
+                                @include('hr-manager::partials._corporation_options', ['picked' => (int) old('corporation_id', $landing->corporation_id ?? 0), 'tickers' => true])
                             </select>
                             <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::landings.corporation_help') }}</small>
                         </div>

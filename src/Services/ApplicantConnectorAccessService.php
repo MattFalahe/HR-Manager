@@ -7,7 +7,7 @@ use HrManager\Models\Application;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Mints a temporary `seat-connector.view` SeAT permission for an

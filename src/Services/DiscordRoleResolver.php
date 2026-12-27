@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Detects Discord role providers on a SeAT install and surfaces role lists
@@ -189,6 +189,27 @@ class DiscordRoleResolver
             self::PROVIDER_WARLOF_DISCORD      => 'Warlof Discord (legacy)',
             default                            => $provider,
         };
+    }
+
+    /**
+     * The roles to draw a tick box for, with the saved ones the list does not
+     * have right now at the end. A role left off the form is not posted, and
+     * saving any other field on it would drop the pick.
+     *
+     * @param array<int,array> $roles listRoles()
+     * @param array<int,string|int> $saved role ids
+     * @return array<int,array>
+     */
+    public static function withSaved(array $roles, array $saved): array
+    {
+        $have = array_map(fn (array $role) => (string) ($role['id'] ?? ''), $roles);
+        foreach (array_unique(array_map('strval', $saved)) as $id) {
+            if ($id !== '' && !in_array($id, $have, true)) {
+                $roles[] = ['id' => $id, 'unlisted' => true];
+            }
+        }
+
+        return $roles;
     }
 
     /**

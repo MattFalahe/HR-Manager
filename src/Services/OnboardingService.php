@@ -11,7 +11,7 @@ use HrManager\Models\WebhookConfiguration;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 /**
@@ -179,6 +179,10 @@ class OnboardingService
             }
 
             // 2. Somewhere to send it.
+            if (!NotificationCatalog::webhooksOn()) {
+                $this->deferOrExpire($welcome, $stale, $out, 'webhooks are switched off in Settings');
+                continue;
+            }
             if (!$this->hasSubscriber($corpId)) {
                 $this->deferOrExpire($welcome, $stale, $out, 'no webhook subscribes to the onboarding category');
                 continue;

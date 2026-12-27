@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::settings.settings'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.9">
+@include('hr-manager::partials._stylesheet')
 <style>
     /* Settings layout — sidebar + content split. Mirrors the pattern
        used by Structure Manager and Mining Manager so operators see
@@ -165,6 +165,11 @@
                         <li class="nav-item">
                             <a class="nav-link" data-toggle="tab" href="#purge-squads">
                                 <i class="fas fa-user-minus"></i> {{ trans('hr-manager::settings.purge_squads_tab') }}
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-toggle="tab" href="#my-corp">
+                                <i class="fas fa-home"></i> {{ trans('hr-manager::settings.my_corp_tab') }}
                             </a>
                         </li>
 
@@ -563,17 +568,21 @@
                             {{ trans('hr-manager::settings.sensitive_discord_heading') }}
                         </h4>
                         <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.sensitive_discord_intro') }}</p>
+                        @php $sensitiveShown = \HrManager\Services\DiscordRoleResolver::withSaved($discordRoles, $settings['sensitive_discord_roles']); @endphp
                         @if(empty($discordRoles))
                             <div class="alert" style="background: rgba(88,101,242,0.08); border: 1px solid rgba(88,101,242,0.3); color: var(--hr-text-light);">
                                 <i class="fas fa-info-circle"></i> {{ trans('hr-manager::settings.sensitive_discord_none') }}
                             </div>
-                        @else
+                        @endif
+                        @if(!empty($sensitiveShown))
                             <small class="d-block mb-2" style="color: var(--hr-text-muted);">
-                                {{ trans('hr-manager::settings.sensitive_discord_provider', ['provider' => $discordRolesProvider]) }}
-                                &mdash; {{ trans('hr-manager::settings.sensitive_discord_count', ['count' => count($settings['sensitive_discord_roles'])]) }}
+                                @if(!empty($discordRoles))
+                                    {{ trans('hr-manager::settings.sensitive_discord_provider', ['provider' => $discordRolesProvider]) }} &mdash;
+                                @endif
+                                {{ trans('hr-manager::settings.sensitive_discord_count', ['count' => count($settings['sensitive_discord_roles'])]) }}
                             </small>
                             <div class="row" style="max-height: 280px; overflow-y: auto; margin: 0; padding: 8px; background: rgba(0,0,0,0.15); border-radius: 6px;">
-                                @foreach($discordRoles as $role)
+                                @foreach($sensitiveShown as $role)
                                     @php $rid = (string) ($role['id'] ?? ''); @endphp
                                     @continue($rid === '')
                                     <div class="col-md-4 col-sm-6">
@@ -585,7 +594,7 @@
                                                 @if(!empty($role['color']) && is_string($role['color']) && str_starts_with($role['color'], '#'))
                                                     <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{{ $role['color'] }};margin-right:4px;"></span>
                                                 @endif
-                                                {{ $role['name'] ?? $rid }}
+                                                {{ !empty($role['unlisted']) ? trans('hr-manager::settings.discord_role_unlisted', ['id' => $rid]) : ($role['name'] ?? $rid) }}
                                             </label>
                                         </div>
                                     </div>
@@ -645,125 +654,100 @@
                         <h5 style="color: var(--hr-text-white);">{{ trans('hr-manager::onboarding.template_label') }}</h5>
                         <p style="color: var(--hr-text-muted);">{!! trans('hr-manager::onboarding.template_help') !!}</p>
 
-                        {{-- One editor block per tracked corp, but only ONE is
-                             visible at a time: the picker below swaps them, so an
-                             install with a dozen corps isn't a dozen textareas
-                             deep. Every block still POSTs, so switching corps
-                             mid-edit never silently discards the other one. --}}
-                        @if(count($onboardingCorps) > 1)
+                        {{-- The editor is drawn for one corp. Picking another one
+                             below builds its editor then, from what is listed at
+                             the end of this tab: a Discord role list per corp
+                             made this page several megabytes on an install that
+                             looks after a hundred of them. An editor once opened
+                             stays in the form, so switching corps mid-edit never
+                             discards the other one. A corp never opened isn't
+                             posted, and the save leaves it alone. --}}
+                        @php
+                            $obRows = collect($onboardingCorps)->map(function ($corp) use ($onboardingTemplates, $onboardingCoveredCorps) {
+                                $tpl = $onboardingTemplates[$corp->corporation_id] ?? null;
+
+                                return [
+                                    'id'    => (int) $corp->corporation_id,
+                                    'name'  => (string) $corp->name,
+                                    // null is the shared default
+                                    'body'  => $tpl && trim((string) $tpl->body) !== '' ? (string) $tpl->body : null,
+                                    'roles' => $tpl && is_array($tpl->mention_role_ids) ? array_values(array_map('strval', $tpl->mention_role_ids)) : [],
+                                    // Opt-in: no row = never turned on = off. Matches
+                                    // OnboardingService::isEnabledForCorp().
+                                    'on'    => $tpl ? (bool) $tpl->is_enabled : false,
+                                    'hook'  => in_array((int) $corp->corporation_id, $onboardingCoveredCorps ?? [], true),
+                                ];
+                            })->values();
+                            $obFirst = $obRows->first();
+                            // Every corporation's, since the editors opened by script are copies of one.
+                            $obSaved = $obRows->pluck('roles')->collapse()->unique()->values()->all();
+                        @endphp
+                        @if($obRows->count() > 1)
                             <div class="form-group" style="max-width: 420px;">
                                 <label>{{ trans('hr-manager::onboarding.corp_picker_label') }}</label>
-                                <select id="onboardingCorpPicker" class="form-control">
-                                    @foreach($onboardingCorps as $corp)
-                                        <option value="{{ $corp->corporation_id }}">{{ $corp->name }}</option>
+                                <select id="onboardingCorpPicker" class="form-control" autocomplete="off">
+                                    @foreach($obRows as $obRow)
+                                        <option value="{{ $obRow['id'] }}">{{ $obRow['name'] }}</option>
                                     @endforeach
                                 </select>
                                 <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::onboarding.corp_picker_help') }}</small>
                             </div>
                         @endif
 
-                        @forelse($onboardingCorps as $corp)
-                            @php
-                                $tpl = $onboardingTemplates[$corp->corporation_id] ?? null;
-                                $body = $tpl && trim((string) $tpl->body) !== '' ? $tpl->body : $onboardingDefaultBody;
-                                $selRoles = $tpl && is_array($tpl->mention_role_ids) ? array_map('strval', $tpl->mention_role_ids) : [];
-                                // Opt-in: no row = never turned on = off. Matches
-                                // OnboardingService::isEnabledForCorp().
-                                $corpOn = $tpl ? (bool) $tpl->is_enabled : false;
-                                $corpHasHook = in_array((int) $corp->corporation_id, $onboardingCoveredCorps ?? [], true);
-                            @endphp
-                            <div class="hr-onboarding-corp" data-corp="{{ $corp->corporation_id }}"
-                                 style="border: 1px solid var(--hr-border, #2a3f5f); border-radius: 8px; padding: 14px; margin-bottom: 16px; background: var(--hr-dark-card, rgba(255,255,255,0.02)); {{ $loop->first ? '' : 'display:none;' }}">
-                                <div style="font-weight: 600; color: var(--hr-text-light); margin-bottom: 10px;">
-                                    <i class="fas fa-building" style="opacity: 0.7;"></i>
-                                    {{ trans('hr-manager::onboarding.corp_context') }}: {{ $corp->name }}
-                                </div>
-
-                                {{-- Per-corp switch. The webhook's corp scope already
-                                     decides where a welcome can be DELIVERED, but a
-                                     corp with no subscribing webhook would otherwise
-                                     queue welcomes that wait a week and expire. This
-                                     stops them being queued at all. --}}
-                                <div class="form-check mb-2">
-                                    <input type="checkbox" name="onboarding_corp_enabled[{{ $corp->corporation_id }}]" value="1"
-                                           class="form-check-input" id="onbon_{{ $corp->corporation_id }}" {{ $corpOn ? 'checked' : '' }}>
-                                    <label class="form-check-label" for="onbon_{{ $corp->corporation_id }}">
-                                        <strong>{{ trans('hr-manager::onboarding.corp_enabled') }}</strong>
-                                    </label>
-                                    <small class="d-block" style="color: var(--hr-text-muted);">{{ trans('hr-manager::onboarding.corp_enabled_help') }}</small>
-                                </div>
-
-                                {{-- Whether a webhook actually covers this corp. The
-                                     two settings are easy to confuse, so say it here
-                                     rather than leave the operator to work out why
-                                     nothing arrives. --}}
-                                <div class="mb-3">
-                                    @if($corpHasHook)
-                                        <small style="color: var(--hr-success, #28a745);">
-                                            <i class="fas fa-check-circle"></i> {{ trans('hr-manager::onboarding.corp_hook_ok') }}
-                                        </small>
-                                    @else
-                                        <small style="color: var(--hr-warning, #ffc107);">
-                                            <i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::onboarding.corp_hook_missing') }}
-                                        </small>
-                                    @endif
-                                </div>
-                                <div class="form-group">
-                                    <textarea name="onboarding_body[{{ $corp->corporation_id }}]" class="form-control" rows="9"
-                                              style="font-family: monospace; font-size: 0.85rem;">{{ $body }}</textarea>
-                                </div>
-
-                                <label style="color: var(--hr-text-light); margin-top: 6px;">{{ trans('hr-manager::onboarding.care_roles_label') }}</label>
-                                <small class="d-block mb-2" style="color: var(--hr-text-muted);">{!! trans('hr-manager::onboarding.care_roles_help') !!}</small>
-                                @if(empty($discordRoles))
-                                    <small class="d-block" style="color: var(--hr-text-muted);">
-                                        <i class="fas fa-info-circle"></i> {{ trans('hr-manager::settings.sensitive_discord_none') }}
-                                    </small>
-                                @else
-                                    <div class="row" style="max-height: 200px; overflow-y: auto; margin: 0; padding: 8px; background: rgba(0,0,0,0.15); border-radius: 6px;">
-                                        @foreach($discordRoles as $role)
-                                            @php $rid = (string) ($role['id'] ?? ''); @endphp
-                                            @continue($rid === '')
-                                            <div class="col-md-4 col-sm-6">
-                                                <div class="form-check mb-2">
-                                                    <input type="checkbox" name="onboarding_roles[{{ $corp->corporation_id }}][]" value="{{ $rid }}"
-                                                           class="form-check-input" id="onbrole_{{ $corp->corporation_id }}_{{ $rid }}"
-                                                           {{ in_array($rid, $selRoles, true) ? 'checked' : '' }}>
-                                                    <label class="form-check-label" for="onbrole_{{ $corp->corporation_id }}_{{ $rid }}" style="color: var(--hr-text-light);">
-                                                        @if(!empty($role['color']) && is_string($role['color']) && str_starts_with($role['color'], '#'))
-                                                            <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{{ $role['color'] }};margin-right:4px;"></span>
-                                                        @endif
-                                                        {{ $role['name'] ?? $rid }}
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                @endif
+                        @if($obFirst)
+                            <div id="onboardingCorpEditors">
+                                @include('hr-manager::settings.partials._onboarding_corp', [
+                                    'obId' => $obFirst['id'], 'obName' => $obFirst['name'], 'obBody' => $obFirst['body'] ?? $onboardingDefaultBody,
+                                    'obRoles' => $obFirst['roles'], 'obOn' => $obFirst['on'], 'obHook' => $obFirst['hook'],
+                                ])
                             </div>
-                        @empty
+                        @else
                             <div class="alert" style="background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: var(--hr-text-light);">
                                 <i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::onboarding.no_corps') }}
                             </div>
-                        @endforelse
+                        @endif
 
                         <button type="submit" class="btn btn-hr-primary btn-icon">
                             <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
                         </button>
                     </form>
 
-                    @if(count($onboardingCorps) > 1)
+                    @if($obRows->count() > 1)
+                        <template id="onboardingCorpBlank">
+                            @include('hr-manager::settings.partials._onboarding_corp', [
+                                'obId' => '__CORP__', 'obName' => '', 'obBody' => $onboardingDefaultBody,
+                                'obRoles' => [], 'obOn' => false, 'obHook' => false,
+                            ])
+                        </template>
+                        <script type="application/json" id="onboardingCorpRows">{!! json_encode($obRows, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) !!}</script>
                         <script>
                         (function () {
                             var picker = document.getElementById('onboardingCorpPicker');
-                            if (!picker) { return; }
-                            var blocks = document.querySelectorAll('.hr-onboarding-corp');
+                            var editors = document.getElementById('onboardingCorpEditors');
+                            var blank = document.getElementById('onboardingCorpBlank');
+                            var rows = {};
+                            JSON.parse(document.getElementById('onboardingCorpRows').textContent).forEach(function (row) { rows[row.id] = row; });
+
+                            function build(row) {
+                                var holder = document.createElement('div');
+                                holder.innerHTML = blank.innerHTML.replace(/__CORP__/g, String(row.id));
+                                var editor = holder.querySelector('.hr-onboarding-corp');
+                                var part = function (name) { return editor.querySelector('[data-ob="' + name + '"]'); };
+                                part('name').textContent = row.name;
+                                part('on').checked = row.on;
+                                part('hook').style.display = row.hook ? '' : 'none';
+                                part('no-hook').style.display = row.hook ? 'none' : '';
+                                if (row.body !== null) { part('body').value = row.body; }
+                                editor.querySelectorAll('[data-ob="role"]').forEach(function (box) {
+                                    box.checked = row.roles.indexOf(box.value) !== -1;
+                                });
+                                editors.appendChild(editor);
+                            }
+
                             picker.addEventListener('change', function () {
-                                // Show only the picked corp. Every block stays in
-                                // the DOM and still posts, so an edit made before
-                                // switching is saved alongside the rest.
-                                blocks.forEach(function (b) {
-                                    b.style.display = (b.getAttribute('data-corp') === picker.value) ? '' : 'none';
+                                if (!editors.querySelector('[data-corp="' + picker.value + '"]')) { build(rows[picker.value]); }
+                                editors.querySelectorAll('.hr-onboarding-corp').forEach(function (editor) {
+                                    editor.style.display = editor.getAttribute('data-corp') === picker.value ? '' : 'none';
                                 });
                             });
                         })();
@@ -997,12 +981,7 @@
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label>{{ trans('hr-manager::settings.tier_corporation') }}</label>
-                                            <select name="corporation_id" class="form-control">
-                                                <option value="">{{ trans('hr-manager::settings.tier_corporation_global') }}</option>
-                                                @foreach(($corporations ?? []) as $corp)
-                                                    <option value="{{ $corp->corporation_id }}">{{ $corp->name }}</option>
-                                                @endforeach
-                                            </select>
+                                            @include('hr-manager::settings.partials._corporation_select', ['selectName' => 'corporation_id', 'blankLabel' => trans('hr-manager::settings.tier_corporation_global'), 'picked' => 0])
                                         </div>
                                     </div>
                                     <div class="col-md-3">
@@ -1094,6 +1073,9 @@
                                             @foreach($standingsSettings['seat_profiles'] as $p)
                                                 <option value="{{ $p->id }}" {{ (int) $standingsSettings['seat_profile'] === (int) $p->id ? 'selected' : '' }}>{{ $p->name }}</option>
                                             @endforeach
+                                            @if($standingsSettings['seat_profile'] > 0 && !in_array($standingsSettings['seat_profile'], array_map(fn ($p) => (int) $p->id, $standingsSettings['seat_profiles']), true))
+                                                <option value="{{ $standingsSettings['seat_profile'] }}" selected>{{ trans('hr-manager::settings.assess_std_seat_profile_unlisted', ['id' => $standingsSettings['seat_profile']]) }}</option>
+                                            @endif
                                         </select>
                                         <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.assess_std_seat_profile_help') }}</small>
                                     </div>
@@ -1329,7 +1311,7 @@
                         </div>
                     </div>
 
-                    {{-- ==== Donation flags ==== --}}
+                    {{-- ==== ISK transfer flags ==== --}}
                     {{-- Lives here rather than under Features because it is
                          meaningless without standings: the whole check is
                          "did money move to somebody we rate badly". --}}
@@ -1342,7 +1324,7 @@
                         </div>
                         <div class="card-body">
 
-                            @if($donationSettings['enabled'] && $stdSource === 'off')
+                            @if($donationSettings['enabled'] && $stdSource === 'off' && $donationSettings['scope'] === \HrManager\Services\DonationScanService::SCOPE_RATED)
                                 <div class="alert" style="background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: var(--hr-text-light);">
                                     <i class="fas fa-exclamation-triangle text-warning"></i>
                                     {{ trans('hr-manager::settings.don_no_standings') }}
@@ -1363,6 +1345,22 @@
                                         </label>
                                     </div>
                                     <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_enabled_help') }}</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="don-scope">{{ trans('hr-manager::settings.don_scope') }}</label>
+                                    <select name="donation_flags_scope" id="don-scope" class="form-control">
+                                        @foreach([\HrManager\Services\DonationScanService::SCOPE_RATED, \HrManager\Services\DonationScanService::SCOPE_OUTSIDE] as $scope)
+                                            <option value="{{ $scope }}" {{ $donationSettings['scope'] === $scope ? 'selected' : '' }}>{{ trans('hr-manager::settings.don_scope_' . $scope) }}</option>
+                                        @endforeach
+                                    </select>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_scope_help') }}</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="don-excluded">{{ trans('hr-manager::settings.don_excluded') }}</label>
+                                    <textarea name="donation_flags_excluded" id="don-excluded" class="form-control" rows="4">{{ implode("\n", array_map(fn ($entry) => $entry['name'] ?? $entry['id'], $donationSettings['excluded'])) }}</textarea>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_excluded_help') }}</small>
                                 </div>
 
                                 <div class="form-group">
@@ -1444,6 +1442,74 @@
                                     <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_rescan_help') }}</small>
                                 </form>
                             @endif
+                        </div>
+                    </div>
+
+                    {{-- ==== Forbidden ship contracts ==== --}}
+                    <div class="card mb-3" style="background: var(--hr-dark-card); border: 1px solid var(--hr-border);">
+                        <div class="card-header">
+                            <h5 class="mb-0" style="color: var(--hr-text-white);">
+                                <i class="fas fa-file-signature"></i> {{ trans('hr-manager::settings.ship_heading') }}
+                            </h5>
+                            <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.ship_intro') }}</small>
+                        </div>
+                        <div class="card-body">
+
+                            @if($shipSettings['enabled'] && $shipSettings['kinds'] === [])
+                                <div class="alert" style="background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: var(--hr-text-light);">
+                                    <i class="fas fa-exclamation-triangle text-warning"></i>
+                                    {{ trans('hr-manager::settings.ship_no_kinds') }}
+                                </div>
+                            @endif
+
+                            <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                                @csrf
+                                <input type="hidden" name="ship_flags_form" value="1">
+
+                                <div class="form-group">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="ship-enabled"
+                                               name="ship_flags_enabled" value="1"
+                                               {{ $shipSettings['enabled'] ? 'checked' : '' }}>
+                                        <label class="custom-control-label" for="ship-enabled">
+                                            {{ trans('hr-manager::settings.ship_enabled') }}
+                                        </label>
+                                    </div>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.ship_enabled_help') }}</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label>{{ trans('hr-manager::settings.ship_kinds') }}</label>
+                                    <div class="row">
+                                        @foreach(array_keys(\HrManager\Services\ShipContractService::KINDS) as $kind)
+                                            <div class="col-md-6">
+                                                <div class="custom-control custom-checkbox">
+                                                    <input type="checkbox" class="custom-control-input" id="ship-kind-{{ $kind }}"
+                                                           name="ship_flags_kinds[]" value="{{ $kind }}"
+                                                           {{ in_array($kind, $shipSettings['kinds'], true) ? 'checked' : '' }}>
+                                                    <label class="custom-control-label" for="ship-kind-{{ $kind }}">
+                                                        {{ trans('hr-manager::settings.ship_kind_' . $kind) }}
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="ship-rule">{{ trans('hr-manager::settings.ship_rule') }}</label>
+                                    <select name="ship_flags_rule" id="ship-rule" class="form-control">
+                                        @foreach([\HrManager\Services\ShipContractService::RULE_ALLIANCE, \HrManager\Services\ShipContractService::RULE_NEVER] as $rule)
+                                            <option value="{{ $rule }}" {{ $shipSettings['rule'] === $rule ? 'selected' : '' }}>{{ trans('hr-manager::settings.ship_rule_' . $rule) }}</option>
+                                        @endforeach
+                                    </select>
+                                    <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.ship_rule_help') }}</small>
+                                </div>
+
+                                <button type="submit" class="btn btn-hr-primary btn-icon">
+                                    <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
+                                </button>
+                            </form>
                         </div>
                     </div>
 
@@ -1671,6 +1737,58 @@
                     </form>
                 </div>
 
+                {{-- What members see of their corporation's own figures --}}
+                <div class="tab-pane" id="my-corp">
+                    <h4 style="color: var(--hr-text-white);">
+                        <i class="fas fa-home" style="color: var(--hr-primary-start);"></i>
+                        {{ trans('hr-manager::settings.my_corp_heading') }}
+                    </h4>
+                    <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_intro') }}</p>
+
+                    @if(empty($memberFigures))
+                        <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_no_corps') }}</p>
+                    @else
+                        <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                            @csrf
+                            <input type="hidden" name="my_corp_form" value="1">
+                            @foreach($memberFigures as $corpId => $corp)
+                                <h5 class="mt-3" style="color: var(--hr-text-white);">{{ $corp['name'] }}</h5>
+                                <div class="form-row">
+                                    <div class="form-group col-md-5">
+                                        <label for="corp-figures-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_figures') }}</label>
+                                        <select class="form-control" id="corp-figures-{{ $corpId }}" name="corp_figures[{{ $corpId }}]">
+                                            @foreach(\HrManager\Services\CorpFiguresService::LEVELS as $level)
+                                                <option value="{{ $level }}" {{ $corp['level'] === $level ? 'selected' : '' }}>{{ trans('hr-manager::settings.my_corp_level_' . $level) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <label for="alt-days-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_alt_days') }}</label>
+                                        <input type="number" class="form-control" id="alt-days-{{ $corpId }}" name="survey_alt_days[{{ $corpId }}]"
+                                               min="0" max="{{ \HrManager\Services\VoteValueService::ALT_DAYS_TO }}" value="{{ \HrManager\Services\VoteValueService::altDays($corpId) }}">
+                                    </div>
+                                    <div class="form-group col-md-4">
+                                        <label for="alt-requests-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_alt_requests') }}</label>
+                                        @php $wantsRequests = \HrManager\Services\AltJoinService::expected($corpId); @endphp
+                                        <select class="form-control" id="alt-requests-{{ $corpId }}" name="alt_request_expected[{{ $corpId }}]">
+                                            <option value="1" {{ $wantsRequests ? 'selected' : '' }}>{{ trans('hr-manager::settings.my_corp_alt_requests_on') }}</option>
+                                            <option value="0" {{ $wantsRequests ? '' : 'selected' }}>{{ trans('hr-manager::settings.my_corp_alt_requests_off') }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            @endforeach
+                            <ul style="color: var(--hr-text-muted); padding-left: 18px;">
+                                <li><small>{{ trans('hr-manager::settings.my_corp_note') }}</small></li>
+                                <li><small>{{ trans('hr-manager::settings.my_corp_alt_days_note', ['months' => \HrManager\Services\VoteValueService::NEW_FOR_MONTHS]) }}</small></li>
+                                <li><small>{{ trans('hr-manager::settings.my_corp_alt_requests_note') }}</small></li>
+                            </ul>
+                            <button type="submit" class="btn btn-hr-primary btn-icon">
+                                <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
+                            </button>
+                        </form>
+                    @endif
+                </div>
+
                 <div class="tab-pane" id="purge-squads">
                     @php $excludableSquads = array_values(array_filter($purgeSquads['all_squads'], fn ($s) => in_array($s['type'], ['manual', 'hidden'], true))); @endphp
                     <div class="alert" style="background: rgba(102,126,234,0.12); border-left: 4px solid #667eea; color: var(--hr-text-light);">
@@ -1746,6 +1864,8 @@
                             'health'       => 'fa-heartbeat',
                             'wallet'       => 'fa-wallet',
                             'purge_tokens' => 'fa-user-slash',
+                            'surveys'      => 'fa-poll',
+                            'reports'      => 'fa-inbox',
                         ];
                     @endphp
                     <form method="POST" action="{{ route('hr-manager.settings.update') }}">
@@ -1882,15 +2002,22 @@
                         $whClassOf = [
                             'notify_flagged_applicant' => 'security', 'notify_token_revoked' => 'security',
                             'notify_join_no_application' => 'security', 'notify_member_unregistered' => 'security',
+                            'notify_hostile_transfer' => 'security', 'notify_ship_contract' => 'security', 'notify_blacklist_proposed' => 'security',
                             'notify_inactive_director' => 'critical', 'notify_wallet_compliance_dropped' => 'critical',
                             'notify_application_submitted' => 'application', 'notify_application_accepted' => 'application',
                             'notify_application_rejected' => 'application', 'notify_status_change' => 'application',
-                            'notify_member_joined' => 'membership', 'notify_member_left' => 'membership',
+                            'notify_handler_note' => 'application', 'notify_handler_status' => 'application',
+                            'notify_member_joined' => 'membership', 'notify_member_left' => 'membership', 'notify_onboarding_welcome' => 'membership',
                             'notify_wallet_stalled' => 'wallet', 'notify_wallet_milestone' => 'wallet',
                             'notify_purge_reminder' => 'lifecycle',
                             'notify_loa_marked' => 'lifecycle', 'notify_marked_for_purge' => 'lifecycle', 'notify_status_cleared' => 'lifecycle',
                             'notify_dead_weight' => 'lifecycle', 'notify_token_coverage' => 'lifecycle',
+                            'notify_silent_wallet_director' => 'lifecycle', 'notify_purge_personal' => 'lifecycle',
+                            'notify_survey_opened' => 'members', 'notify_survey_closed' => 'members',
+                            'notify_issue_reported' => 'members', 'notify_technical_reported' => 'members',
+                            'notify_incident_reported' => 'members', 'notify_alt_requested' => 'members',
                         ];
+                        $whFlagKeys = array_column(array_merge(...array_column(array_values($routingCategories), 'items')), 'key');
                         $whClassStyle = [
                             'security'    => 'background: rgba(220,53,69,0.20); color:#ff9aa5; border:1px solid rgba(220,53,69,0.55);',
                             'critical'    => 'background: rgba(253,126,20,0.20); color:#ffb471; border:1px solid rgba(253,126,20,0.55);',
@@ -1898,6 +2025,7 @@
                             'membership'  => 'background: rgba(23,162,184,0.20); color:#6fd6e6; border:1px solid rgba(23,162,184,0.50);',
                             'wallet'      => 'background: rgba(255,193,7,0.16); color:#ffd968; border:1px solid rgba(255,193,7,0.45);',
                             'lifecycle'   => 'background: rgba(160,120,220,0.18); color:#cbaef2; border:1px solid rgba(160,120,220,0.45);',
+                            'members'     => 'background: rgba(40,167,69,0.18); color:#8fdfa3; border:1px solid rgba(40,167,69,0.45);',
                         ];
                         $whClassLabel = [
                             'security'    => trans('hr-manager::settings.wh_class_security'),
@@ -1906,6 +2034,7 @@
                             'membership'  => trans('hr-manager::settings.wh_class_membership'),
                             'wallet'      => trans('hr-manager::settings.wh_class_wallet'),
                             'lifecycle'   => trans('hr-manager::settings.wh_class_lifecycle'),
+                            'members'     => trans('hr-manager::settings.wh_class_members'),
                         ];
                     @endphp
                     @if($webhooks->isEmpty())
@@ -1934,7 +2063,7 @@
                                 <tbody>
                                     @foreach($webhooks as $webhook)
                                         @php
-                                            $whFlagKeys = ['notify_application_submitted','notify_application_accepted','notify_application_rejected','notify_status_change','notify_flagged_applicant','notify_inactive_director','notify_dead_weight','notify_purge_reminder','notify_loa_marked','notify_marked_for_purge','notify_status_cleared','notify_token_revoked','notify_token_coverage','notify_member_joined','notify_member_left','notify_join_no_application','notify_member_unregistered','notify_wallet_stalled','notify_wallet_compliance_dropped','notify_wallet_milestone'];
+                                            // Off the routing map's list, so one added there shows here too.
                                             $whOn = array_values(array_filter($whFlagKeys, fn($k) => (bool) $webhook->{$k}));
                                         @endphp
                                         <tr>
@@ -2358,6 +2487,7 @@
                                     @endforeach
                                 </select>
                                 <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.token_req_profile_help') }}</small>
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.token_req_minimum') }}</small>
                             </div>
 
                             @if($tokenReqStale)
@@ -2371,10 +2501,27 @@
                                 <p style="color: var(--hr-text-muted); margin-bottom: 6px;">{{ trans('hr-manager::settings.token_req_scopes_label') }}</p>
                                 <div style="margin-bottom: 12px;">
                                     @foreach($tokenRequiredScopes as $s)
-                                        <span class="sso-scope-chip">{{ $s }}</span>
+                                        <span class="sso-scope-chip">{{ $s }}@if(in_array($s, $pluginScopes, true)) <i class="fas fa-puzzle-piece" title="{{ trans('hr-manager::settings.token_req_plugin_scope') }}"></i>@endif</span>
                                     @endforeach
                                 </div>
+                                @if($fromPlugins = array_values(array_intersect($tokenRequiredScopes, $pluginScopes)))
+                                    <div class="alert alert-warning">
+                                        <i class="fas fa-puzzle-piece"></i>
+                                        {{ trans_choice('hr-manager::settings.token_req_plugin_warning', count($fromPlugins), ['scopes' => implode(', ', $fromPlugins)]) }}
+                                    </div>
+                                @endif
                             @endif
+
+                            <div class="form-group">
+                                <label>{{ trans('hr-manager::settings.token_tracked_label') }}</label>
+                                @foreach($ssoProfiles as $i => $p)
+                                    <div class="custom-control custom-checkbox">
+                                        <input type="checkbox" class="custom-control-input" id="token-tracked-{{ $i }}" name="token_tracked_profiles[]" value="{{ $p->name }}" {{ in_array((string) $p->name, $tokenTracked, true) ? 'checked' : '' }}>
+                                        <label class="custom-control-label" for="token-tracked-{{ $i }}" style="font-weight: normal;">{{ $p->name }} - {{ count($p->scopes ?? []) }} {{ trans('hr-manager::settings.sso_scopes_word') }}</label>
+                                    </div>
+                                @endforeach
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.token_tracked_help') }}</small>
+                            </div>
 
                             <button type="submit" class="btn btn-hr-primary btn-icon">
                                 <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
@@ -2515,12 +2662,7 @@
                                         </div>
                                         <div class="col-md-4">
                                             <label style="font-size: 0.74rem;">{{ trans('hr-manager::settings.buyback_attributes_to') }}</label>
-                                            <select name="attributed_corporation_id" class="form-control form-control-sm">
-                                                <option value="" {{ $isSelf ? 'selected' : '' }}>{{ trans('hr-manager::settings.buyback_self', ['corp' => $prog['corporation_name']]) }}</option>
-                                                @foreach($corporations as $c)
-                                                    <option value="{{ $c->corporation_id }}" {{ (!$isSelf && $attr === (int) $c->corporation_id) ? 'selected' : '' }}>{{ $c->name }}</option>
-                                                @endforeach
-                                            </select>
+                                            @include('hr-manager::settings.partials._corporation_select', ['selectName' => 'attributed_corporation_id', 'selectClass' => 'form-control-sm', 'blankLabel' => trans('hr-manager::settings.buyback_self', ['corp' => $prog['corporation_name']]), 'picked' => $isSelf ? 0 : (int) $attr])
                                         </div>
                                     </div>
 
@@ -2551,6 +2693,8 @@
     </div>{{-- /.hr-settings-wrapper --}}
 
 </div>
+
+@include('hr-manager::settings.partials._corporation_list')
 
 {{-- Global tab restore from the URL hash. The post-save redirects append
      #features / #recruiter-access / #sso so the operator stays on the

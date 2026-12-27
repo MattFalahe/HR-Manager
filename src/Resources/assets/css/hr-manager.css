@@ -8,6 +8,11 @@
    This prevents SeAT CSS from overriding our styles.
    ============================================ */
 
+/* A long list has more page numbers than a phone is wide. */
+.hr-manager-wrapper .pagination {
+    flex-wrap: wrap;
+}
+
 /* ============================================
    CSS Variables & Color Palette
    (Mirrors Mining Manager's --mm-* system)
@@ -1283,12 +1288,13 @@
 /* ============================================================
    Two Faces hero — promotes the plugin's branding on the Help
    Overview tab. Gradient frame, larger heading, side-by-side
-   recruiter / director face cards, and a three-beat motto strip
-   at the bottom (Recruit · Assess · Retain). Used ONCE per page
+   corporation / member face cards, and a four-beat motto strip
+   at the bottom (Recruit · Assess · Retain · Listen). Used ONCE per page
    on the Help Overview's lead help-card.
    ============================================================ */
 .hr-manager-wrapper .two-faces-hero {
-    background: linear-gradient(135deg, rgba(102, 126, 234, 0.18) 0%, rgba(118, 75, 162, 0.18) 100%);
+    /* The tint alone lets SeAT's light skin through, under light text. */
+    background: linear-gradient(135deg, rgba(102, 126, 234, 0.18) 0%, rgba(118, 75, 162, 0.18) 100%), var(--hr-dark-card);
     border: 1px solid rgba(102, 126, 234, 0.5);
     box-shadow: 0 4px 20px rgba(102, 126, 234, 0.15);
     padding: 28px;
@@ -1380,11 +1386,11 @@
     color: #fff;
 }
 
-.hr-manager-wrapper .face-recruiter .face-icon {
+.hr-manager-wrapper .face-corp .face-icon {
     background: linear-gradient(135deg, #667eea 0%, #5b21b6 100%);
 }
 
-.hr-manager-wrapper .face-director .face-icon {
+.hr-manager-wrapper .face-member .face-icon {
     background: linear-gradient(135deg, #764ba2 0%, #ec4899 100%);
 }
 

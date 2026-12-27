@@ -15,6 +15,7 @@ use HrManager\Models\WebhookConfiguration;
 use HrManager\Services\ApplicantAccessService;
 use HrManager\Services\ApplicationService;
 use HrManager\Services\AuditService;
+use HrManager\Services\BlacklistProposalService;
 use HrManager\Services\CrossPluginDataService;
 use HrManager\Services\IntelService;
 use HrManager\Services\NameResolutionService;
@@ -148,6 +149,10 @@ class ApplicationController extends Controller
         }
         $intelAccountCharIds = array_values(array_unique(array_map('intval', $intelAccountCharIds)));
 
+        // Somebody on the account is proposed for the blacklist, and nobody has
+        // decided yet.
+        $blacklistProposed = app(BlacklistProposalService::class)->pendingFor($intelAccountCharIds, $applicantCorpId);
+
         // Director deep-link card: SeAT native-page links for EVERY character on
         // the applying account (main + alts), not just the applied character. A
         // director uses their own permissions (no grant), so this always covers
@@ -229,6 +234,7 @@ class ApplicationController extends Controller
             'assessment',
             'directorLinkCharacters',
             'blacklistBlock',
+            'blacklistProposed',
             'welcome',
             'noteWebhook'
         ));

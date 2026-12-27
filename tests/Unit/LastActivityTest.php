@@ -2,8 +2,10 @@
 
 namespace HrManager\Tests\Unit;
 
+use HrManager\Services\CrossPluginDataService;
 use HrManager\Services\PlayerService;
 use HrManager\Services\TierService;
+use HrManager\Tests\Fake\Container;
 use HrManager\Tests\Fake\Rows;
 use HrManager\Tests\TestCase;
 
@@ -20,6 +22,8 @@ class LastActivityTest extends TestCase
 
     private function service(): PlayerService
     {
+        Container::bind(CrossPluginDataService::class, new CrossPluginDataService());
+
         return new PlayerService(new TierService());
     }
 
@@ -45,15 +49,15 @@ class LastActivityTest extends TestCase
     public function test_the_newest_of_every_source_wins(): void
     {
         $this->seed([
-            'character_affiliations'       => [['character_id' => 1001, 'corporation_id' => 2000]],
-            'corporation_member_trackings' => [['character_id' => 1001, 'logon_date' => '2026-11-07 18:00:00']],
+            'character_affiliations'       => [['character_id' => 90001001, 'corporation_id' => 2000]],
+            'corporation_member_trackings' => [['character_id' => 90001001, 'logon_date' => '2026-11-07 18:00:00']],
             'character_wallet_journals'    => [
-                ['character_id' => 1001, 'date' => '2026-11-01 09:00:00'],
-                ['character_id' => 1001, 'date' => '2026-10-02 09:00:00'],
+                ['character_id' => 90001001, 'date' => '2026-11-01 09:00:00'],
+                ['character_id' => 90001001, 'date' => '2026-10-02 09:00:00'],
             ],
         ]);
 
-        $this->assertSame('2026-11-07 18:00:00', $this->activity(1001));
+        $this->assertSame('2026-11-07 18:00:00', $this->activity(90001001));
     }
 
     /**
@@ -66,38 +70,38 @@ class LastActivityTest extends TestCase
     public function test_a_corp_bounty_counts_when_the_character_has_no_wallet_of_their_own(): void
     {
         $this->seed([
-            'character_affiliations'      => [['character_id' => 1002, 'corporation_id' => 2000]],
+            'character_affiliations'      => [['character_id' => 90001002, 'corporation_id' => 2000]],
             'corporation_wallet_journals' => [
-                ['corporation_id' => 2000, 'second_party_id' => 1002, 'ref_type' => 'bounty_prizes', 'date' => '2026-10-20 22:00:00'],
+                ['corporation_id' => 2000, 'second_party_id' => 90001002, 'ref_type' => 'bounty_prizes', 'date' => '2026-10-20 22:00:00'],
             ],
         ]);
 
-        $this->assertSame('2026-10-20 22:00:00', $this->activity(1002));
+        $this->assertSame('2026-10-20 22:00:00', $this->activity(90001002));
     }
 
     public function test_an_agent_mission_reward_counts_as_activity(): void
     {
         $this->seed([
-            'character_affiliations'      => [['character_id' => 1007, 'corporation_id' => 2000]],
+            'character_affiliations'      => [['character_id' => 90001007, 'corporation_id' => 2000]],
             'corporation_wallet_journals' => [
-                ['corporation_id' => 2000, 'second_party_id' => 1007, 'ref_type' => 'agent_mission_reward', 'date' => '2026-11-03 22:00:00'],
+                ['corporation_id' => 2000, 'second_party_id' => 90001007, 'ref_type' => 'agent_mission_reward', 'date' => '2026-11-03 22:00:00'],
             ],
         ]);
 
-        $this->assertSame('2026-11-03 22:00:00', $this->activity(1007));
+        $this->assertSame('2026-11-03 22:00:00', $this->activity(90001007));
     }
 
     /** Someone paying the corp is not the corp paying them for shooting things. */
     public function test_a_corp_journal_row_that_is_not_ratting_is_not_activity(): void
     {
         $this->seed([
-            'character_affiliations'      => [['character_id' => 1008, 'corporation_id' => 2000]],
+            'character_affiliations'      => [['character_id' => 90001008, 'corporation_id' => 2000]],
             'corporation_wallet_journals' => [
-                ['corporation_id' => 2000, 'second_party_id' => 1008, 'ref_type' => 'player_donation', 'date' => '2026-11-08 08:00:00'],
+                ['corporation_id' => 2000, 'second_party_id' => 90001008, 'ref_type' => 'player_donation', 'date' => '2026-11-08 08:00:00'],
             ],
         ]);
 
-        $this->assertNull($this->activity(1008));
+        $this->assertNull($this->activity(90001008));
     }
 
     /**
@@ -108,39 +112,39 @@ class LastActivityTest extends TestCase
     /**
      * A batch spans whichever corps its characters are in, so the read asks
      * about all of them at once and then has to hand each row to the right
-     * character. 1005 has left 2999 and 1009 is still there, so 2999's rows
-     * are in front of the read and only 1009 may have them.
+     * character. 90001005 has left 2999 and 90001009 is still there, so 2999's rows
+     * are in front of the read and only 90001009 may have them.
      */
     public function test_a_payout_from_a_corp_they_have_left_is_not_counted(): void
     {
         $this->seed([
             'character_affiliations' => [
-                ['character_id' => 1005, 'corporation_id' => 2000],
-                ['character_id' => 1009, 'corporation_id' => 2999],
+                ['character_id' => 90001005, 'corporation_id' => 2000],
+                ['character_id' => 90001009, 'corporation_id' => 2999],
             ],
-            'character_wallet_journals'   => [['character_id' => 1005, 'date' => '2026-09-01 09:00:00']],
+            'character_wallet_journals'   => [['character_id' => 90001005, 'date' => '2026-09-01 09:00:00']],
             'corporation_wallet_journals' => [
-                ['corporation_id' => 2999, 'second_party_id' => 1005, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-06 22:00:00'],
-                ['corporation_id' => 2999, 'second_party_id' => 1009, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-05 22:00:00'],
+                ['corporation_id' => 2999, 'second_party_id' => 90001005, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-06 22:00:00'],
+                ['corporation_id' => 2999, 'second_party_id' => 90001009, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-05 22:00:00'],
             ],
         ]);
 
-        $activity = $this->service()->lastActivityForMany([1005, 1009]);
+        $activity = $this->service()->lastActivityForMany([90001005, 90001009]);
 
-        $this->assertSame('2026-09-01 09:00:00', $activity[1005]->toDateTimeString(), 'the payout from the corp they left must not count');
-        $this->assertSame('2026-11-05 22:00:00', $activity[1009]->toDateTimeString(), 'the character still in that corp keeps theirs');
+        $this->assertSame('2026-09-01 09:00:00', $activity[90001005]->toDateTimeString(), 'the payout from the corp they left must not count');
+        $this->assertSame('2026-11-05 22:00:00', $activity[90001009]->toDateTimeString(), 'the character still in that corp keeps theirs');
     }
 
     public function test_a_bounty_older_than_the_window_is_not_counted(): void
     {
         $this->seed([
-            'character_affiliations'      => [['character_id' => 1006, 'corporation_id' => 2000]],
+            'character_affiliations'      => [['character_id' => 90001006, 'corporation_id' => 2000]],
             'corporation_wallet_journals' => [
-                ['corporation_id' => 2000, 'second_party_id' => 1006, 'ref_type' => 'bounty_prizes', 'date' => '2025-01-01 22:00:00'],
+                ['corporation_id' => 2000, 'second_party_id' => 90001006, 'ref_type' => 'bounty_prizes', 'date' => '2025-01-01 22:00:00'],
             ],
         ]);
 
-        $this->assertNull($this->activity(1006));
+        $this->assertNull($this->activity(90001006));
     }
 
     /**
@@ -151,31 +155,31 @@ class LastActivityTest extends TestCase
     public function test_a_set_aside_mining_row_is_not_counted(): void
     {
         $this->seed([
-            'character_affiliations' => [['character_id' => 1004, 'corporation_id' => 2000]],
+            'character_affiliations' => [['character_id' => 90001004, 'corporation_id' => 2000]],
             'mining_ledger'          => [
-                ['character_id' => 1004, 'date' => '2026-11-05', 'deleted_at' => null],
-                ['character_id' => 1004, 'date' => '2026-11-08', 'deleted_at' => '2026-11-08 01:00:00'],
+                ['character_id' => 90001004, 'date' => '2026-11-05', 'deleted_at' => null],
+                ['character_id' => 90001004, 'date' => '2026-11-08', 'deleted_at' => '2026-11-08 01:00:00'],
             ],
         ]);
 
-        $this->assertSame('2026-11-05 00:00:00', $this->activity(1004));
+        $this->assertSame('2026-11-05 00:00:00', $this->activity(90001004));
     }
 
     public function test_a_character_with_nothing_anywhere_has_no_activity(): void
     {
-        $this->seed(['character_affiliations' => [['character_id' => 1003, 'corporation_id' => 2000]]]);
+        $this->seed(['character_affiliations' => [['character_id' => 90001003, 'corporation_id' => 2000]]]);
 
-        $this->assertNull($this->activity(1003));
+        $this->assertNull($this->activity(90001003));
     }
 
     /** An install without Mining Manager must not read for a table that is not there. */
     public function test_a_missing_table_is_skipped_rather_than_fatal(): void
     {
         Rows::reset();
-        Rows::table('character_affiliations', [['character_id' => 1001, 'corporation_id' => 2000]]);
-        Rows::table('corporation_member_trackings', [['character_id' => 1001, 'logon_date' => '2026-11-07 18:00:00']]);
+        Rows::table('character_affiliations', [['character_id' => 90001001, 'corporation_id' => 2000]]);
+        Rows::table('corporation_member_trackings', [['character_id' => 90001001, 'logon_date' => '2026-11-07 18:00:00']]);
 
-        $this->assertSame('2026-11-07 18:00:00', $this->activity(1001));
+        $this->assertSame('2026-11-07 18:00:00', $this->activity(90001001));
     }
 
     // -----------------------------------------------------------------
@@ -189,8 +193,8 @@ class LastActivityTest extends TestCase
         $affiliations = [];
         $logins = [];
         for ($i = 1; $i <= $size; $i++) {
-            $affiliations[] = ['character_id' => 3000 + $i, 'corporation_id' => 2000];
-            $logins[] = ['character_id' => 3000 + $i, 'logon_date' => '2026-11-0' . (($i % 7) + 1) . '12:00:00'];
+            $affiliations[] = ['character_id' => 90003000 + $i, 'corporation_id' => 2000];
+            $logins[] = ['character_id' => 90003000 + $i, 'logon_date' => '2026-11-0' . (($i % 7) + 1) . '12:00:00'];
         }
 
         $this->seed([
@@ -205,12 +209,12 @@ class LastActivityTest extends TestCase
     {
         $this->roster(5);
         Rows::forgetReads();
-        $this->service()->lastActivityForMany(range(3001, 3005));
+        $this->service()->lastActivityForMany(range(90003001, 90003005));
         $five = Rows::countReads();
 
         $this->roster(50);
         Rows::forgetReads();
-        $this->service()->lastActivityForMany(range(3001, 3050));
+        $this->service()->lastActivityForMany(range(90003001, 90003050));
         $fifty = Rows::countReads();
 
         $this->assertSame($five, $fifty, 'ten times the roster must not cost ten times the reads');
@@ -221,13 +225,13 @@ class LastActivityTest extends TestCase
     {
         $this->roster(5);
         $service = $this->service();
-        $service->lastActivityForMany(range(3001, 3005));
+        $service->lastActivityForMany(range(90003001, 90003005));
 
         Rows::forgetReads();
-        $second = $service->lastActivityForMany(range(3001, 3005));
+        $second = $service->lastActivityForMany(range(90003001, 90003005));
 
         $this->assertSame(0, Rows::countReads());
-        $this->assertSame('2026-11-02 12:00:00', $second[3001]->toDateTimeString());
+        $this->assertSame('2026-11-02 12:00:00', $second[90003001]->toDateTimeString());
     }
 
     /**
@@ -238,14 +242,38 @@ class LastActivityTest extends TestCase
      */
     public function test_finding_no_activity_is_remembered_as_an_answer(): void
     {
-        $this->seed(['character_affiliations' => [['character_id' => 1003, 'corporation_id' => 2000]]]);
+        $this->seed(['character_affiliations' => [['character_id' => 90001003, 'corporation_id' => 2000]]]);
 
         $service = $this->service();
-        $this->assertNull($service->lastActivityForMany([1003])[1003]);
+        $this->assertNull($service->lastActivityForMany([90001003])[90001003]);
 
         Rows::forgetReads();
-        $this->assertNull($service->lastActivityForMany([1003])[1003]);
+        $this->assertNull($service->lastActivityForMany([90001003])[90001003]);
         $this->assertSame(0, Rows::countReads());
+    }
+
+    /**
+     * The journal has no index on the pilot, so each question about one reads
+     * all of a corporation's. Two people's pages must not mean reading it twice.
+     */
+    public function test_the_next_players_page_does_not_read_the_journal_again(): void
+    {
+        $this->seed([
+            'character_affiliations'      => [
+                ['character_id' => 90001001, 'corporation_id' => 2000],
+                ['character_id' => 90001002, 'corporation_id' => 2000],
+            ],
+            'corporation_wallet_journals' => [
+                ['corporation_id' => 2000, 'second_party_id' => 90001001, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-04 10:00:00'],
+                ['corporation_id' => 2000, 'second_party_id' => 90001002, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-05 10:00:00'],
+            ],
+        ]);
+
+        $this->assertSame('2026-11-04 10:00:00', $this->activity(90001001));
+
+        Rows::forgetReads();
+        $this->assertSame('2026-11-05 10:00:00', $this->activity(90001002));
+        $this->assertSame([], array_values(array_filter(Rows::$reads, fn ($read) => str_contains($read, 'corporation_wallet_journals') && str_contains($read, 'grouped'))));
     }
 
     public function test_priming_the_whole_roster_answers_each_player_in_turn(): void
@@ -253,10 +281,10 @@ class LastActivityTest extends TestCase
         $this->roster(20);
         $service = $this->service();
 
-        $service->primeActivityCache(range(3001, 3020));
+        $service->primeActivityCache(range(90003001, 90003020));
         Rows::forgetReads();
 
-        foreach (range(3001, 3020) as $characterId) {
+        foreach (range(90003001, 90003020) as $characterId) {
             $this->assertNotNull($service->lastActivityForMany([$characterId])[$characterId]);
         }
 
@@ -274,7 +302,7 @@ class LastActivityTest extends TestCase
     /** An id that cannot be a character is dropped rather than queried for. */
     public function test_an_unusable_id_is_discarded(): void
     {
-        $this->seed(['character_affiliations' => [['character_id' => 1001, 'corporation_id' => 2000]]]);
+        $this->seed(['character_affiliations' => [['character_id' => 90001001, 'corporation_id' => 2000]]]);
 
         $this->assertSame([], $this->service()->lastActivityForMany([0, -5]));
     }
@@ -282,11 +310,12 @@ class LastActivityTest extends TestCase
     public function test_every_ratting_ref_type_the_corp_journal_can_carry_is_read(): void
     {
         foreach (self::RAT_TYPES as $index => $refType) {
-            $characterId = 4000 + $index;
+            $characterId = 90004000 + $index;
+            $corpId = 2000 + $index;
             $this->seed([
-                'character_affiliations'      => [['character_id' => $characterId, 'corporation_id' => 2000]],
+                'character_affiliations'      => [['character_id' => $characterId, 'corporation_id' => $corpId]],
                 'corporation_wallet_journals' => [
-                    ['corporation_id' => 2000, 'second_party_id' => $characterId, 'ref_type' => $refType, 'date' => '2026-11-04 10:00:00'],
+                    ['corporation_id' => $corpId, 'second_party_id' => $characterId, 'ref_type' => $refType, 'date' => '2026-11-04 10:00:00'],
                 ],
             ]);
 

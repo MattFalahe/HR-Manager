@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use HrManager\Models\Setting;
 use HrManager\Models\StandingEntry;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Resolves the corp's standings reference: a NUMERIC value per entity on EVE's

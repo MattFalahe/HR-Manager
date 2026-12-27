@@ -8,7 +8,7 @@ use HrManager\Models\Setting;
 use HrManager\Models\WalletAlertState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -316,7 +316,8 @@ class WalletEventHandler
      * the category holistically.
      *
      * Payload shape (best-effort, CWM may add fields over time):
-     *   character_id, corporation_id, prior_avg, recent_avg, drop_pct,
+     *   character_id, corporation_id, prior_3mo_avg, recent_3mo_avg,
+     *   drop_ratio (what is left of the old average, 0.25 for a 75% drop),
      *   detected_at
      */
     public function handleContributionDropDetected(array $payload): ?array
@@ -333,11 +334,12 @@ class WalletEventHandler
         }
 
         try {
+            $dropPct = isset($payload['drop_ratio']) ? (1 - (float) $payload['drop_ratio']) * 100 : null;
             $reason = sprintf(
-                'Contribution drop detected: recent avg %s vs prior %s (%.0f%% drop).',
-                $this->formatIsk($payload['recent_avg'] ?? null),
-                $this->formatIsk($payload['prior_avg'] ?? null),
-                (float) ($payload['drop_pct'] ?? 0)
+                'Contribution drop detected: recent avg %s vs prior %s%s.',
+                $this->formatIsk($payload['recent_3mo_avg'] ?? null),
+                $this->formatIsk($payload['prior_3mo_avg'] ?? null),
+                $dropPct === null ? '' : sprintf(' (%.0f%% drop)', $dropPct)
             );
 
             $historyEvent = app(HistoryEventService::class)->record(
@@ -361,7 +363,7 @@ class WalletEventHandler
                 'character_id'      => $characterId,
                 'corporation_id'    => $corporationId,
                 'history_event_id'  => $historyEvent?->id,
-                'drop_pct'          => $payload['drop_pct'] ?? null,
+                'drop_pct'          => $dropPct,
                 'assessment_nudged' => $assessmentUpdated,
             ]);
 
@@ -392,8 +394,8 @@ class WalletEventHandler
      * Doesn't nudge any classification (not a per-member signal).
      *
      * Payload shape (best-effort):
-     *   corporation_id, recipient_id, recipient_name, amount,
-     *   division_name, ref_type, detected_at
+     *   transaction_id, corporation_id, recipient_id, recipient_name,
+     *   amount (below zero, as in the journal), division (its number), date
      */
     public function handleUnusualRecipient(array $payload): ?array
     {
@@ -410,8 +412,8 @@ class WalletEventHandler
             $reason = sprintf(
                 'Unusual recipient: %s (%s ISK from %s).',
                 $payload['recipient_name'] ?? ('#' . ($payload['recipient_id'] ?? '?')),
-                $this->formatIsk($payload['amount'] ?? null),
-                $payload['division_name'] ?? 'unknown division'
+                $this->formatIsk(isset($payload['amount']) ? abs((float) $payload['amount']) : null),
+                isset($payload['division']) ? 'wallet division ' . (int) $payload['division'] : 'unknown division'
             );
 
             $historyEvent = app(HistoryEventService::class)->record(
@@ -420,9 +422,14 @@ class WalletEventHandler
                 [
                     // No character_id — corp-scoped history event.
                     'corporation_id'  => $corporationId,
-                    'occurred_at'     => $payload['detected_at'] ?? now(),
+                    'occurred_at'     => $payload['date'] ?? $payload['detected_at'] ?? now(),
                     'source_plugin'   => 'corp-wallet-manager',
-                    'idempotency_key' => $this->idempotencyKey('wallet_unusual_recipient', $payload),
+                    // Keyed on the payment. This event has no detected_at and no
+                    // character, so the shared key was the same for every one of
+                    // a corporation's and only its first was ever kept.
+                    'idempotency_key' => isset($payload['transaction_id'])
+                        ? sprintf('cwm:wallet_unusual_recipient:%d:tx:%s', $corporationId, $payload['transaction_id'])
+                        : $this->idempotencyKey('wallet_unusual_recipient', $payload),
                 ]
             );
 

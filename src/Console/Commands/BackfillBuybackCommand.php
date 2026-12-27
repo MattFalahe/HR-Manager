@@ -5,7 +5,7 @@ namespace HrManager\Console\Commands;
 use HrManager\Models\BuybackActivity;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * One-time seed of historical Buyback Manager activity into HR's buyback

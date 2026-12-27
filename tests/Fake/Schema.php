@@ -23,8 +23,33 @@ final class Schema
         return !isset(self::$missingColumns[$table . '.' . $column]);
     }
 
+    /** How often the whole list was asked for, which is what a real hasTable costs each time. */
+    public static int $lists = 0;
+
+    public static function getFacadeRoot(): self
+    {
+        return new self();
+    }
+
+    /** @return array<int, array{name: string}> */
+    public static function getTables(): array
+    {
+        self::$lists++;
+
+        return array_map(fn (string $name) => ['name' => $name], Rows::names());
+    }
+
+    /** @return string[] the columns of the first row */
+    public static function getColumnListing(string $table): array
+    {
+        self::$lists++;
+
+        return array_keys(Rows::all($table)[0] ?? []);
+    }
+
     public static function reset(): void
     {
+        self::$lists = 0;
         self::$missingColumns = [];
     }
 }

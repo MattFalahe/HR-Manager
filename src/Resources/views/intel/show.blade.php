@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::intel.character_intel', ['name' => $displayName]))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.8">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -32,6 +32,7 @@
                                 <i class="fas fa-folder-open"></i> {{ trans('hr-manager::watchlist.dossier_view') }}
                             </a>
                         @endcan
+                        @include('hr-manager::watchlist.partials._propose_button', ['about' => $characterId])
                     </div>
                 </div>
             </div>
@@ -74,9 +75,7 @@
                                 <label>{{ trans('hr-manager::intel.scope_label') }}</label>
                                 <select name="scope_corporation_id" class="form-control">
                                     <option value="">{{ trans('hr-manager::intel.scope_global') }}</option>
-                                    @foreach($corporations as $corp)
-                                        <option value="{{ $corp->corporation_id }}">@if(!empty($corp->ticker))[{{ $corp->ticker }}] @endif{{ $corp->name }}</option>
-                                    @endforeach
+                                    @include('hr-manager::partials._corporation_options', ['picked' => 0, 'tickers' => true])
                                 </select>
                             </div>
                         </div>

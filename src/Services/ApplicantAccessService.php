@@ -8,7 +8,7 @@ use HrManager\Models\RecruiterAccessGrant;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Temporary-SeAT-role grant manager for recruiters handling applications.
@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Schema;
  *     2. Find or create SeAT role "hr-mgr:apply:N"
  *     3. For each permission in the configured set, insert a
  *        permission_role pivot row scoped to those character IDs
- *        via the filters JSON column ({"character":[{"id":X}, ...]})
+ *        via the filters JSON column ({"character":[{"id":X,"text":"name"}, ...]})
  *     4. Insert role_user pivot row for the recruiter
  *     5. Insert hr_manager_recruiter_access_grants row for audit
  *
@@ -85,7 +85,8 @@ class ApplicantAccessService
     public const DEFAULT_MAX_DURATION_DAYS = 7;
 
     public function __construct(
-        private PlayerIdentityResolver $playerIdentity
+        private PlayerIdentityResolver $playerIdentity,
+        private NameResolutionService $names
     ) {}
 
     // -----------------------------------------------------------------
@@ -124,8 +125,11 @@ class ApplicantAccessService
             $duration    = $this->resolveMaxDurationDays();
             $expiresAt   = now()->addDays($duration);
 
-            $grant = DB::transaction(function () use ($application, $recruiterUserId, $characterIds, $permissions, $expiresAt) {
-                $roleId = $this->findOrCreateRole($application, $characterIds, $permissions);
+            // Before the transaction: a name SeAT doesn't have yet is asked of ESI.
+            $filters = $this->buildFilters($characterIds);
+
+            $grant = DB::transaction(function () use ($application, $recruiterUserId, $characterIds, $filters, $permissions, $expiresAt) {
+                $roleId = $this->findOrCreateRole($application, $filters, $permissions);
                 $this->attachUserToRole($roleId, $recruiterUserId);
 
                 return RecruiterAccessGrant::updateOrCreate(
@@ -255,6 +259,65 @@ class ApplicantAccessService
     }
 
     /**
+     * Roles made before the names were written with the ids would keep a
+     * handler's user page in SeAT broken until their application closes.
+     * This adds the missing names and nothing else: the characters a role
+     * opens stay the same. Returns the number of roles that got them.
+     */
+    public function addMissingNames(): int
+    {
+        if (!$this->seatAclAvailable()) {
+            return 0;
+        }
+
+        $roleIds = DB::table('roles')
+            ->where('title', 'like', self::ROLE_TITLE_PREFIX . '%')
+            ->pluck('id')
+            ->all();
+        if (!$roleIds) {
+            return 0;
+        }
+
+        $nameless = [];
+        foreach (DB::table('permission_role')->whereIn('role_id', $roleIds)->get(['role_id', 'permission_id', 'filters']) as $row) {
+            $filters = json_decode((string) $row->filters, true);
+            foreach ((array) ($filters['character'] ?? []) as $entry) {
+                if (isset($entry['id']) && !isset($entry['text'])) {
+                    $nameless[] = [$row, $filters];
+                    break;
+                }
+            }
+        }
+        if (!$nameless) {
+            return 0;
+        }
+
+        $ids = [];
+        foreach ($nameless as [, $filters]) {
+            $ids = array_merge($ids, array_column($filters['character'], 'id'));
+        }
+        $names = $this->names->getCharacterNamesWithFallback(array_values(array_unique(array_map('intval', $ids))));
+
+        $roles = [];
+        foreach ($nameless as [$row, $filters]) {
+            foreach ($filters['character'] as &$entry) {
+                if (isset($entry['id']) && !isset($entry['text'])) {
+                    $entry['text'] = $names[(int) $entry['id']] ?? '#' . (int) $entry['id'];
+                }
+            }
+            unset($entry);
+
+            DB::table('permission_role')
+                ->where('role_id', $row->role_id)
+                ->where('permission_id', $row->permission_id)
+                ->update(['filters' => $this->encodeFilters($filters)]);
+            $roles[$row->role_id] = true;
+        }
+
+        return count($roles);
+    }
+
+    /**
      * Active grants for a user (for the "your current access" panel).
      */
     public function activeGrantsForUser(int $userId)
@@ -378,16 +441,16 @@ class ApplicantAccessService
     /**
      * Find existing role for this application, else create it +
      * attach the configured permission set with filters scoped to
-     * the applicant's character IDs. Returns the role.id.
+     * the applicant's characters. Returns the role.id.
      */
-    private function findOrCreateRole(Application $application, array $characterIds, array $permissions): int
+    private function findOrCreateRole(Application $application, array $filters, array $permissions): int
     {
         $title = self::ROLE_TITLE_PREFIX . $application->id;
         $row = DB::table('roles')->where('title', $title)->first();
         if ($row) {
             // Refresh affiliation in case the alt list grew since the
             // first grant.
-            $this->refreshRolePermissions((int) $row->id, $characterIds, $permissions);
+            $this->refreshRolePermissions((int) $row->id, $filters, $permissions);
             return (int) $row->id;
         }
 
@@ -398,20 +461,19 @@ class ApplicantAccessService
                 $application->id
             ),
         ]);
-        $this->refreshRolePermissions($roleId, $characterIds, $permissions);
+        $this->refreshRolePermissions($roleId, $filters, $permissions);
         return $roleId;
     }
 
     /**
      * Replace the role's permission_role attachments with the
-     * configured set, all scoped to the same character_ids filter.
+     * configured set, all scoped to the same characters.
      * Idempotent — drop and re-insert keeps the role aligned with
      * current settings + applicant identity state.
      */
-    private function refreshRolePermissions(int $roleId, array $characterIds, array $permissions): void
+    private function refreshRolePermissions(int $roleId, array $filters, array $permissions): void
     {
-        $filters = $this->buildFilters($characterIds);
-        $filtersJson = json_encode($filters, JSON_UNESCAPED_SLASHES);
+        $filtersJson = $this->encodeFilters($filters);
 
         DB::table('permission_role')->where('role_id', $roleId)->delete();
 
@@ -442,15 +504,26 @@ class ApplicantAccessService
     }
 
     /**
-     * Build the filters JSON SeAT's policy layer reads. Shape per
-     * AbstractEntityPolicy::isGrantedByFilter():
-     *   {"character": [{"id": 12345}, {"id": 67890}]}
+     * Build the filters JSON SeAT's policy layer reads:
+     *   {"character": [{"id": 12345, "text": "Some Pilot"}]}
+     *
+     * Access goes by the id alone (AbstractEntityPolicy::isGrantedByFilter),
+     * but SeAT's edit page for a user prints the text of every entry and
+     * fails with an error 500 when one has none.
      */
     private function buildFilters(array $characterIds): array
     {
+        $ids   = array_values(array_map('intval', $characterIds));
+        $names = $this->names->getCharacterNamesWithFallback($ids);
+
         return [
-            'character' => array_map(fn($id) => ['id' => (int) $id], array_values($characterIds)),
+            'character' => array_map(fn (int $id) => ['id' => $id, 'text' => $names[$id] ?? '#' . $id], $ids),
         ];
+    }
+
+    private function encodeFilters(array $filters): string
+    {
+        return json_encode($filters, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function attachUserToRole(int $roleId, int $userId): void

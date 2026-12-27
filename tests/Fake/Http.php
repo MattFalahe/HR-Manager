@@ -3,8 +3,8 @@
 namespace HrManager\Tests\Fake;
 
 /**
- * Stands in for Illuminate\Support\Facades\Http, for the two public ESI lookups
- * HR falls back on when a token is gone.
+ * Stands in for Illuminate\Support\Facades\Http, for the public ESI lookups HR
+ * falls back on when a token is gone or SeAT does not know a name.
  *
  * A character the test did not place anywhere is left out of the answer, which
  * is how ESI's silence looks to the code. $down makes every call fail.
@@ -16,6 +16,9 @@ final class Http
 
     /** @var array<int, array<int, array<string, mixed>>> character id => corporationhistory rows */
     public static array $histories = [];
+
+    /** @var array<int, array{0:string, 1:string}> id => [name, category] the names endpoint knows */
+    public static array $names = [];
 
     public static bool $down = false;
 
@@ -29,6 +32,7 @@ final class Http
     {
         self::$affiliations = [];
         self::$histories = [];
+        self::$names = [];
         self::$down = false;
         self::$invalid = [];
         self::$calls = [];
@@ -39,15 +43,22 @@ final class Http
         return new self();
     }
 
-    public function timeout(int $seconds): self
+    public static function timeout(int $seconds): self
     {
-        return $this;
+        return new self();
     }
 
     public function post(string $url, array $ids): object
     {
         if (array_intersect($ids, self::$invalid) !== []) {
             return $this->answer($url, [], 400);
+        }
+
+        if (str_contains($url, '/universe/names/')) {
+            return $this->answer($url, array_values(array_map(
+                fn (int $id) => ['id' => $id, 'name' => self::$names[$id][0], 'category' => self::$names[$id][1]],
+                array_filter($ids, fn (int $id) => isset(self::$names[$id]))
+            )));
         }
 
         return $this->answer($url, array_values(array_map(

@@ -41,13 +41,24 @@ class WebhookService
      * welcome, whose whole point is to @-mention the new member and the care team
      * — and mentions only trigger a notification from `content`, never an embed.
      * Discord caps content at 2000 chars.
+     *
+     * @param array<int, string>|null $onlyPing Discord user ids that may be
+     *        pinged, whatever the text says. Null leaves it to the text, so pass
+     *        a list whenever somebody else typed part of it: "@everyone" in a
+     *        note would ping everyone.
      */
-    public function sendDiscordContent(WebhookConfiguration $config, string $content): bool
+    public function sendDiscordContent(WebhookConfiguration $config, string $content, ?array $onlyPing = null): bool
     {
-        return $this->sendPayload($config, [
+        $payload = [
             'username' => $config->discord_username ?? 'HR Manager',
             'content'  => mb_substr($content, 0, 2000),
-        ]);
+        ];
+        if ($onlyPing !== null) {
+            // Discord takes a hundred at most and refuses the message over that.
+            $payload['allowed_mentions'] = ['parse' => [], 'users' => array_slice(array_values($onlyPing), 0, 100)];
+        }
+
+        return $this->sendPayload($config, $payload);
     }
 
     public function sendSlackWebhook(WebhookConfiguration $config, array $data): bool
@@ -109,6 +120,27 @@ class WebhookService
             'token_revoked_director' => 0x8b0000,
             'token_restored' => 0x28a745,
             'token_coverage' => 0x17a2b8,
+            'survey_opened' => 0x667eea,
+            'survey_closing' => 0xfd7e14,
+            'survey_closed' => 0x764ba2,
+            'issue_reported' => 0x17a2b8,
+            'technical_reported' => 0x667eea,
+            'incident_reported' => 0xdc3545,
+            'report_answered' => 0x28a745,
+            'report_closed' => 0x6c757d,
+            'report_reopened' => 0x17a2b8,
+            'alt_requested' => 0x17a2b8,
+            'alt_invited' => 0x28a745,
+            'alt_declined' => 0x6c757d,
+            'alt_withdrawn' => 0x6c757d,
+            'alt_unrequested' => 0xffc107,
+            'hostile_transfer' => 0xfd7e14,
+            'ship_contract' => 0xdc3545,
+            'ship_accepted' => 0x8b0000,
+            'proposal_made' => 0xfd7e14,
+            'proposal_approved' => 0xdc3545,
+            'proposal_declined' => 0x6c757d,
+            'proposal_withdrawn' => 0x6c757d,
         ];
 
         // Human-readable embed titles. The raw event key (e.g.
@@ -134,6 +166,27 @@ class WebhookService
             'token_revoked_director'         => 'SECURITY BREACH: Director token revoked',
             'token_restored'                 => 'Resolved: SeAT token restored',
             'token_coverage'                 => 'Token coverage digest',
+            'survey_opened'                  => 'New survey',
+            'survey_closing'                 => 'Survey closes soon',
+            'survey_closed'                  => 'Survey closed',
+            'issue_reported'                 => 'Issue report',
+            'technical_reported'             => 'Technical issue report',
+            'incident_reported'              => 'HR incident report',
+            'report_answered'                => 'Report answered',
+            'report_closed'                  => 'Report closed',
+            'report_reopened'                => 'Report reopened',
+            'alt_requested'                  => 'Alt invite asked for',
+            'alt_invited'                    => 'Alt invite sent',
+            'alt_declined'                   => 'Alt invite declined',
+            'alt_withdrawn'                  => 'Alt invite no longer wanted',
+            'alt_unrequested'                => 'Alt joined without a request',
+            'hostile_transfer'               => 'Flagged ISK transfer',
+            'ship_contract'                  => 'Forbidden ship on contract',
+            'ship_accepted'                  => 'Forbidden ship contract accepted',
+            'proposal_made'                  => 'Proposed for the blacklist',
+            'proposal_approved'              => 'Blacklist proposal approved',
+            'proposal_declined'              => 'Blacklist proposal declined',
+            'proposal_withdrawn'             => 'Blacklist proposal withdrawn',
         ];
         $title = $titles[$event]
             ?? ucfirst(trim(str_replace(['player_status_', '_'], ['', ' '], $event)));
@@ -143,7 +196,9 @@ class WebhookService
         // hyperlink when `url` is set; we also append an explicit line so the
         // link is obvious rather than something you have to discover by hover.
         $link = $data['link'] ?? null;
-        $description = $data['description'] ?? '';
+        // Discord refuses a message over its limits, and the ones that are tried
+        // again until they arrive would be refused for good.
+        $description = self::fits((string) ($data['description'] ?? ''), 3500);
         if ($link) {
             $description = trim($description) . "\n\n[" . ($data['link_label'] ?? 'Open in HR Manager') . "]({$link})";
         }
@@ -152,7 +207,10 @@ class WebhookService
             'title'       => $title,
             'description' => $description,
             'color'       => $colors[$event] ?? 0x667eea,
-            'fields'      => $data['fields'] ?? [],
+            'fields'      => array_map(
+                fn (array $field) => ['value' => self::fits((string) $field['value'], 1000)] + $field,
+                array_slice($data['fields'] ?? [], 0, 25)
+            ),
             'timestamp'   => now()->toIso8601String(),
             'footer'      => ['text' => 'HR Manager'],
             'thumbnail'   => isset($data['character_id']) ? [
@@ -165,6 +223,42 @@ class WebhookService
         }
 
         return $embed;
+    }
+
+    private static function fits(string $text, int $most): string
+    {
+        return mb_strlen($text) > $most ? mb_substr($text, 0, $most - 1) . '…' : $text;
+    }
+
+    /** The same message for Slack: title, text, fields and link, in Slack's own markup. */
+    public function buildSlackText(string $event, array $data): string
+    {
+        $embed = $this->buildApplicationEmbed($event, ['link' => null] + $data);
+
+        $lines = ['*' . self::forSlack($embed['title']) . '*', self::forSlack($embed['description'])];
+        foreach ($embed['fields'] as $field) {
+            $lines[] = '*' . self::forSlack((string) $field['name']) . ':* ' . self::forSlack((string) $field['value']);
+        }
+        if (!empty($data['link'])) {
+            $lines[] = "<{$data['link']}|" . self::forSlack($data['link_label'] ?? 'Open in HR Manager') . '>';
+        }
+
+        return implode("\n", array_filter($lines, fn (string $line) => $line !== ''));
+    }
+
+    /**
+     * Discord's markup in Slack's. Slack makes a word bold with one asterisk,
+     * shows an escaping backslash as it is, and reads <!everyone> as a ping, so
+     * what comes from a member must not reach it with its brackets on. It has no
+     * way to escape an asterisk either: one somebody typed would end the bold
+     * around it, so it becomes a sign that only looks like one.
+     */
+    public static function forSlack(string $text): string
+    {
+        $text = str_replace(['&', '<', '>', '\\*'], ['&amp;', '&lt;', '&gt;', '∗'], $text);
+        $text = (string) preg_replace('/(?<!\\\\)\*\*(.+?)(?<!\\\\)\*\*/su', '*$1*', $text);
+
+        return (string) preg_replace('/\\\\([\\\\*_~`|\[\]])/u', '$1', $text);
     }
 
     /**

@@ -6,7 +6,7 @@ use HrManager\Models\Note;
 use HrManager\Models\SuspectedAltLink;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Records "probably an alt of X" claims and later settles them against reality.

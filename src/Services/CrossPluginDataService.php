@@ -5,7 +5,7 @@ namespace HrManager\Services;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 class CrossPluginDataService
 {
@@ -21,6 +21,23 @@ class CrossPluginDataService
      * live so an install/uninstall reflects immediately.
      */
     private const BRIDGE_CACHE_TTL = 300;
+
+    /**
+     * For what reads a corporation's whole wallet journal. That can take
+     * seconds, and SeAT fetches the journal about once an hour, so asking again
+     * every few minutes only finds the same rows.
+     */
+    private const JOURNAL_CACHE_TTL = 1800;
+
+    /** Capabilities of Corp Wallet Manager that read that much. */
+    private const JOURNAL_CAPABILITIES = [
+        'wallet.getDirectorAttribution',
+        'wallet.getCorpOutflows',
+        'contribution.getCharacterEntries',
+    ];
+
+    /** @var array<string, true> plugins that failed to answer */
+    private array $failed = [];
 
     /**
      * The corp wallet entries that hold its share of ratting and missions, and
@@ -126,7 +143,7 @@ class CrossPluginDataService
             return [
                 'available'        => true,
                 'monthly_summaries' => $summaries,
-                'total_value'      => $summaries->sum('total_value'),
+                'total_value'      => $this->mined([$characterId], $months)[$characterId]['value'] ?? 0.0,
                 'total_tax'        => $summaries->sum('total_tax'),
             ];
         } catch (\Exception $e) {
@@ -135,30 +152,81 @@ class CrossPluginDataService
         }
     }
 
+    /** Whether Mining Manager's ledger is there to read. One taken off can leave its tables behind. */
+    public function readsMiningManager(): bool
+    {
+        return $this->isPluginAvailable('mining-manager') && Schema::hasTable('mining_ledger');
+    }
+
+    /**
+     * Mining Manager's ledger by character, day, system and ore, with what the
+     * ore was worth that day. Its pages show the same value. Empty without
+     * Mining Manager.
+     *
+     * @param  array<int> $characterIds
+     * @return array<object{character_id:int, day:string, solar_system_id:int, type_id:int, quantity:float, value:float}>
+     */
+    public function miningDays(array $characterIds, ?\DateTimeInterface $from, ?\DateTimeInterface $until): array
+    {
+        try {
+            if ($characterIds === [] || !$this->readsMiningManager()) {
+                return [];
+            }
+
+            return DB::table('mining_ledger')
+                ->whereIn('character_id', $characterIds)
+                ->whereNull('deleted_at')
+                ->when($from !== null, fn ($q) => $q->where('date', '>=', $from->format('Y-m-d')))
+                ->when($until !== null, fn ($q) => $q->where('date', '<', $until->format('Y-m-d')))
+                ->selectRaw('character_id, DATE(date) as day, solar_system_id, type_id, SUM(quantity) as quantity, SUM(total_value) as value')
+                ->groupBy('character_id', 'day', 'solar_system_id', 'type_id')
+                ->get()
+                ->all();
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] Mining Manager ledger read failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** The first day Mining Manager has mining of any of them, or null. */
+    public function firstMined(array $characterIds): ?string
+    {
+        if ($characterIds === [] || !$this->readsMiningManager()) {
+            return null;
+        }
+        $first = DB::table('mining_ledger')->whereIn('character_id', $characterIds)->whereNull('deleted_at')->min('date');
+
+        return $first ? substr((string) $first, 0, 10) : null;
+    }
+
     /**
      * Top ores a character mines, by total quantity over the window.
      * Direct query on mining_ledger (MM's raw table) joined to SeAT's
      * invTypes for ore names. "Favourite ores" — what they pull most.
+     * Without Mining Manager, from SeAT's own ledger.
      *
      * @return array{available: bool, ores?: array<int,array{type_id:int,name:string,quantity:int}>}
      */
     public function getTopMiningOres(int $characterId, int $months = 6, int $limit = 6): array
     {
-        if (!$this->isPluginAvailable('mining-manager') || !Schema::hasTable('mining_ledger')) {
-            return ['available' => false];
-        }
         try {
-            // Mining Manager soft-deletes a ledger row that two ESI sources both
-            // reported, and the query builder does not skip those as its model would.
-            $rows = DB::table('mining_ledger')
-                ->where('character_id', $characterId)
-                ->whereNull('deleted_at')
-                ->where('date', '>=', now()->subMonths($months)->startOfMonth())
-                ->groupBy('type_id')
-                ->selectRaw('type_id, SUM(quantity) as qty')
-                ->orderByDesc('qty')
-                ->limit($limit)
-                ->get();
+            $since = now()->subMonths($months)->startOfMonth();
+            if ($this->readsMiningManager()) {
+                // Mining Manager soft-deletes a ledger row that two ESI sources both
+                // reported, and the query builder does not skip those as its model would.
+                $rows = DB::table('mining_ledger')
+                    ->where('character_id', $characterId)
+                    ->whereNull('deleted_at')
+                    ->where('date', '>=', $since)
+                    ->groupBy('type_id')
+                    ->selectRaw('type_id, SUM(quantity) as qty')
+                    ->orderByDesc('qty')
+                    ->limit($limit)
+                    ->get();
+            } else {
+                $rows = collect(app(SeatMiningService::class)->ores($characterId, $since, $limit))
+                    ->map(fn (int $units, int $typeId) => (object) ['type_id' => $typeId, 'qty' => $units])->values();
+            }
 
             if ($rows->isEmpty()) {
                 return ['available' => true, 'ores' => []];
@@ -191,19 +259,22 @@ class CrossPluginDataService
      */
     public function getTopMiningSystems(int $characterId, int $months = 6, int $limit = 6): array
     {
-        if (!$this->isPluginAvailable('mining-manager') || !Schema::hasTable('mining_ledger')) {
-            return ['available' => false];
-        }
         try {
-            $rows = DB::table('mining_ledger')
-                ->where('character_id', $characterId)
-                ->whereNull('deleted_at')
-                ->where('date', '>=', now()->subMonths($months)->startOfMonth())
-                ->groupBy('solar_system_id')
-                ->selectRaw('solar_system_id, SUM(quantity) as qty, COUNT(*) as entries')
-                ->orderByDesc('qty')
-                ->limit($limit)
-                ->get();
+            $since = now()->subMonths($months)->startOfMonth();
+            if ($this->readsMiningManager()) {
+                $rows = DB::table('mining_ledger')
+                    ->where('character_id', $characterId)
+                    ->whereNull('deleted_at')
+                    ->where('date', '>=', $since)
+                    ->groupBy('solar_system_id')
+                    ->selectRaw('solar_system_id, SUM(quantity) as qty, COUNT(*) as entries')
+                    ->orderByDesc('qty')
+                    ->limit($limit)
+                    ->get();
+            } else {
+                $rows = collect(app(SeatMiningService::class)->systems($characterId, $since, $limit))
+                    ->map(fn (array $s, int $systemId) => (object) ['solar_system_id' => $systemId, 'qty' => $s['quantity'], 'entries' => $s['days']])->values();
+            }
 
             if ($rows->isEmpty()) {
                 return ['available' => true, 'systems' => []];
@@ -304,6 +375,65 @@ class CrossPluginDataService
     }
 
     /**
+     * How many of the corporation's mining ops each character joined, in one
+     * read. An op without a corporation is open to everybody, this one
+     * included. A character who joined none is left out.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, int>
+     */
+    public function opsJoined(array $characterIds, int $corporationId, int $months = 6): array
+    {
+        if (!$this->isPluginAvailable('mining-manager') || !Schema::hasTable('mining_events') || !Schema::hasTable('event_participants')) {
+            return [];
+        }
+
+        return DB::table('event_participants as ep')
+            ->join('mining_events as me', 'me.id', '=', 'ep.event_id')
+            ->whereIn('ep.character_id', $characterIds)
+            ->where(fn ($q) => $q->where('me.corporation_id', $corporationId)->orWhereNull('me.corporation_id'))
+            ->whereIn('me.status', ['completed', 'active'])
+            ->where('me.start_time', '>=', now()->subMonths($months))
+            ->groupBy('ep.character_id')
+            ->selectRaw('ep.character_id, COUNT(DISTINCT me.id) AS joined')
+            ->pluck('joined', 'character_id')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+    }
+
+    /**
+     * How often one player mined at the corporation's moons, asked of Mining
+     * Manager: which chunk was up when is its own bookkeeping.
+     *
+     * @param  array<int> $characterIds every character of theirs
+     * @return array{window:int, moons:int, days:int, chunks:int, value:float, last:?string}|null
+     *         null without a Mining Manager that answers, or when they mined none
+     */
+    public function getMoonMining(array $characterIds, int $days = 90): ?array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $characterIds))));
+        if ($ids === []) {
+            return null;
+        }
+        // The same player in another order is the same question to the cache.
+        sort($ids);
+
+        $answer = $this->callPluginBridge('mining-manager', 'mining.getCharacterMoonMining', [$ids, $days])['data'] ?? null;
+        if (!is_array($answer) || isset($answer['error']) || empty($answer['mining_days'])) {
+            return null;
+        }
+
+        return [
+            'window' => (int) ($answer['days_back'] ?? $days),
+            'moons'  => (int) ($answer['moons'] ?? 0),
+            'days'   => (int) $answer['mining_days'],
+            'chunks' => (int) ($answer['chunks'] ?? 0),
+            'value'  => (float) ($answer['total_isk_value'] ?? 0),
+            'last'   => $answer['last_mined'] ?? null,
+        ];
+    }
+
+    /**
      * Combined mining-engagement picture for one or many characters (pass a
      * whole account's ids to sum across alts). Batched — one query per metric —
      * so it's cheap even for a 30-alt account.
@@ -318,9 +448,11 @@ class CrossPluginDataService
      *     (mining_ledger.is_moon_ore at the corp's moon_extractions structures).
      *
      * has_ops / has_moons let the view show each dimension only when it's real.
+     * Without Mining Manager only the ore value and the months are there, from
+     * SeAT's own ledger, and from_seat says so.
      *
      * @param  array<int>  $characterIds
-     * @return array{available:bool,has_data:bool,has_ops:bool,has_moons:bool,ore_value:float,moon_ore_value:float,active_months:int,ops_total:int,ops_attended:int,ops_rate:?int,moon_pulls_total:int,months:int}
+     * @return array{available:bool,has_data:bool,has_ops:bool,has_moons:bool,ore_value:float,moon_ore_value:float,active_months:int,ops_total:int,ops_attended:int,ops_rate:?int,moon_pulls_total:int,months:int,from_seat:bool}
      */
     public function getMiningEngagement(array $characterIds, int $corporationId, int $months = 6): array
     {
@@ -328,43 +460,35 @@ class CrossPluginDataService
             'available' => false, 'has_data' => false, 'has_ops' => false, 'has_moons' => false,
             'ore_value' => 0.0, 'moon_ore_value' => 0.0, 'active_months' => 0,
             'ops_total' => 0, 'ops_attended' => 0, 'ops_rate' => null,
-            'moon_pulls_total' => 0, 'months' => $months,
+            'moon_pulls_total' => 0, 'months' => $months, 'from_seat' => false,
         ];
 
-        if (!$this->isPluginAvailable('mining-manager') || !Schema::hasTable('mining_ledger')) {
-            return $out;
-        }
         $characterIds = array_values(array_unique(array_filter(array_map('intval', $characterIds))));
         if (empty($characterIds)) {
             return $out;
+        }
+        if (!$this->readsMiningManager()) {
+            try {
+                $mined = app(SeatMiningService::class)->totals($characterIds, now()->subMonths($months)->startOfMonth());
+            } catch (\Throwable $e) {
+                Log::warning('[HR Manager] mining from SeAT failed: ' . $e->getMessage());
+                return $out;
+            }
+
+            return array_merge($out, [
+                'available' => true, 'has_data' => $mined['active_months'] > 0, 'from_seat' => true,
+                'ore_value' => $mined['value'], 'active_months' => $mined['active_months'],
+            ]);
         }
         $out['available'] = true;
         $since = now()->subMonths($months);
 
         try {
-            // Total ore value + active months from Mining Manager's MONTHLY
-            // SUMMARY — the same source the Activity breakdown and the Assessment
-            // Data card use, so all three ore-value figures agree. (The raw
-            // mining_ledger is live and drifts a bit ahead of MM's rolled-up
-            // summary, which is what caused the mismatch.) Falls back to the raw
-            // ledger only if the summary model isn't present.
-            $summaryClass = 'MiningManager\\Models\\MiningLedgerMonthlySummary';
-            if (class_exists($summaryClass)) {
-                $rows = $summaryClass::whereIn('character_id', $characterIds)
-                    ->where('month', '>=', now()->subMonths($months)->startOfMonth())
-                    ->get(['month', 'total_value']);
-                $out['ore_value']     = (float) $rows->sum('total_value');
-                $out['active_months'] = $rows->pluck('month')->map(fn ($m) => (string) $m)->unique()->count();
-            } else {
-                $agg = DB::table('mining_ledger')
-                    ->whereIn('character_id', $characterIds)
-                    ->whereNull('deleted_at')
-                    ->where('date', '>=', $since)
-                    ->selectRaw("SUM(total_value) AS val, COUNT(DISTINCT DATE_FORMAT(date, '%Y-%m')) AS months_active")
-                    ->first();
-                $out['ore_value']     = (float) ($agg->val ?? 0);
-                $out['active_months'] = (int) ($agg->months_active ?? 0);
-            }
+            // The Activity breakdown, the Assessment and My Corp add up the same
+            // rows, so every ore value agrees.
+            $mined = $this->mined($characterIds, $months);
+            $out['ore_value']     = (float) array_sum(array_column($mined, 'value'));
+            $out['active_months'] = count(array_unique(array_merge(...array_values(array_column($mined, 'months')))));
 
             // Scheduled-op attendance — only meaningful when the corp runs ops.
             if (Schema::hasTable('mining_events') && Schema::hasTable('event_participants')) {
@@ -578,22 +702,43 @@ class CrossPluginDataService
      */
     public function getMiningValueTotals(array $characterIds, int $months = 6): array
     {
-        $summaryClass = 'MiningManager\Models\MiningLedgerMonthlySummary';
-        if (!$this->isPluginAvailable('mining-manager') || !class_exists($summaryClass)) {
+        if ($characterIds === [] || !$this->readsMiningManager()) {
             return [];
         }
 
         try {
-            return $summaryClass::whereIn('character_id', $characterIds)
-                ->where('month', '>=', now()->subMonths($months)->startOfMonth())
-                ->get(['character_id', 'total_value'])
-                ->groupBy('character_id')
-                ->map(fn ($own) => (float) $own->sum('total_value'))
-                ->all();
+            return array_map(fn (array $own) => $own['value'], $this->mined($characterIds, $months));
         } catch (\Exception $e) {
             Log::warning('[HR Manager] Mining totals fetch failed: ' . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * What each character mined, from Mining Manager's ledger. Not from its
+     * monthly summaries: a month gets one only once it is over, so the month
+     * going on now would be missing.
+     *
+     * @param  array<int> $characterIds
+     * @return array<int, array{value: float, months: array<string>}>
+     */
+    private function mined(array $characterIds, int $months): array
+    {
+        $rows = DB::table('mining_ledger')
+            ->whereIn('character_id', $characterIds)
+            ->whereNull('deleted_at')
+            ->where('date', '>=', now()->subMonths($months)->startOfMonth()->toDateString())
+            ->selectRaw("character_id, DATE_FORMAT(date, '%Y-%m') AS month, SUM(total_value) AS val")
+            ->groupBy('character_id', 'month')
+            ->get();
+
+        $mined = [];
+        foreach ($rows as $row) {
+            $mined[(int) $row->character_id]['value'] = ($mined[(int) $row->character_id]['value'] ?? 0.0) + (float) $row->val;
+            $mined[(int) $row->character_id]['months'][] = (string) $row->month;
+        }
+
+        return $mined;
     }
 
     /**
@@ -676,12 +821,13 @@ class CrossPluginDataService
             return $kept['characters'];
         }
 
-        $answer = $this->callBridge('ratting.getCorpMonthly', [$corporationId, 0]);
-        $characters = $answer['data']['characters'] ?? Cache::remember(
-            'hr-ratting-paid-' . $corporationId,
-            self::BRIDGE_CACHE_TTL,
-            fn () => $this->readCorpRattingPaid($corporationId)
-        );
+        $characters = Cache::get('hr-ratting-paid-' . $corporationId);
+        if (!is_array($characters)) {
+            $answer = $this->callBridge('ratting.getCorpMonthly', [$corporationId, 0]);
+            $characters = $answer['data']['characters'] ?? $this->readCorpRattingPaid($corporationId);
+            // Nothing at all is asked again soon: it is also what a failed read leaves.
+            Cache::put('hr-ratting-paid-' . $corporationId, $characters, $characters === [] ? self::BRIDGE_CACHE_TTL : self::JOURNAL_CACHE_TTL);
+        }
 
         $this->rattingPaid[$corporationId] = ['until' => time() + self::BRIDGE_CACHE_TTL, 'characters' => $characters];
 
@@ -1163,7 +1309,7 @@ class CrossPluginDataService
      * but the publisher is a parameter so HR can reach Blueprint Manager
      * (and any future capability provider) through the same path.
      */
-    private function callPluginBridge(string $plugin, string $capabilityName, array $args): array
+    protected function callPluginBridge(string $plugin, string $capabilityName, array $args): array
     {
         if (!class_exists('ManagerCore\Services\PluginBridge')) {
             return ['available' => false, 'reason' => 'manager_core_absent'];
@@ -1188,20 +1334,64 @@ class CrossPluginDataService
 
             $result = $bridge->call($plugin, $capabilityName, ...$args);
 
-            // Capability may return null when an underlying optional
-            // signal isn't available. Preserve that as available=true with
-            // data=null so callers can distinguish "no MC" from "MC routed
-            // but underlying signal absent".
-            $payload = [
-                'available' => true,
-                'data'      => $result,
-            ];
-            Cache::put($cacheKey, $payload, self::BRIDGE_CACHE_TTL);
+            $payload = $this->readAnswer($plugin, $capabilityName, $result, $bridge->getLastError());
+            if ($payload['available']) {
+                Cache::put($cacheKey, $payload, in_array($capabilityName, self::JOURNAL_CAPABILITIES, true) ? self::JOURNAL_CACHE_TTL : self::BRIDGE_CACHE_TTL);
+            }
             return $payload;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::warning('[HR Manager] Bridge call failed: ' . $plugin . '/' . $capabilityName . ': ' . $e->getMessage());
-            return ['available' => false, 'reason' => 'call_failed', 'error' => $e->getMessage()];
+            return $this->noAnswer($plugin, $e->getMessage());
         }
+    }
+
+    /**
+     * Wrap what came back through the bridge.
+     *
+     * Manager Core catches a plugin's error, logs it and hands back null, the
+     * same null a plugin sends for "nothing to say about this one". Only the
+     * error it keeps tells the two apart.
+     */
+    protected function readAnswer(string $plugin, string $capabilityName, $result, ?\Throwable $error): array
+    {
+        if ($error !== null) {
+            return $this->noAnswer($plugin, $error->getMessage());
+        }
+
+        // Every capability answers with a list or a record. Pages read into
+        // it, so anything else must not reach them.
+        if (is_scalar($result)) {
+            Log::warning('[HR Manager] Bridge call answered with neither a list nor a record: ' . $plugin . '/' . $capabilityName);
+            return $this->noAnswer($plugin, 'unreadable answer');
+        }
+
+        // Capability may return null when an underlying optional
+        // signal isn't available. Preserve that as available=true with
+        // data=null so callers can distinguish "no MC" from "MC routed
+        // but underlying signal absent".
+        return ['available' => true, 'data' => $result];
+    }
+
+    private function noAnswer(string $plugin, string $error): array
+    {
+        $this->failed[$plugin] = true;
+
+        return ['available' => false, 'reason' => 'call_failed', 'error' => $error];
+    }
+
+    /**
+     * Did this plugin fail on us since forgetFailures()? For whoever would
+     * otherwise take a missing answer for a clean one. A plugin that isn't
+     * installed has not failed.
+     */
+    public function failedToAnswer(string $plugin): bool
+    {
+        return isset($this->failed[$plugin]);
+    }
+
+    public function forgetFailures(): void
+    {
+        $this->failed = [];
     }
 
     // -----------------------------------------------------------------
@@ -1212,6 +1402,12 @@ class CrossPluginDataService
     public function getRattingManagerCharacters(array $characterIds, ?int $corporationId, int $months = 6): array
     {
         return $this->callPluginBridge('ratting-manager', 'ratting.getCharacterSummaries', [$characterIds, $corporationId, $months]);
+    }
+
+    /** From Ratting Manager 1.0.2 on. */
+    public function getRattingManagerMonths(array $characterIds, int $corporationId, int $months): array
+    {
+        return $this->callPluginBridge('ratting-manager', 'ratting.getCharacterMonths', [$characterIds, $corporationId, $months]);
     }
 
     public function getRattingManagerCorpRatters(int $corporationId, int $months = 6): array

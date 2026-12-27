@@ -12,6 +12,18 @@ return [
     'open'               => 'Open',
     'back_to_index'      => 'Back to Former Members',
 
+    'corporation_context' => 'Corporation',
+    'pick_used'           => 'Corps you use HR for',
+    'pick_all'            => 'All corps',
+    'group_used'          => 'You use HR for',
+    'group_others'        => 'Other corps with records',
+    'cut_notice'          => 'This shows the :count people who left last. Pick a corp or search for a name to find somebody who left before them.',
+    'no_match'            => 'Nobody here matches ":search".',
+    'search_all'          => 'Search all corps',
+    'none_here'           => 'Nobody is on record as having left here yet.',
+    'others_have_records' => '{1}There are records in :count other corp.|[2,*]There are records in :count other corps.',
+    'show_all'            => 'Show all corps',
+
     'col_person' => 'Person',
     'col_corps'  => 'Was in',
     'col_tenure' => 'Tenure',

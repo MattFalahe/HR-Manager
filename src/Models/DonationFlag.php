@@ -6,7 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * One direct ISK transfer between a corp member and an entity the corp rates
- * badly, as it was understood on the day the scan looked at it.
+ * badly, or somebody outside the alliance when it watches for those, as it was
+ * understood on the day the scan looked at it.
  *
  * A flag is an observation, never a verdict. Members trade with people their
  * corp dislikes for entirely ordinary reasons, and the point of the record is
@@ -23,6 +24,12 @@ class DonationFlag extends Model
     /** Dated after they were already inside. The one that means something. */
     public const TIER_SUSPECT = 'suspect';
 
+    public const KIND_DONATION = 'donation';
+    public const KIND_TRADE    = 'trade';     // handed over in a trade window
+
+    public const FOR_STANDING = 'standing';   // rated badly
+    public const FOR_OUTSIDE  = 'outside';    // not rated badly, only not one of ours
+
     public const DIRECTION_IN  = 'in';   // member received
     public const DIRECTION_OUT = 'out';  // member sent
 
@@ -35,6 +42,8 @@ class DonationFlag extends Model
         'counterparty_name',
         'amount',
         'direction',
+        'kind',
+        'flagged_for',
         'occurred_at',
         'standing',
         'standing_from',

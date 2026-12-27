@@ -29,8 +29,14 @@ class PollVoiceStates implements ShouldQueue
     public $timeout = 120;
 
     // A failed slice is not retried: the next sample for these members comes
-    // one interval later anyway, and a retry would land on another slice's minute.
-    public $tries = 1;
+    // one interval later anyway, and a retry would land on another slice's
+    // minute. That is what one exception says. Two tries, because a server that
+    // restarts in the middle of a slice has the queue hand the same one out
+    // again a quarter of an hour later, and with a single try Laravel records
+    // that as a failed job with nothing wrong. handle() lets that one go.
+    public $tries = 2;
+
+    public $maxExceptions = 1;
 
     public $backoff = [60];
 
@@ -54,6 +60,11 @@ class PollVoiceStates implements ShouldQueue
 
     public function handle(ActivityTrackingService $tracking, VoiceSessionService $sessions): void
     {
+        // Handed out again: the minute this slice was for is long gone.
+        if ($this->attempts() > 1) {
+            return;
+        }
+
         if (!$tracking->voiceEnabled() || !$sessions->isAvailable()) {
             return;
         }

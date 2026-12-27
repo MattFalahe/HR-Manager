@@ -2,8 +2,10 @@
 
 namespace HrManager\Tests\Unit;
 
+use HrManager\Services\CrossPluginDataService;
 use HrManager\Services\PlayerService;
 use HrManager\Services\TierService;
+use HrManager\Tests\Fake\Container;
 use HrManager\Tests\Fake\Rows;
 use HrManager\Tests\TestCase;
 
@@ -20,6 +22,8 @@ class ClassifierSignalsTest extends TestCase
 {
     private function service(): PlayerService
     {
+        Container::bind(CrossPluginDataService::class, new CrossPluginDataService());
+
         return new PlayerService(new TierService());
     }
 
@@ -29,40 +33,40 @@ class ClassifierSignalsTest extends TestCase
      */
     private function seedAccount(): void
     {
-        Rows::table('users', [['id' => 500, 'main_character_id' => 1001]]);
+        Rows::table('users', [['id' => 500, 'main_character_id' => 90001001]]);
 
         Rows::table('refresh_tokens', [
-            ['character_id' => 1001, 'user_id' => 500, 'deleted_at' => null],
-            ['character_id' => 1004, 'user_id' => 500, 'deleted_at' => null],
-            ['character_id' => 1003, 'user_id' => 500, 'deleted_at' => null],
-            ['character_id' => 1002, 'user_id' => 500, 'deleted_at' => '2026-10-01 00:00:00'],
+            ['character_id' => 90001001, 'user_id' => 500, 'deleted_at' => null],
+            ['character_id' => 90001004, 'user_id' => 500, 'deleted_at' => null],
+            ['character_id' => 90001003, 'user_id' => 500, 'deleted_at' => null],
+            ['character_id' => 90001002, 'user_id' => 500, 'deleted_at' => '2026-10-01 00:00:00'],
         ]);
 
         Rows::table('character_infos', [
-            ['character_id' => 1001, 'name' => 'Main', 'security_status' => 0, 'total_sp' => 0],
-            ['character_id' => 1002, 'name' => 'Revoked Alt', 'security_status' => 0, 'total_sp' => 0],
-            ['character_id' => 1003, 'name' => 'Dormant Alt', 'security_status' => 0, 'total_sp' => 0],
-            ['character_id' => 1004, 'name' => 'Mining Alt', 'security_status' => 0, 'total_sp' => 0],
+            ['character_id' => 90001001, 'name' => 'Main', 'security_status' => 0, 'total_sp' => 0],
+            ['character_id' => 90001002, 'name' => 'Revoked Alt', 'security_status' => 0, 'total_sp' => 0],
+            ['character_id' => 90001003, 'name' => 'Dormant Alt', 'security_status' => 0, 'total_sp' => 0],
+            ['character_id' => 90001004, 'name' => 'Mining Alt', 'security_status' => 0, 'total_sp' => 0],
         ]);
 
         Rows::table('character_affiliations', [
-            ['character_id' => 1001, 'corporation_id' => 2000],
-            ['character_id' => 1002, 'corporation_id' => 2000],
-            ['character_id' => 1003, 'corporation_id' => 2000],
-            ['character_id' => 1004, 'corporation_id' => 2000],
+            ['character_id' => 90001001, 'corporation_id' => 2000],
+            ['character_id' => 90001002, 'corporation_id' => 2000],
+            ['character_id' => 90001003, 'corporation_id' => 2000],
+            ['character_id' => 90001004, 'corporation_id' => 2000],
         ]);
 
         Rows::table('corporation_member_trackings', [
-            ['character_id' => 1001, 'logon_date' => '2026-11-07 18:00:00'],
+            ['character_id' => 90001001, 'logon_date' => '2026-11-07 18:00:00'],
         ]);
 
         Rows::table('mining_ledger', [
-            ['character_id' => 1004, 'date' => '2026-10-30', 'deleted_at' => null],
+            ['character_id' => 90001004, 'date' => '2026-10-30', 'deleted_at' => null],
         ]);
 
         // The revoked alt's only trace is the corp paying it a bounty.
         Rows::table('corporation_wallet_journals', [
-            ['corporation_id' => 2000, 'second_party_id' => 1002, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-08 02:00:00'],
+            ['corporation_id' => 2000, 'second_party_id' => 90001002, 'ref_type' => 'bounty_prizes', 'date' => '2026-11-08 02:00:00'],
         ]);
 
         Rows::table('character_wallet_journals', []);
@@ -75,7 +79,7 @@ class ClassifierSignalsTest extends TestCase
         $characters = $this->service()->getClassifierSignals(500)['characters'];
 
         $this->assertEqualsCanonicalizing(
-            [1001, 1003, 1004],
+            [90001001, 90001003, 90001004],
             $characters->pluck('character_id')->map(fn ($id) => (int) $id)->all()
         );
     }
@@ -86,8 +90,8 @@ class ClassifierSignalsTest extends TestCase
 
         $signals = $this->service()->getClassifierSignals(500);
 
-        $this->assertArrayHasKey(1002, $signals['alt_activity']);
-        $this->assertSame('2026-11-08 02:00:00', $signals['alt_activity'][1002]->toDateTimeString());
+        $this->assertArrayHasKey(90001002, $signals['alt_activity']);
+        $this->assertSame('2026-11-08 02:00:00', $signals['alt_activity'][90001002]->toDateTimeString());
     }
 
     /**
@@ -110,8 +114,8 @@ class ClassifierSignalsTest extends TestCase
 
         $activity = $this->service()->getClassifierSignals(500)['alt_activity'];
 
-        $this->assertArrayHasKey(1003, $activity);
-        $this->assertNull($activity[1003]);
+        $this->assertArrayHasKey(90001003, $activity);
+        $this->assertNull($activity[90001003]);
     }
 
     /**
@@ -126,7 +130,7 @@ class ClassifierSignalsTest extends TestCase
 
         $activity = $this->service()->getClassifierSignals(500)['alt_activity'];
 
-        $this->assertEqualsCanonicalizing([1001, 1002, 1003, 1004], array_keys($activity));
+        $this->assertEqualsCanonicalizing([90001001, 90001002, 90001003, 90001004], array_keys($activity));
 
         $dormant = 0;
         foreach ($activity as $stamp) {

@@ -20,7 +20,14 @@
             'icon' => 'fa-gem',
             'title' => 'Mining on member and player pages',
             'text' => 'What a member mined, their favourite ores and systems, their tax bills and compliance, and the last day they mined as a sign of life. Read straight from Mining Manager, so it works without Manager Core.',
-            'until' => 'Until then mining is left out, and a member who only mines is judged by their logins.',
+            'until' => 'Until then those pages estimate it from SeAT\'s own ledger, with no bills, moons or ops, and a member who only mines is judged by their logins.',
+        ],
+        'moon-mining' => [
+            'icon' => 'fa-moon',
+            'title' => 'Moon mining',
+            'new' => true,
+            'text' => 'A box on the player page with how many of your moons a player mined in the last 90 days, on how many days, during how many chunks, for how much ISK and when they last did. All their characters count together.',
+            'until' => 'Until then the player page only has the moon ore value of its mining panel.',
         ],
         'ratting' => [
             'icon' => 'fa-crosshairs',
@@ -28,6 +35,13 @@
             'new' => true,
             'text' => 'What each member got from ratting and what they paid the corp, ESS and members with no wallet token included, for the corporations Ratting Manager tracks. Their History says when a regular ratter stops, or leaves the corporation while ratting for it.',
             'until' => 'Until then ratting is the bounties and ESS in each character\'s own wallet, and the corp\'s cut comes from the corp wallet.',
+        ],
+        'ratting-months' => [
+            'icon' => 'fa-calendar-alt',
+            'title' => 'Ratting month by month on My Corp and Corp Year',
+            'new' => true,
+            'text' => 'Every month of a member\'s year and history has the ratting Ratting Manager counted for them, characters whose wallet SeAT cannot read included, and what the corp got of it. Corp Year has everybody who ratted for the corp, signed in to SeAT or not.',
+            'until' => 'Until then those months go by what came into each character\'s own wallet, so Corp Year only has members signed in to SeAT.',
         ],
         'blueprints' => [
             'icon' => 'fa-scroll',
@@ -58,6 +72,14 @@
             'title' => 'Fleet commanders',
             'text' => 'Who calls fleets and who plans them: the FC Activity panel and the FC badge on profiles, and the list of fleet commanders and organizers on Corp Health.',
             'until' => 'Until then nobody shows as a fleet commander.',
+        ],
+        'vote-value' => [
+            'icon' => 'fa-balance-scale',
+            'title' => 'Survey votes by contribution',
+            'new' => true,
+            'text' => 'A survey can count each answer by what the member brings the corp: its cut of their ratting from Ratting Manager, mining tax and mining ops from Mining Manager, and fleets called or planned from SeAT Broadcast. It uses the ones that are there.',
+            'needs' => 'Mining Manager, or Manager Core with Ratting Manager 1.0.1 or SeAT Broadcast 2.0.0',
+            'until' => 'Until then a survey counts everybody the same, or by how many characters they have in the corp.',
         ],
         'discord-identity' => [
             'icon' => 'fa-discord',
@@ -106,7 +128,7 @@
             @if($feature['state'] === 'on')
                 <span class="badge badge-success eco-tag">With {{ $feature['using'] }}</span>
             @else
-                <p class="eco-note">Needs {{ $feature['needs'] }}. {{ $box['until'] }}</p>
+                <p class="eco-note">Needs {{ $box['needs'] ?? $feature['needs'] }}. {{ $box['until'] }}</p>
             @endif
         </div>
     @endforeach

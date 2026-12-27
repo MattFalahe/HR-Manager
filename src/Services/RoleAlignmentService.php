@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Optional in-game title / role ALIGNMENT check: do all of a player's characters

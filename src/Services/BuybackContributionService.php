@@ -4,7 +4,7 @@ namespace HrManager\Services;
 
 use HrManager\Models\BuybackActivity;
 use HrManager\Models\BuybackPolicy;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 use Seat\Eveapi\Models\Corporation\CorporationInfo;
 
 /**

@@ -95,6 +95,50 @@ Route::group([
     ]);
 });
 
+// === My Corp: a member's own page ===
+// Outside the /hr-manager group on purpose. That group writes every page view
+// to HR's activity log, which records what HR staff do; a member opening their
+// own page or answering a survey is not that, and on an anonymous survey a log
+// of who sent answers when is exactly what must not exist.
+Route::group([
+    'namespace'  => 'HrManager\Http\Controllers',
+    'prefix'     => 'my-corp',
+    'middleware' => ['web', 'auth', 'locale', 'can:hr-manager.member'],
+], function () {
+    Route::get('/', [
+        'as'   => 'hr-manager.my-corp.index',
+        'uses' => 'MyCorpController@index',
+    ]);
+    Route::get('/surveys/{id}', [
+        'as'   => 'hr-manager.my-corp.survey',
+        'uses' => 'MyCorpController@survey',
+    ])->where('id', '[0-9]+');
+    Route::post('/surveys/{id}', [
+        'as'   => 'hr-manager.my-corp.survey.submit',
+        'uses' => 'MyCorpController@submitSurvey',
+    ])->where('id', '[0-9]+');
+    Route::post('/alts', [
+        'as'   => 'hr-manager.my-corp.alts.ask',
+        'uses' => 'MyCorpController@askForAlt',
+    ]);
+    Route::post('/alts/{id}/withdraw', [
+        'as'   => 'hr-manager.my-corp.alts.withdraw',
+        'uses' => 'MyCorpController@withdrawAlt',
+    ])->where('id', '[0-9]+');
+    Route::post('/reports', [
+        'as'   => 'hr-manager.my-corp.reports.send',
+        'uses' => 'MyCorpController@sendReport',
+    ]);
+    Route::get('/reports/{id}', [
+        'as'   => 'hr-manager.my-corp.report',
+        'uses' => 'MyCorpController@report',
+    ])->where('id', '[0-9]+');
+    Route::post('/reports/{id}', [
+        'as'   => 'hr-manager.my-corp.report.add',
+        'uses' => 'MyCorpController@addToReport',
+    ])->where('id', '[0-9]+');
+});
+
 // === Internal HR Manager surface (recruiter / director / admin) ===
 Route::group([
     'namespace'  => 'HrManager\Http\Controllers',
@@ -178,6 +222,50 @@ Route::group([
             ->where('key', '[a-z]+:[0-9]+');
     });
 
+    // Surveys for members. Who may run them is checked in the controller,
+    // because the Surveys permission, Director and Admin each do and `can:`
+    // takes one; so is which corporations they may run them for.
+    Route::group(['prefix' => 'surveys'], function () {
+        Route::get('/',              ['as' => 'hr-manager.surveys.index',   'uses' => 'SurveyController@index']);
+        Route::post('/',             ['as' => 'hr-manager.surveys.store',   'uses' => 'SurveyController@store']);
+        Route::get('/{id}/edit',     ['as' => 'hr-manager.surveys.edit',    'uses' => 'SurveyController@edit'])->where('id', '[0-9]+');
+        Route::post('/{id}',         ['as' => 'hr-manager.surveys.update',  'uses' => 'SurveyController@update'])->where('id', '[0-9]+');
+        Route::post('/{id}/open',    ['as' => 'hr-manager.surveys.open',    'uses' => 'SurveyController@open'])->where('id', '[0-9]+');
+        Route::post('/{id}/close',   ['as' => 'hr-manager.surveys.close',   'uses' => 'SurveyController@close'])->where('id', '[0-9]+');
+        Route::post('/{id}/copy',    ['as' => 'hr-manager.surveys.copy',    'uses' => 'SurveyController@copy'])->where('id', '[0-9]+');
+        Route::post('/{id}/delete',  ['as' => 'hr-manager.surveys.destroy', 'uses' => 'SurveyController@destroy'])->where('id', '[0-9]+');
+        Route::get('/{id}/results',  ['as' => 'hr-manager.surveys.results', 'uses' => 'SurveyController@results'])->where('id', '[0-9]+');
+        Route::get('/{id}/export',   ['as' => 'hr-manager.surveys.export',  'uses' => 'SurveyController@export'])->where('id', '[0-9]+');
+    });
+
+    // What directors put on My Corp: the message from HR and the squads.
+    Route::group(['prefix' => 'member-page', 'middleware' => 'can:hr-manager.director'], function () {
+        Route::get('/',         ['as' => 'hr-manager.member-page.index',   'uses' => 'MemberPageController@index']);
+        Route::post('/message', ['as' => 'hr-manager.member-page.message', 'uses' => 'MemberPageController@saveMessage']);
+        Route::post('/squads',  ['as' => 'hr-manager.member-page.squads',  'uses' => 'MemberPageController@saveSquads']);
+    });
+
+    // The corporation's own year, and one year against another.
+    Route::get('/corp-year', ['as' => 'hr-manager.corp-year.index', 'uses' => 'CorpYearController@index', 'middleware' => 'can:hr-manager.director']);
+
+    // Alt invites. Recruiter and everybody above it handles them, which is
+    // four permissions and `can:` takes one, so the controller checks.
+    Route::group(['prefix' => 'alt-requests'], function () {
+        Route::get('/',      ['as' => 'hr-manager.alt-requests.index',  'uses' => 'AltRequestController@index']);
+        Route::post('/{id}', ['as' => 'hr-manager.alt-requests.update', 'uses' => 'AltRequestController@update'])->where('id', '[0-9]+');
+        Route::post('/joined/{id}', ['as' => 'hr-manager.alt-requests.explain', 'uses' => 'AltRequestController@explain'])->where('id', '[0-9]+');
+    });
+
+    // Reports from members. Issues and incidents each have a permission of
+    // their own, so the controller decides per report who may read it.
+    Route::group(['prefix' => 'reports'], function () {
+        Route::get('/',             ['as' => 'hr-manager.reports.index',   'uses' => 'ReportController@index']);
+        Route::get('/{id}',         ['as' => 'hr-manager.reports.show',    'uses' => 'ReportController@show'])->where('id', '[0-9]+');
+        Route::post('/{id}',        ['as' => 'hr-manager.reports.write',   'uses' => 'ReportController@write'])->where('id', '[0-9]+');
+        Route::post('/{id}/status', ['as' => 'hr-manager.reports.status',  'uses' => 'ReportController@setStatus'])->where('id', '[0-9]+');
+        Route::post('/{id}/delete', ['as' => 'hr-manager.reports.destroy', 'uses' => 'ReportController@destroy', 'middleware' => 'can:hr-manager.admin'])->where('id', '[0-9]+');
+    });
+
     Route::group(['prefix' => 'players', 'middleware' => 'can:hr-manager.director'], function () {
         Route::get('/',                          ['as' => 'hr-manager.players.index', 'uses' => 'PlayerController@index']);
         Route::get('/{id}',                      ['as' => 'hr-manager.players.show',  'uses' => 'PlayerController@show']);
@@ -192,8 +280,18 @@ Route::group([
         Route::post('/{id}/remove-squads',       ['as' => 'hr-manager.players.remove-squads', 'uses' => 'PlayerController@removeSquads']);
     });
 
+    // Recruiters read the lists and propose, and whoever decides the proposals
+    // need not be one of them, so the controller checks.
+    Route::get('/watchlist', ['as' => 'hr-manager.watchlist.index', 'uses' => 'WatchlistController@index']);
+    Route::group(['prefix' => 'watchlist/proposals'], function () {
+        Route::post('/',              ['as' => 'hr-manager.proposals.store',    'uses' => 'BlacklistProposalController@store']);
+        Route::get('/{id}',           ['as' => 'hr-manager.proposals.show',     'uses' => 'BlacklistProposalController@show'])->where('id', '[0-9]+');
+        Route::post('/{id}/approve',  ['as' => 'hr-manager.proposals.approve',  'uses' => 'BlacklistProposalController@approve'])->where('id', '[0-9]+');
+        Route::post('/{id}/decline',  ['as' => 'hr-manager.proposals.decline',  'uses' => 'BlacklistProposalController@decline'])->where('id', '[0-9]+');
+        Route::post('/{id}/withdraw', ['as' => 'hr-manager.proposals.withdraw', 'uses' => 'BlacklistProposalController@withdraw'])->where('id', '[0-9]+');
+    });
+
     Route::group(['prefix' => 'watchlist', 'middleware' => 'can:hr-manager.recruiter'], function () {
-        Route::get('/',                 ['as' => 'hr-manager.watchlist.index',   'uses' => 'WatchlistController@index']);
         Route::get('/character/{id}',   ['as' => 'hr-manager.watchlist.dossier', 'uses' => 'WatchlistController@dossier']);
         Route::post('/',                ['as' => 'hr-manager.watchlist.store',   'uses' => 'WatchlistController@store']);
         Route::delete('/{id}',          ['as' => 'hr-manager.watchlist.destroy', 'uses' => 'WatchlistController@destroy']);
@@ -316,9 +414,11 @@ Route::group([
         Route::delete('/applications/{id}', ['as' => 'hr-manager.applications.destroy', 'uses' => 'ApplicationController@destroy']);
         Route::delete('/templates/{id}',    ['as' => 'hr-manager.templates.destroy',    'uses' => 'TemplateController@destroy']);
         Route::delete('/landings/{id}',     ['as' => 'hr-manager.landings.destroy',     'uses' => 'RecruitmentLandingController@destroy']);
+    });
 
-        // Diagnostic dashboard — admin-only, deliberately NOT in the sidebar.
-        // Reach it directly at /hr-manager/diagnostic.
+    // SeAT admins only: HR's own admin permission does not open Diagnostics.
+    // A webhook can be tested from Settings without it.
+    Route::group(['middleware' => 'can:global.superuser'], function () {
         Route::get('/diagnostic', ['as' => 'hr-manager.diagnostic', 'uses' => 'DiagnosticController@index']);
         Route::post('/diagnostic/test-notification', ['as' => 'hr-manager.diagnostic.test-notification', 'uses' => 'DiagnosticController@sendTestNotification']);
     });

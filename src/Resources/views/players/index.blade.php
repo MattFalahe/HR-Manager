@@ -4,7 +4,7 @@
 @section('page_header', trans('hr-manager::players.players'))
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('vendor/hr-manager/css/hr-manager.css') }}?v=1.0.5">
+@include('hr-manager::partials._stylesheet')
 @endpush
 
 @section('full')
@@ -62,11 +62,7 @@
                 <form method="GET" action="{{ route('hr-manager.players.index') }}" class="form-inline" style="gap: 8px;">
                     <label class="mb-0 mr-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::players.corporation_context') }}:</label>
                     <select name="corporation_id" class="form-control form-control-sm" style="min-width: 280px;" onchange="this.form.submit()">
-                        @foreach($corporations as $corp)
-                            <option value="{{ $corp->corporation_id }}" {{ (int) $corp->corporation_id === (int) $corporationId ? 'selected' : '' }}>
-                                @if(!empty($corp->ticker))[{{ $corp->ticker }}] @endif{{ $corp->name }}
-                            </option>
-                        @endforeach
+                        @include('hr-manager::partials._corporation_options', ['picked' => (int) $corporationId, 'tickers' => true])
                     </select>
                     @if(request('search'))
                         <input type="hidden" name="search" value="{{ request('search') }}">

@@ -6,20 +6,17 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Resolves character / corporation / alliance names from external
  * sources when SeAT's own tables don't have them.
  *
- * Pattern adopted from Mining Manager's ExternalCharacterService
- * (per Matt's suggestion 2026-06-06): Laravel Http facade, ESI
- * primary, zKillboard fallback, 24h Cache::remember, 5-second
- * timeout.
- *
- * Adds a batch resolution method (POST /universe/names/) so the
- * Members index can resolve 50+ unknown names in one round trip
- * instead of one ESI call per row.
+ * ESI's POST /universe/names/ is the one outside source that knows
+ * everybody: /characters/{id}/ answers 404 for a deleted character,
+ * and zKillboard's killmail list carries ids without names. It takes
+ * up to 1000 ids, so a page resolves all its unknown names in one
+ * round trip instead of one call per row.
  *
  * Side effect: resolved names are persisted to SeAT's
  * universe_names cache so subsequent lookups across HR Manager AND
@@ -34,8 +31,8 @@ class NameResolutionService
      * Resolve a single character name. Walks the source chain:
      *   1. SeAT character_infos (registered)
      *   2. SeAT universe_names cache
-     *   3. ESI /characters/{id}/  (1h cache)
-     *   4. zKillboard            (fallback)
+     *   3. ESI /universe/names/   (deleted characters too)
+     *   4. ESI /characters/{id}/  (when the names endpoint is down)
      *
      * "Unknown" stored by SeAT's failed sync is treated as missing
      * so we fall through to ESI rather than displaying the placeholder.
@@ -70,13 +67,12 @@ class NameResolutionService
             'hr-name-char-' . $characterId,
             self::CACHE_TTL,
             function () use ($characterId) {
-                $name = $this->getCharacterFromESI($characterId)['name'] ?? null;
+                $name = $this->batchResolveViaEsi([$characterId])[$characterId] ?? null;
                 if ($name) {
-                    $this->persistName($characterId, $name, 'character');
-                    return (string) $name;
+                    return $name;
                 }
 
-                $name = $this->getCharacterNameFromZKill($characterId);
+                $name = $this->getCharacterFromESI($characterId)['name'] ?? null;
                 if ($name) {
                     $this->persistName($characterId, $name, 'character');
                     return (string) $name;
@@ -338,28 +334,6 @@ class NameResolutionService
             }
             return null;
         });
-    }
-
-    /**
-     * zKill character endpoint fallback. Used only when ESI fails or
-     * doesn't return a name (very rare).
-     */
-    private function getCharacterNameFromZKill(int $characterId): ?string
-    {
-        try {
-            $response = Http::timeout(self::HTTP_TIMEOUT)
-                ->withHeaders(['User-Agent' => $this->userAgent()])
-                ->get('https://zkillboard.com/api/characterID/' . $characterId . '/');
-            if ($response->successful()) {
-                $data = $response->json();
-                if (isset($data[0]['characterName'])) {
-                    return (string) $data[0]['characterName'];
-                }
-            }
-        } catch (\Throwable $e) {
-            Log::debug('[HR Manager] NameResolution: zKill character lookup failed: ' . $e->getMessage());
-        }
-        return null;
     }
 
     /**
@@ -738,7 +712,11 @@ class NameResolutionService
         // counterparties cluster into a handful of corps.
         foreach (array_diff($corporationIds, array_keys($out)) as $corpId) {
             $sheet = $this->corporationSheet($corpId);
-            $out[$corpId] = isset($sheet['alliance_id']) ? (int) $sheet['alliance_id'] : null;
+            // Left out when ESI gave nothing: null means no alliance, which is
+            // an answer, and not knowing is a different one.
+            if ($sheet !== []) {
+                $out[$corpId] = isset($sheet['alliance_id']) ? (int) $sheet['alliance_id'] : null;
+            }
         }
 
         return $out;

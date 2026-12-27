@@ -7,7 +7,7 @@ use HrManager\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Schema;
+use HrManager\Support\Schema;
 
 /**
  * Director-facing activity trail. Two write paths:
@@ -67,6 +67,21 @@ class AuditService
 
         'hr-manager.members.refresh' => ['management', 'Refreshed a member assessment'],
 
+        'hr-manager.member-page.message' => ['decision', 'Changed the message members see on My Corp'],
+        'hr-manager.member-page.squads'  => ['decision', 'Changed which squads members see on My Corp'],
+
+        'hr-manager.surveys.store'  => ['decision', 'Made a survey'],
+        'hr-manager.surveys.copy'   => ['decision', 'Copied a survey'],
+        'hr-manager.surveys.update' => ['decision', 'Changed a survey'],
+        'hr-manager.surveys.open'   => ['decision', 'Opened a survey'],
+        'hr-manager.surveys.close'  => ['decision', 'Closed a survey'],
+
+        'hr-manager.alt-requests.update' => ['decision', 'Answered an alt invite request'],
+
+        'hr-manager.reports.write'   => ['decision', 'Wrote on a report'],
+        'hr-manager.reports.status'  => ['decision', 'Changed the status of a report'],
+        'hr-manager.reports.destroy' => ['decision', 'Deleted a report'],
+
         'hr-manager.corp-health.run-now'             => ['management', 'Ran the Corp Health classifier'],
         'hr-manager.corp-health.membership-review'   => ['decision',   'Reviewed a membership flag'],
         'hr-manager.corp-health.purge-step'          => ['decision',   'Advanced a purge step'],
@@ -104,6 +119,11 @@ class AuditService
         'hr-manager.watchlist.destroy',
         'hr-manager.intel.store',                // IntelController: security, with character
         'hr-manager.intel.destroy',
+        'hr-manager.surveys.destroy',            // SurveyController: decision, with the title
+        'hr-manager.proposals.store',            // BlacklistProposalController: security, and says who only once they are listed
+        'hr-manager.proposals.approve',
+        'hr-manager.proposals.decline',
+        'hr-manager.proposals.withdraw',
     ];
 
     // Mutating routes never worth a row (test/no-op actions).
@@ -127,8 +147,10 @@ class AuditService
         'hr-manager.applications.show' => 'application',
         'hr-manager.players.show'      => 'player',
         'hr-manager.members.show'      => 'member',
+        'hr-manager.reports.show'      => 'report',
         'hr-manager.intel.show'        => 'intel',
         'hr-manager.watchlist.dossier' => 'dossier',
+        'hr-manager.proposals.show'    => 'proposal',
         'hr-manager.templates.edit'    => 'template',
         'hr-manager.landings.edit'     => 'landing',
     ];
@@ -195,7 +217,14 @@ class AuditService
         }
 
         $isDetail   = array_key_exists($name, self::VIEW_DETAIL);
-        $targetType = $isDetail ? self::VIEW_DETAIL[$name] : $this->sectionOf($name);
+        // Form templates are a tab on Recruitment Pages, and proposals one on
+        // the Watchlist, and still a thing of their own to whoever reads the log.
+        $page = match (true) {
+            $name === 'hr-manager.landings.index' && $request->query('tab') === 'templates'       => 'hr-manager.templates.index',
+            $name === 'hr-manager.watchlist.index' && $request->query('list_type') === 'proposals' => 'hr-manager.proposals.index',
+            default                                                                              => $name,
+        };
+        $targetType = $isDetail ? self::VIEW_DETAIL[$name] : $this->sectionOf($page);
         $targetId   = null;
         if ($isDetail) {
             $params = $route->parameters();
@@ -222,7 +251,7 @@ class AuditService
             'category'           => self::CAT_VIEW,
             'target_type'        => $targetType,
             'target_id'          => $targetId,
-            'summary'            => $this->viewSummary($name, $isDetail, $targetType),
+            'summary'            => $this->viewSummary($page, $isDetail, $targetType),
             'context'            => $context,
             'ip_hash'            => $this->ipHash($request),
         ]);
@@ -446,6 +475,9 @@ class AuditService
             'members'      => 'member',       // {characterId} — a character id
             'applications' => 'application',  // {id} — application id (join)
             'players'      => 'player',       // {id} — SeAT user_id (getUserNames)
+            'reports'      => 'report',
+            'surveys'      => 'survey',
+            'alt-requests' => 'alt_request',
             default        => $section,
         };
     }
@@ -469,8 +501,13 @@ class AuditService
             'applications.index' => 'Viewed applications list',
             'players.index'      => 'Viewed players list',
             'members.index'      => 'Viewed members list',
+            'reports.index'      => 'Viewed reports list',
+            'alt-requests.index' => 'Viewed alt invites',
+            'member-page.index'  => 'Viewed the My Corp page settings',
+            'corp-year.index'    => 'Viewed the corp year',
             'intel.index'        => 'Viewed intel database',
             'watchlist.index'    => 'Viewed watchlist',
+            'proposals.index'    => 'Viewed blacklist proposals',
             'corp-health.index'  => 'Viewed corp health',
             'settings.index'     => 'Viewed settings',
             'diagnostic'         => 'Viewed diagnostics',

@@ -15,8 +15,10 @@ class PluginStatusTest extends TestCase
         'corp-wallet-manager' => false,
         'corp-wallet-manager-figures' => false,
         'mining-manager' => false,
+        'mining-manager-moons' => false,
         'ratting-manager' => false,
         'ratting-manager-figures' => false,
+        'ratting-manager-months' => false,
         'blueprint-manager' => false,
         'blueprint-manager-figures' => false,
         'structure-manager' => false,
@@ -96,6 +98,50 @@ class PluginStatusTest extends TestCase
         $this->assertSame('on', $serves['features']['ratting']['state']);
     }
 
+    public function test_a_page_lists_each_missing_plugin_once_with_what_it_adds(): void
+    {
+        $rows = array_column(PluginStatus::lacking(PluginStatus::PAGES['my-corp'], self::NONE), null, 'key');
+
+        // Manager Core first, with nothing of its own while the others are missing too.
+        $this->assertSame('manager-core', array_key_first($rows));
+        $this->assertSame([], $rows['manager-core']['adds']);
+        $this->assertSame(['ratting' => true, 'ratting-months' => true], $rows['ratting-manager']['adds']);
+        $this->assertSame(['mining' => false, 'moon-mining' => true], $rows['mining-manager']['adds']);
+        $this->assertNull($rows['ratting-manager']['update']);
+        $this->assertSame([], PluginStatus::lacking(PluginStatus::PAGES['my-corp'], array_fill_keys(array_keys(self::NONE), true)));
+    }
+
+    public function test_a_page_names_the_release_an_older_plugin_has_to_reach(): void
+    {
+        $older = ['ratting-manager-months' => false] + array_fill_keys(array_keys(self::NONE), true);
+        $rows = PluginStatus::lacking(PluginStatus::PAGES['my-corp'], $older);
+
+        $this->assertSame(['ratting-manager'], array_column($rows, 'key'));
+        $this->assertSame('Ratting Manager 1.0.2 or newer', $rows[0]['update']);
+        $this->assertSame(['ratting-months' => false], $rows[0]['adds']);
+    }
+
+    public function test_what_only_waits_for_manager_core_goes_with_manager_core(): void
+    {
+        $noHub = ['manager-core' => false] + array_fill_keys(array_keys(self::NONE), true);
+        $rows = PluginStatus::lacking(['ratting', 'mining'], $noHub);
+
+        $this->assertSame(['manager-core'], array_column($rows, 'key'));
+        $this->assertSame(['ratting' => false], $rows[0]['adds']);
+    }
+
+    /** The box at the end of a page has to have words for all it can list. */
+    public function test_every_page_has_words_for_what_a_plugin_adds(): void
+    {
+        $words = (require __DIR__ . '/../../src/Resources/lang/en/plugins.php')['adds'];
+        foreach (PluginStatus::PAGES as $page => $features) {
+            $this->assertEqualsCanonicalizing($features, array_keys($words[$page]), $page);
+            foreach ($features as $feature) {
+                $this->assertArrayHasKey($feature, PluginStatus::FEATURES);
+            }
+        }
+    }
+
     public function test_what_hr_reads_directly_does_not_wait_for_manager_core(): void
     {
         $status = PluginStatus::resolve(['mining-manager' => true, 'structure-manager' => true, 'seat-connector' => true] + self::NONE);
@@ -103,6 +149,7 @@ class PluginStatusTest extends TestCase
             $this->assertSame('on', $status['features'][$feature]['state'], $feature);
         }
         $this->assertSame('red', $status['features']['structure-compliance']['state']);
+        $this->assertSame('red', $status['features']['moon-mining']['state']);
         $this->assertSame(['Installed/success'], self::labels($status['plugins']['mining-manager']['badges']));
     }
 
@@ -117,6 +164,20 @@ class PluginStatusTest extends TestCase
             $this->assertSame('on', $status['features']['role-names']['state'], $key);
             $this->assertSame($name, $status['features']['role-names']['using'], $key);
         }
+    }
+
+    public function test_votes_by_contribution_need_mining_manager_or_another_through_manager_core(): void
+    {
+        $state = fn (array $has): string => PluginStatus::resolve(array_fill_keys($has, true) + self::NONE)['features']['vote-value']['state'];
+
+        $this->assertSame('on', $state(['mining-manager']));
+        $this->assertSame('on', $state(['manager-core', 'ratting-manager-figures']));
+        $this->assertSame('on', $state(['manager-core', 'seat-broadcast-events']));
+        foreach ([[], ['manager-core'], ['ratting-manager-figures', 'seat-broadcast-events'], ['manager-core', 'ratting-manager']] as $notEnough) {
+            $this->assertSame('yellow', $state($notEnough), implode(' ', $notEnough));
+        }
+        $all = PluginStatus::resolve(array_fill_keys(array_keys(self::NONE), true))['features']['vote-value'];
+        $this->assertSame('Mining Manager', $all['using'], 'named once');
     }
 
     /** Each still has a feature nothing else serves, so one never reads as covered by the other. */
