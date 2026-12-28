@@ -55,7 +55,7 @@
     $inGroup = array_count_values(array_column($ecosystem['plugins'], 'role'));
 @endphp
 <div class="help-card">
-    <h3><i class="fas fa-puzzle-piece"></i> {{ trans('hr-manager::help.plugins') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+    <h3><i class="fas fa-puzzle-piece"></i> {{ trans('hr-manager::help.plugins') }}</h3>
     <p>HR Manager works on its own. These plugins add to it, and each one says whether this server has it, checked when this page opens.</p>
 
     @foreach($groups as $role => [$title, $line])

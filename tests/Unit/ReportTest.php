@@ -189,6 +189,18 @@ class ReportTest extends TestCase
         $this->assertNull($this->fresh($report)->about, 'only an incident is about somebody');
     }
 
+    /** The channel is for the people who handle them, so never the page of the member. */
+    public function test_every_message_links_the_page_hr_reads_it_on(): void
+    {
+        $this->bindWebhook(['notify_issue_reported' => 1, 'notify_technical_reported' => 1, 'notify_incident_reported' => 1]);
+        foreach (Report::KINDS as $kind) {
+            $report = $this->send($kind);
+            $said = json_encode($this->sent[count($this->sent) - 1], JSON_UNESCAPED_SLASHES);
+            $this->assertStringContainsString(route('hr-manager.reports.show', $report->id), $said);
+            $this->assertStringNotContainsString('my-corp', $said);
+        }
+    }
+
     public function test_a_subject_can_neither_ping_nor_pose_as_a_link(): void
     {
         $this->send(Report::KIND_ISSUE, ['subject' => '@everyone <@&123> [free isk](https://bad.example)']);

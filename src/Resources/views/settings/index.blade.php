@@ -1743,40 +1743,46 @@
                         <i class="fas fa-home" style="color: var(--hr-primary-start);"></i>
                         {{ trans('hr-manager::settings.my_corp_heading') }}
                     </h4>
-                    <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_intro') }}</p>
+                    <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_intro', ['days' => \HrManager\Services\VoteValueService::ALT_DAYS]) }}</p>
 
-                    @if(empty($memberFigures))
+                    @if($myCorp['listed'] === [] && $myCorp['in_use'] === [] && $myCorp['others'] === [])
                         <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_no_corps') }}</p>
                     @else
-                        <form method="POST" action="{{ route('hr-manager.settings.update') }}">
+                        <form method="POST" action="{{ route('hr-manager.settings.update') }}" id="myCorpForm">
                             @csrf
                             <input type="hidden" name="my_corp_form" value="1">
-                            @foreach($memberFigures as $corpId => $corp)
-                                <h5 class="mt-3" style="color: var(--hr-text-white);">{{ $corp['name'] }}</h5>
-                                <div class="form-row">
-                                    <div class="form-group col-md-5">
-                                        <label for="corp-figures-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_figures') }}</label>
-                                        <select class="form-control" id="corp-figures-{{ $corpId }}" name="corp_figures[{{ $corpId }}]">
-                                            @foreach(\HrManager\Services\CorpFiguresService::LEVELS as $level)
-                                                <option value="{{ $level }}" {{ $corp['level'] === $level ? 'selected' : '' }}>{{ trans('hr-manager::settings.my_corp_level_' . $level) }}</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                    <div class="form-group col-md-3">
-                                        <label for="alt-days-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_alt_days') }}</label>
-                                        <input type="number" class="form-control" id="alt-days-{{ $corpId }}" name="survey_alt_days[{{ $corpId }}]"
-                                               min="0" max="{{ \HrManager\Services\VoteValueService::ALT_DAYS_TO }}" value="{{ \HrManager\Services\VoteValueService::altDays($corpId) }}">
-                                    </div>
-                                    <div class="form-group col-md-4">
-                                        <label for="alt-requests-{{ $corpId }}">{{ trans('hr-manager::settings.my_corp_alt_requests') }}</label>
-                                        @php $wantsRequests = \HrManager\Services\AltJoinService::expected($corpId); @endphp
-                                        <select class="form-control" id="alt-requests-{{ $corpId }}" name="alt_request_expected[{{ $corpId }}]">
-                                            <option value="1" {{ $wantsRequests ? 'selected' : '' }}>{{ trans('hr-manager::settings.my_corp_alt_requests_on') }}</option>
-                                            <option value="0" {{ $wantsRequests ? '' : 'selected' }}>{{ trans('hr-manager::settings.my_corp_alt_requests_off') }}</option>
-                                        </select>
-                                    </div>
+
+                            <div id="myCorpRows">
+                                @foreach($myCorp['listed'] as $corpId => $corp)
+                                    @include('hr-manager::settings.partials._my_corp_row', ['mcId' => $corpId, 'mcRow' => $corp, 'mcNew' => false])
+                                @endforeach
+                            </div>
+                            <p id="myCorpNone" style="color: var(--hr-text-muted); {{ $myCorp['listed'] === [] ? '' : 'display: none;' }}">
+                                <i class="fas fa-info-circle"></i> {{ trans('hr-manager::settings.my_corp_none') }}
+                            </p>
+
+                            <div class="form-group" style="max-width: 520px;">
+                                <label for="myCorpPick">{{ trans('hr-manager::settings.my_corp_add') }}</label>
+                                <div class="d-flex" style="gap: 8px;">
+                                    {{-- One that is listed stays in here switched off, so taking it off the page gives it back. --}}
+                                    <select id="myCorpPick" class="form-control" autocomplete="off">
+                                        <option value="">{{ trans('hr-manager::settings.my_corp_add_pick') }}</option>
+                                        @foreach(['in_use', 'others'] as $group)
+                                            @continue($myCorp[$group] === [])
+                                            <optgroup label="{{ trans('hr-manager::settings.my_corp_add_' . $group) }}">
+                                                @foreach($myCorp[$group] as $corpId => $corpName)
+                                                    <option value="{{ $corpId }}" {{ isset($myCorp['listed'][$corpId]) ? 'disabled hidden' : '' }}>{{ $corpName }}</option>
+                                                @endforeach
+                                            </optgroup>
+                                        @endforeach
+                                    </select>
+                                    <button type="button" class="btn btn-hr-secondary btn-icon" id="myCorpAdd" style="white-space: nowrap;">
+                                        <i class="fas fa-plus"></i> {{ trans('hr-manager::settings.my_corp_add_button') }}
+                                    </button>
                                 </div>
-                            @endforeach
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.my_corp_add_help') }}</small>
+                            </div>
+
                             <ul style="color: var(--hr-text-muted); padding-left: 18px;">
                                 <li><small>{{ trans('hr-manager::settings.my_corp_note') }}</small></li>
                                 <li><small>{{ trans('hr-manager::settings.my_corp_alt_days_note', ['months' => \HrManager\Services\VoteValueService::NEW_FOR_MONTHS]) }}</small></li>
@@ -1786,6 +1792,69 @@
                                 <i class="fas fa-save"></i> {{ trans('hr-manager::settings.save_settings') }}
                             </button>
                         </form>
+
+                        <template id="myCorpBlank">
+                            @include('hr-manager::settings.partials._my_corp_row', ['mcId' => '__CORP__', 'mcNew' => true, 'mcRow' => [
+                                'name'         => '',
+                                'level'        => \HrManager\Services\CorpFiguresService::DEFAULT,
+                                'alt_days'     => \HrManager\Services\VoteValueService::ALT_DAYS,
+                                'alt_requests' => true,
+                            ]])
+                        </template>
+                        <script>
+                        (function () {
+                            var form = document.getElementById('myCorpForm');
+                            var rows = document.getElementById('myCorpRows');
+                            var none = document.getElementById('myCorpNone');
+                            var pick = document.getElementById('myCorpPick');
+                            var blank = document.getElementById('myCorpBlank');
+
+                            function option(id) { return pick.querySelector('option[value="' + id + '"]'); }
+                            function offer(id, on) {
+                                var one = option(id);
+                                if (one) { one.disabled = !on; one.hidden = !on; }
+                            }
+                            function count() { none.style.display = rows.children.length ? 'none' : ''; }
+
+                            document.getElementById('myCorpAdd').addEventListener('click', function () {
+                                var id = pick.value;
+                                if (!id) { pick.focus(); return; }
+
+                                // Taken off and put back before saving: it is not to go any more.
+                                var going = form.querySelector('input[name="my_corp_removed[]"][value="' + id + '"]');
+                                if (going) { going.remove(); }
+
+                                var holder = document.createElement('div');
+                                holder.innerHTML = blank.innerHTML.replace(/__CORP__/g, id);
+                                var row = holder.querySelector('.hr-my-corp-row');
+                                row.querySelector('[data-mc="name"]').textContent = option(id).textContent;
+                                rows.appendChild(row);
+                                offer(id, false);
+                                pick.value = '';
+                                count();
+                                row.querySelector('select').focus();
+                            });
+
+                            rows.addEventListener('click', function (e) {
+                                var button = e.target.closest('[data-mc="remove"]');
+                                if (!button) { return; }
+                                var row = button.closest('.hr-my-corp-row');
+                                var id = row.getAttribute('data-corp');
+
+                                // Never saved, so there is nothing to take back.
+                                if (!row.querySelector('input[name="my_corp_added[]"]')) {
+                                    var going = document.createElement('input');
+                                    going.type = 'hidden';
+                                    going.name = 'my_corp_removed[]';
+                                    going.value = id;
+                                    form.appendChild(going);
+                                }
+                                row.remove();
+                                offer(id, true);
+                                count();
+                            });
+                        })();
+                        </script>
                     @endif
                 </div>
 

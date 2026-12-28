@@ -45,7 +45,7 @@ class VoteValueService
     /** Days an alt needs in the corporation to count, unless an admin picks another number. */
     public const ALT_DAYS = 30;
     public const ALT_DAYS_TO = 365;
-    private const ALT_DAYS_SETTING = 'survey_alt_days_';
+    public const ALT_DAYS_SETTING = 'survey_alt_days_';
 
     /** What a survey may set as its highest. */
     public const HIGHEST_FROM = 2;
@@ -96,17 +96,6 @@ class VoteValueService
     public static function altDays(int $corporationId): int
     {
         return min(self::ALT_DAYS_TO, max(0, (int) Setting::getValue(self::ALT_DAYS_SETTING . $corporationId, self::ALT_DAYS)));
-    }
-
-    /** Keep the days picked, for the corporations given and nothing else. Whatever is no whole number in range is left as it was. */
-    public static function saveAltDays(array $picked, array $corporationIds): void
-    {
-        foreach ($corporationIds as $corporationId) {
-            $days = $picked[$corporationId] ?? null;
-            if (is_scalar($days) && ctype_digit((string) $days) && (int) $days <= self::ALT_DAYS_TO && (int) $days !== self::altDays($corporationId)) {
-                Setting::setValue(self::ALT_DAYS_SETTING . $corporationId, (int) $days, 'integer', 'Days in the corporation before an alt adds to a vote');
-            }
-        }
     }
 
     /**

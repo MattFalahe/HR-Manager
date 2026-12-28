@@ -2,6 +2,21 @@
 
 All notable changes to HR Manager will be documented in this file.
 
+## [1.1.1] - 2026-12-28 - Year in Review: Small Fixes
+
+**Compatibility: backwards compatible.** No migrations, and everything you picked in 1.1.0 is kept.
+
+### Settings
+
+- **My Corp lists only the corporations you set up.** It had three fields for every corporation SeAT has a member list for, so on a server that hosts a few alliances it went on for hundreds of fields. Now you add the ones that need something else than the defaults, and the ones you use HR for come first in the list to pick from.
+- **Back to the defaults** on a corporation takes it off the page again.
+- A corporation where you had changed something in 1.1.0 is listed with what you picked. The others keep going by the defaults, as they did.
+- Help and the README list these choices, what each starts on and what else it can be.
+
+### Reports
+
+- **The link in a Discord message about a report always opens HR's own page.** If you handle reports and sent that one yourself, it took you to My Corp without a word. Now you land on the list of reports, with a line that says it is yours and somebody else handles it, and a link to your side of it.
+
 ## [1.1.0] - 2026-12-27 - Year in Review
 
 **Compatibility: backwards compatible.** New tables, and new columns on the webhook and ISK transfer flag tables; nothing already recorded is changed. The migrations only go forward. My Corp needs the new `hr-manager.member` permission, so nobody sees it until you give that to a role. Directors can run surveys straight away; `hr-manager.surveys` is for handing that to somebody who is not one. Reports need `hr-manager.issues`, `hr-manager.technical` and `hr-manager.incidents`, and blacklist proposals `hr-manager.blacklist`, which nobody but admins has until you give them out. **Diagnostics now opens for SeAT admins only**, not for the HR admin permission.

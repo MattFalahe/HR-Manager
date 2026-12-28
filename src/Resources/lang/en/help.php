@@ -74,7 +74,7 @@ return [
     'performance_watch_pages' => '<strong>The pages you use most</strong>, at a quiet hour and at a busy one, compared with how they were before.',
     'performance_watch_back' => 'If the server gets into trouble or nothing gets better, go a step lower or take the lines out again, and start SeAT once more. Your data is the same either way.',
 
-    'new_badge'          => 'New in 1.1.0',
+    'new_badge'          => 'New in 1.1.1',
 
     'permissions'        => 'Permissions',
     'commands'           => 'Commands',

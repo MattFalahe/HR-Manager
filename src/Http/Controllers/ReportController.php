@@ -59,8 +59,12 @@ class ReportController extends Controller
     public function show(int $id, ReportService $service, MemberAreaService $area, TimelineService $history)
     {
         $report = $this->report($id);
+        // What the handlers wrote about it is not for the one who sent it. They
+        // stay on this side all the same: whoever follows the link in a Discord
+        // message would take their own My Corp page for a wrong link.
         if ($this->isOwn($report)) {
-            return redirect()->route('hr-manager.my-corp.report', $report->id);
+            return redirect()->route('hr-manager.reports.index', $report->isClosed() ? ['show' => 'closed'] : [])
+                ->with('own_report', ['id' => $report->id, 'subject' => $report->subject]);
         }
         $messages = $service->messagesForHandler($report, (int) auth()->id());
         $timeline = $service->history($report);

@@ -30,6 +30,8 @@ return [
     'only_note_technical' => 'You handle technical issues. Other issues and HR incidents each have a permission of their own.',
     'only_note_incident' => 'You handle HR incidents. Issues and technical issues each have a permission of their own.',
     'your_own'     => 'Yours, so somebody else handles it',
+    'own_notice'   => 'You sent ":subject" yourself, so somebody else handles it and you don\'t see what they write about it here.',
+    'own_open'     => 'Open it on My Corp',
     'waiting'      => '{1} One report from a member is waiting for an answer.|[2,*] :n reports from members are waiting for an answer.',
     'open_list'    => 'Open reports',
 

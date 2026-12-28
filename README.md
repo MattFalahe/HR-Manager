@@ -214,7 +214,17 @@ A member asks from the Characters tab for one of their own alts to be invited. R
 
 Send the invite in EVE and mark it here, and My Corp tells the member to accept it, or decline with a reason. An invite that was sent can no longer be declined. The request closes by itself once SeAT shows the character in the corp, and then says when it joined. One webhook category, *Alt invites*, says who asks for which alt and then who sent the invite or declined it. It is off until you bind it.
 
-An alt that joins without all that is flagged: the *Member Joined* message says so, and it waits on Alt Invites until somebody puts on record who let it in. Settings → My Corp has a switch for each corporation.
+An alt that joins without all that is flagged: the *Member Joined* message says so, and it waits on Alt Invites until somebody puts on record who let it in. Add a corporation under Settings → My Corp to switch that off for it.
+
+### Choices for each corporation
+
+**Settings → My Corp** has three choices an HR admin can make for each corporation. It lists only the corporations somebody set up: add one when it needs something else than the defaults, and *Back to the defaults* takes it off again.
+
+| Choice | Default | Can be |
+|---|---|---|
+| What members see of the corporation's year | Kills and losses only | Nothing, or everything with the corp wallet, PvE ISK and mining |
+| Days until an alt adds to a weighted survey vote | 30 | 0 to 365 |
+| Alts joining without a request | Flagged | Say nothing about it |
 
 ### Reports
 

@@ -3,7 +3,6 @@
 namespace HrManager\Services;
 
 use HrManager\Models\Setting;
-use Illuminate\Support\Facades\Log;
 
 /**
  * How much of a corporation's own year its members get to see.
@@ -27,49 +26,13 @@ class CorpFiguresService
     /** A corporation shows its ISK only once somebody has decided it should. */
     public const DEFAULT = self::FIGHTS;
 
-    private const SETTING_PREFIX = 'corp_figures_for_members_';
+    public const SETTING_PREFIX = 'corp_figures_for_members_';
 
     public function level(int $corporationId): string
     {
         $level = Setting::getValue(self::SETTING_PREFIX . $corporationId, self::DEFAULT);
 
         return in_array($level, self::LEVELS, true) ? $level : self::DEFAULT;
-    }
-
-    /**
-     * Every corporation HR looks after, with what its members see.
-     *
-     * @return array<int, array{name: string, level: string}>
-     */
-    public function choices(): array
-    {
-        try {
-            $ids = array_map('intval', app(MembershipChangeService::class)->monitoredCorporations());
-            $names = app(MemberAreaService::class)->corporationNames($ids);
-        } catch (\Throwable $e) {
-            Log::warning('[HR Manager] corporations for the My Corp settings failed: ' . $e->getMessage());
-
-            return [];
-        }
-
-        $out = [];
-        foreach ($ids as $id) {
-            $out[$id] = ['name' => $names[$id] ?? ('#' . $id), 'level' => $this->level($id)];
-        }
-        uasort($out, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
-
-        return $out;
-    }
-
-    /** Keep what was picked, for corporations HR looks after and nothing else. */
-    public function save(array $picked): void
-    {
-        foreach ($this->choices() as $corporationId => $now) {
-            $level = $picked[$corporationId] ?? null;
-            if ($level !== $now['level'] && in_array($level, self::LEVELS, true)) {
-                Setting::setValue(self::SETTING_PREFIX . $corporationId, $level, 'string', 'What members see of the corporation\'s year');
-            }
-        }
     }
 
     /** The figures as this person may see them: whoever has Corp Year sees them all. */

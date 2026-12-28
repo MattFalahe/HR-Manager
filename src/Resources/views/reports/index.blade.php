@@ -44,6 +44,14 @@
             </form>
         </div>
         <div class="card-body">
+            @if(is_array(session('own_report')))
+                <div class="alert" style="background: rgba(102,126,234,0.08); border: 1px solid rgba(102,126,234,0.3); color: var(--hr-text-light);">
+                    <i class="fas fa-info-circle"></i> {{ trans('hr-manager::reports.own_notice', ['subject' => session('own_report')['subject']]) }}
+                    @can('hr-manager.member')
+                        <a href="{{ route('hr-manager.my-corp.report', session('own_report')['id']) }}">{{ trans('hr-manager::reports.own_open') }}</a>
+                    @endcan
+                </div>
+            @endif
             @if($reports->isEmpty())
                 <p class="mb-0">{{ trans('hr-manager::reports.none') }}</p>
             @else
@@ -60,10 +68,11 @@
                         </thead>
                         <tbody>
                             @foreach($reports as $report)
+                                @php $own = $report->user_id === $ownId && auth()->user()->can('hr-manager.member'); @endphp
                                 <tr>
                                     <td>
                                         <i class="fas {{ ['incident' => 'fa-user-shield text-danger', 'technical' => 'fa-headset text-primary'][$report->kind] ?? 'fa-wrench text-info' }}" title="{{ trans('hr-manager::reports.kind_' . $report->kind) }}"></i>
-                                        <a href="{{ route('hr-manager.reports.show', $report->id) }}">{{ $report->subject }}</a>
+                                        <a href="{{ route($own ? 'hr-manager.my-corp.report' : 'hr-manager.reports.show', $report->id) }}">{{ $report->subject }}</a>
                                         <small class="text-muted d-block">{{ trans('hr-manager::reports.kind_' . $report->kind) }}</small>
                                     </td>
                                     <td>{{ $names[$report->character_id] ?? ('User #' . $report->user_id) }}</td>

@@ -384,10 +384,10 @@ class SettingsController extends Controller
             \Illuminate\Support\Facades\Log::warning('[HR Manager] activity tracking settings could not load: ' . $e->getMessage());
         }
 
-        $memberFigures = app(\HrManager\Services\CorpFiguresService::class)->choices();
+        $myCorp = app(\HrManager\Services\MyCorpSettingsService::class)->page();
 
         return view('hr-manager::settings.index', compact(
-            'memberFigures',
+            'myCorp',
             'activityTracking',
             'settings', 'webhooks', 'corporations',
             'discordRoles', 'discordRolesProvider', 'discordRoleMap',
@@ -504,6 +504,9 @@ class SettingsController extends Controller
             'survey_alt_days'                   => 'nullable|array',
             'survey_alt_days.*'                 => 'nullable|integer|min:0|max:' . \HrManager\Services\VoteValueService::ALT_DAYS_TO,
             'alt_request_expected'              => 'nullable|array',
+            // Corporations added to that tab, and those back to the defaults
+            'my_corp_added'                     => 'nullable|array',
+            'my_corp_removed'                   => 'nullable|array',
             // Recruitment SSO scope profile (free string; self-heals to
             // default if it names a profile that no longer exists)
             'recruitment_sso_profile'           => 'nullable|string|max:255',
@@ -990,11 +993,13 @@ class SettingsController extends Controller
         }
 
         if ($request->has('my_corp_form')) {
-            $figures = app(\HrManager\Services\CorpFiguresService::class);
-            $figures->save((array) $request->input('corp_figures', []));
-            $looksAfter = array_keys($figures->choices());
-            \HrManager\Services\VoteValueService::saveAltDays((array) $request->input('survey_alt_days', []), $looksAfter);
-            \HrManager\Services\AltJoinService::saveExpected((array) $request->input('alt_request_expected', []), $looksAfter);
+            app(\HrManager\Services\MyCorpSettingsService::class)->save(
+                (array) $request->input('corp_figures', []),
+                (array) $request->input('survey_alt_days', []),
+                (array) $request->input('alt_request_expected', []),
+                (array) $request->input('my_corp_added', []),
+                (array) $request->input('my_corp_removed', [])
+            );
         }
 
         $tab = match (true) {

@@ -422,7 +422,6 @@
                         <li class="nav-item">
                             <a href="#" class="nav-link" data-section="my-corp">
                                 <i class="fas fa-id-badge"></i> {{ trans('hr-manager::help.my_corp') }}
-                                <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -493,7 +492,7 @@
                    2. Version Status
                    3. Welcome to HR Manager
                    4. What's New in v1.1
-                   5. Recent changes, once there is an update after it
+                   5. In this update, what the latest update of v1.1 changed
                    6. Two Faces (brand hero)
                    7. What is HR Manager?
                    8. Key Features
@@ -600,9 +599,8 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 {{-- 4. What's New in v1.1 is the picture of the whole version and
-                     never names a point release. The first update after it opens
-                     a Recent changes box under it; the changelog keeps the full
-                     record. --}}
+                     never names a point release. The box under it does, and the
+                     changelog keeps the full record. --}}
                 <div class="whats-new-box">
                     <h4>
                         <span><i class="fas fa-id-badge"></i> What's New in v1.1</span>
@@ -690,6 +688,25 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     @endcan
 
                     <p class="whats-new-more"><a href="https://github.com/MattFalahe/HR-Manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener">The changelog</a> has the complete record.</p>
+                </div>
+
+                {{-- 5. What the latest update of v1.1 changed that shows on screen.
+                     Earlier updates of v1.1 fold away inside it, until the next
+                     What's New is written. --}}
+                <div class="recent-changes-box">
+                    <h4>
+                        <span><i class="fas fa-history"></i> In this update (1.1.1)</span>
+                        <span class="recent-changes-tag">Small Fixes</span>
+                    </h4>
+                    <p>
+                        The changes in this release you will notice without going looking.
+                        <a href="https://github.com/MattFalahe/HR-Manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener">The changelog</a>
+                        has the complete record.
+                    </p>
+                    <ul>
+                        <li><strong>Settings &rarr; My Corp is short now.</strong> It lists only the corporations you set up. Add one when it needs something else than the defaults, and <em>Back to the defaults</em> takes it off again. What you picked before is kept. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
+                        <li><strong>Open the report</strong>, the link in Discord messages, always opens HR's page now. It took you to My Corp when you had sent the report yourself.</li>
+                    </ul>
                 </div>
 
                 {{-- 6. Two Faces — brand hero. Gradient frame, side-by-side
@@ -877,7 +894,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li>
                             <strong>Set the member token requirement</strong> (optional)<br>
                             Same screen, <strong>Member token requirement</strong>: pick a profile every existing member's token is graded against — <em>Token OK / Missing scopes / Token lost / Never linked</em> — surfaced on the Members roster and a Corp Health coverage card. Leave it as <em>None</em> to only check that a token exists at all.<br>
-                            <strong>Keep the requirement small.</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span> Make an SSO profile in SeAT with only the scopes you can't do without, and pick that one. Otherwise everybody who logged in before a plugin added a scope to your login profile counts as missing scopes. Don't make the small one the default in SeAT, because then members log in with fewer scopes. Tick your full profile and any others under <strong>Also track, without requiring them</strong>: Corp Health and the weekly digest say how many members cover each and which scopes are missed most, and mark the ones a plugin added.
+                            <strong>Keep the requirement small.</strong> Make an SSO profile in SeAT with only the scopes you can't do without, and pick that one. Otherwise everybody who logged in before a plugin added a scope to your login profile counts as missing scopes. Don't make the small one the default in SeAT, because then members log in with fewer scopes. Tick your full profile and any others under <strong>Also track, without requiring them</strong>: Corp Health and the weekly digest say how many members cover each and which scopes are missed most, and mark the ones a plugin added.
                         </li>
                         <li>
                             <strong>{{ trans('hr-manager::help.step_template_title') }}</strong><br>
@@ -1131,7 +1148,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     </h4>
                     <p>{!! trans('hr-manager::help.feat_w_altclaims_body') !!}</p>
 
-                    <h4>Proposals <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <h4>Proposals</h4>
                     <p>Adding to the blacklist takes a director. A recruiter can propose somebody instead, on the <strong>Proposals</strong> tab, or with <strong>Propose for the blacklist</strong> on the blacklist, a dossier, an intel page or an application.</p>
                     <ul>
                         <li><strong>One player or several</strong>: a main with the alts the recruiter knows about, or a list of characters who have nothing to do with each other, fifty at most. Names or character IDs both work, for somebody who was never in SeAT too. Every proposal says why, and suggests a severity and a corporation.</li>
@@ -1557,7 +1574,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 {{-- ISK transfer flags --}}
                 <div class="help-card">
                     <h3>
-                        <i class="fas fa-user-secret"></i> ISK transfer flags <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                        <i class="fas fa-user-secret"></i> ISK transfer flags
                     </h3>
                     <p>Once standings are set up, HR can watch for <strong>direct ISK transfers</strong> between your members and hostile entities. Off by default; the switch is on the <strong>Standings</strong> tab.</p>
 
@@ -1599,7 +1616,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 {{-- Forbidden ship contracts --}}
                 <div class="help-card">
                     <h3>
-                        <i class="fas fa-file-signature"></i> Forbidden ship contracts <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                        <i class="fas fa-file-signature"></i> Forbidden ship contracts
                     </h3>
                     <p>If your corp or alliance does not let members sell capital ships, HR can watch their contracts for them. Off by default; the switch is on the <strong>Standings</strong> tab, under the ISK transfer flags.</p>
 
@@ -1978,7 +1995,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h3><i class="fas fa-user-clock"></i> {{ trans('hr-manager::former.title') }}</h3>
                     <p>Everybody who used to be in your corporations, one row per person with their characters inside it. Directors find it in the menu next to Members and Players.</p>
                     <ul>
-                        <li><strong>The corp picker</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span> opens on the corps you use HR for: those with a recruitment page, a webhook, or somebody put on leave or up for purge. Leavers are recorded for every corp SeAT has a member list for, and those are in the picker too, along with <em>All corps</em>. The page lists the 500 people who left last and says so when there are more; a search goes through all of them in the corps you picked.</li>
+                        <li><strong>The corp picker</strong> opens on the corps you use HR for: those with a recruitment page, a webhook, or somebody put on leave or up for purge. Leavers are recorded for every corp SeAT has a member list for, and those are in the picker too, along with <em>All corps</em>. The page lists the 500 people who left last and says so when there are more; a search goes through all of them in the corps you picked.</li>
                         <li><strong>Kept as it was on the day they left.</strong> Leavers often take their ESI key back on the way out, so the record is taken then and never worked out again: how long they were in, where they went, whether they left or were purged, their tier and status, and what they paid into the corp wallet and mined while they were there. It says so when the key was already gone.</li>
                         <li><strong>Somebody who comes back</strong> drops off the page and shows under Members and Players again. The old record stays, so a third stint has three of them.</li>
                         <li><strong>Notes and intel</strong> about them are on the same page.</li>
@@ -1993,7 +2010,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                  ============================================================ --}}
             <div id="my-corp" class="help-section">
                 <div class="help-card">
-                    <h3><i class="fas fa-id-badge"></i> My Corp <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-id-badge"></i> My Corp</h3>
                     <p>The one page in HR that is for every member rather than the people running the corp. It needs the <strong>Member</strong> permission, which is separate from View because some servers give View to people who are not members. Give it to every member role, directors included. It only ever shows somebody their own account: nothing HR keeps about people, notes, flags, categories or intel, reaches it.</p>
                     <ul>
                         <li><strong>Overview</strong>, the tab it opens on: a survey they have not answered, an answer from HR to a report or an alt invite and any character in the corp whose key stopped working, then the message from HR, then their year so far. The page shows one corporation at a time, so somebody with characters in two also sees here that a survey or an answer waits in the other one, with a button to go there. It is the same page for directors: what they put on it is set under HR Manager &rarr; My Corp Page.</li>
@@ -2017,7 +2034,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-chart-bar"></i> Corp Year <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-chart-bar"></i> Corp Year</h3>
                     <p>Under <strong>HR Manager &rarr; Corp Year</strong>, for directors: what one corporation did in a year. Ships killed and lost, ISK in and out of the wallet with what most of it was for, PvE ISK, mining, and how many people were active. Nobody is named on it.</p>
                     <ul>
                         <li><strong>People who aren't signed in to SeAT count too.</strong> What they mined at refineries comes from SeAT's own records, and what they ratted from Ratting Manager 1.0.2 and Manager Core. Without those two, PvE ISK is only that of members signed in to SeAT. Active people are always members signed in to SeAT.</li>
@@ -2029,34 +2046,34 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-poll"></i> Surveys <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-poll"></i> Surveys</h3>
                     <p>Made under <strong>HR Manager &rarr; Surveys</strong>, for one corporation at a time, by directors and by anybody with the <strong>Surveys</strong> permission. Members see an open one first on My Corp until they have answered it.</p>
                     <ul>
                         <li><strong>Year in Review</strong> is one click: what they did this year, what to keep and change, their goals and whether they met them, a project they would lead, the focus for next year and their most memorable moment. Every question can be changed before it opens. Or start from a blank survey.</li>
                         <li><strong>Questions</strong>: headings, tick any, pick one, 1 to 5, short and long answers.</li>
                         <li><strong>Anonymous or named</strong>, chosen per survey. An anonymous answer is stored with no user, no character and no time, and who answered is kept apart from what they said. While the survey is open HR keeps a scrambled link to each anonymous answer, so that it can delete the answers of anybody who leaves before it closes. Closing erases every link, and after that nobody can match the two, directors and admins included. Until then only somebody with full access to the server could, and the page tells members so. A database backup made while the survey was open still holds the links. An anonymous answer cannot be changed once sent. Named answers can be changed until the survey closes.</li>
-                        <li><strong>Vote value</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>, chosen per survey and locked once it opens:
+                        <li><strong>Vote value</strong>, chosen per survey and locked once it opens:
                             <ul>
                                 <li><em>Everybody counts the same</em>: one person, one vote. Every survey starts like this.</li>
                                 <li><em>By characters in the corporation</em>: somebody with four characters in the corp counts for four. You can set the most one person counts for.</li>
                                 <li><em>By contribution to the corporation</em>: what reached the corp from each person in the last six months, divided by their characters in the corp and compared with the corp's average. Average counts for 1, the lowest is 0.5 and the most is 3 unless you set another. An idle alt lowers it. It goes by the corp's cut of their ratting, mining tax paid, mining ops joined, and fleets called or planned. Each of those weighs the same, and one that nobody has anything in is left out. It can only be picked with a plugin that measures one of them, see <a href="#plugins" data-goto="plugins">Plugins &amp; Ecosystem</a>.</li>
                             </ul>
-                            <strong>Alts need time in the corp.</strong> For the last two, an alt adds to somebody's vote only if it had been in the corporation for 30 days when the survey opened. Mains always count, also on their first day. An HR admin sets the days for each corporation under <strong>Settings &rarr; My Corp</strong>, and a survey keeps the number it opened with. An alt that leaves before the survey closes stops counting. Nobody goes below one vote by characters. By contribution, somebody in the corp for less than 3 months counts as average at least.<br>
+                            <strong>Alts need time in the corp.</strong> For the last two, an alt adds to somebody's vote only if it had been in the corporation for 30 days when the survey opened. Mains always count, also on their first day. An HR admin can add a corporation under <strong>Settings &rarr; My Corp</strong> and set other days for it, and a survey keeps the number it opened with. An alt that leaves before the survey closes stops counting. Nobody goes below one vote by characters. By contribution, somebody in the corp for less than 3 months counts as average at least.<br>
                             The bars and percentages on the results then go by votes, with the number of people beside them. A member reads how votes count, and what theirs counts for, before they answer. What each vote is worth is settled when the survey closes. On an anonymous survey the result by votes only shows once it has closed, and no vote value is stored with an answer. Somebody whose vote counts for much more than the others can still be recognised by it in a small corp, and the page tells members so.</li>
-                        <li><strong>New members</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>: the results of a named survey mark everybody who had been in the corp for less than 3 months when it opened, and so does the CSV. Their answers count like anybody's. Somebody who left and came back isn't new. An anonymous survey never says it, open or closed.</li>
+                        <li><strong>New members</strong>: the results of a named survey mark everybody who had been in the corp for less than 3 months when it opened, and so does the CSV. Their answers count like anybody's. Somebody who left and came back isn't new. An anonymous survey never says it, open or closed.</li>
                         <li><strong>People who leave</strong>: only the answers of people still in the corp when the survey closes count. Anonymous ones from somebody who left are deleted as it closes, and the results say how many. Named ones are listed under the results, not counted, with a link to the person's Former Members record. One alt still in the corp is still in, and coming back before it closes counts again.</li>
                         <li><strong>Locked once it opens</strong>: the questions, the anonymous setting, the title and the intro. Only the close date can still move, and whether members see how it came out. To fix a mistake, press <strong>Copy as a new draft</strong>, close the open one and delete it.</li>
                         <li><strong>Deleting</strong>: a draft at any time, an open survey only after closing it. A closed one goes with every answer to it, so once it has any, only a director or an admin can delete it. The window that asks if you are sure has the CSV download in it, and so does the survey's row in the list.</li>
                         <li><strong>What happened</strong>, under the editor and the results: who made it, what they changed, when it was set to open, opened, had its close date moved, closed or was downloaded, and by whom. It never says who answered.</li>
                         <li><strong>Dates</strong>, in EVE time: set an open date and save, and the survey opens by itself at that minute. Without one it stays a draft until you press <strong>Open now</strong>. The top of the editor always says which of the two it is, and why if a date is not going to open it. <code>hr-manager:surveys</code> sends the announcement within ten minutes of the open date, and closes the survey after its close date.</li>
-                        <li><strong>The year above it</strong>: each member's own, with where they stand, and the corp's beside it. Under <strong>Settings &rarr; My Corp</strong> an HR admin picks for each corporation what its members see of that: <em>Nothing</em>, <em>Kills and losses only</em>, which is what it starts on, or <em>Everything</em>, with ISK in and out of the corp wallet (moves between your own divisions left out), PvE ISK and mining. The choice counts for old surveys too. Directors always see all of it on the results, with a line that says how much of it members get. Somebody with only the Surveys permission sees what the members do. The corp's figures are frozen when the survey closes.</li>
+                        <li><strong>The year above it</strong>: each member's own, with where they stand, and the corp's beside it. Members see <em>Kills and losses only</em>, until an HR admin adds the corporation under <strong>Settings &rarr; My Corp</strong> and picks <em>Nothing</em> or <em>Everything</em>, with ISK in and out of the corp wallet (moves between your own divisions left out), PvE ISK and mining. The choice counts for old surveys too. Directors always see all of it on the results, with a line that says how much of it members get. Somebody with only the Surveys permission sees what the members do. The corp's figures are frozen when the survey closes.</li>
                         <li><strong>Results</strong>: turnout against everybody in the corp with a SeAT account, a bar per choice, rating averages, every written answer and a CSV download. They are live while the survey is open, and the page refreshes every minute. An anonymous survey shows its counts live, and the written answers and the CSV once it has closed. Somebody watching closely could still work out what one person ticked, by looking before and after they answer, or before and after the survey closes. You can let members see the tick-box counts once it closes.</li>
                         <li><strong>Webhooks</strong>: <em>Survey opened</em> for a channel members read, <em>Survey closed</em> for directors. Both off until you bind them under Settings &rarr; Notifications.</li>
                     </ul>
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-user-friends"></i> Squads <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-user-friends"></i> Squads</h3>
                     <p>Open <strong>HR Manager &rarr; My Corp Page</strong> as a director and tick the squads your members should see. The explanation next to each is optional; without one, members see the start of the description the squad has in SeAT.</p>
                     <ul>
                         <li><strong>Applying</strong> goes through SeAT's own squad pages, so its rules, its moderators and the roles a squad gives work as always. HR Manager only keeps which squads to show and why.</li>
@@ -2067,27 +2084,27 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-user-plus"></i> Alt invites <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-user-plus"></i> Alt invites</h3>
                     <p>A member asks from the Characters tab on My Corp for one of their own alts to be invited. Requests go to <strong>HR Manager &rarr; Alt Invites</strong>, apart from applications, and recruiters, personnel, directors and admins can handle them for the corporations they can see in SeAT.</p>
                     <ul>
                         <li><strong>What can be asked for</strong>: a character on their own account, with a working key, that is not in the corp. One open request per character, ten a day per member.</li>
                         <li><strong>What you see</strong>: whose alt it is, the note they left, the corporation it is in now and whether its key works. There is a warning when anybody on the account is on the blacklist, and when nobody on it is in the corp any more.</li>
                         <li><strong>Answering.</strong> HR Manager cannot send the invite itself, because EVE gives tools like SeAT no way to. Send it in the game, then press <strong>Invite sent</strong>, and My Corp tells the member to accept it. Or press <strong>Decline</strong>. A message is optional with either, and a declined one can still be turned into an invite. Once the invite is sent there is nothing left to answer, and the list says who sent it and when.</li>
                         <li><strong>Closing</strong> happens by itself once SeAT shows the character in the corp, an hour or so after it joined. The member can withdraw a request until then. Pick <strong>Closed</strong> at the top of the list to see when each alt joined. That is EVE's own time. While SeAT does not have it yet, the list says by when the alt was in.</li>
-                        <li><strong>Joined without a request</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>: an alt with no invite marked as sent here, and no accepted application of its own. It is fine for it to be in, but nobody knows who let it in. The <em>Member Joined</em> message says so, and the alt waits at the top of this page until somebody presses <strong>I invited it</strong> or writes down who did. Marking its request as sent afterwards does the same. An HR admin can switch this off for a corporation under <strong>Settings &rarr; My Corp</strong>. It never counts as joined without an application, which is the security flag.</li>
+                        <li><strong>Joined without a request</strong>: an alt with no invite marked as sent here, and no accepted application of its own. It is fine for it to be in, but nobody knows who let it in. The <em>Member Joined</em> message says so, and the alt waits at the top of this page until somebody presses <strong>I invited it</strong> or writes down who did. Marking its request as sent afterwards does the same. An HR admin can switch this off for a corporation by adding it under <strong>Settings &rarr; My Corp</strong>. It never counts as joined without an application, which is the security flag.</li>
                         <li><strong>Webhook</strong>: <em>Alt invites</em> says which member wants which alt, and then who sent the invite. Off until you bind it under Settings &rarr; Notifications. When the alt joins, <em>Member Joined</em> names whoever sent the invite.</li>
                     </ul>
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-inbox"></i> Reports <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-inbox"></i> Reports</h3>
                     <p>A member sends a report from the Reports tab on My Corp, and HR answers it under <strong>HR Manager &rarr; Reports</strong>. The kind they pick decides who can read it:</p>
                     <ul>
                         <li><strong>Issue</strong>: something in the corp that is broken, missing or needs doing. For people with the <strong>Handle issues</strong> permission.</li>
                         <li><strong>Technical issue</strong>: they need help setting something up, or it doesn't work for them: SeAT, Discord, voice or the game. For people with the <strong>Handle technical issues</strong> permission.</li>
                         <li><strong>HR incident</strong>: how somebody behaved. For people with the <strong>Handle incidents</strong> permission. To everybody else it does not exist: not in the list, not in the count on the dashboard, and its number gives a page not found.</li>
                     </ul>
-                    <p>None of them comes with any other permission, not even Director, because an incident can be about anybody. HR and SeAT admins have all three. They are limited to the corporations you can see in SeAT. The member's name is on every report, and the form tells them so and who reads each kind. It sends anybody reporting one of the people who handle incidents to the CEO instead. Nobody handles a report they sent themselves.</p>
+                    <p>None of them comes with any other permission, not even Director, because an incident can be about anybody. HR and SeAT admins have all three. They are limited to the corporations you can see in SeAT. The member's name is on every report, and the form tells them so and who reads each kind. It sends anybody reporting one of the people who handle incidents to the CEO instead. Nobody handles a report they sent themselves: its link in Discord takes them to the list of reports, which says so.</p>
                     <ul>
                         <li><strong>Writing on it.</strong> Each time you choose who reads it: the member, everybody who handles this kind of report, or only you. An answer shows on the member's My Corp with your name on it, and a mark until they have opened it. They never see a note, nor that there is one. Answering a new report sets it to being looked at.</li>
                         <li><strong>Changing the status</strong>, forward or back, always takes a reason. The people who handle reports see it; the member only sees the new status.</li>
@@ -2099,6 +2116,17 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>The activity log</strong> keeps who opened or answered which report by its number, never the text.</li>
                         <li><strong>Deleting</strong> takes the report and everything said on it, for good. Admins only.</li>
                     </ul>
+                </div>
+
+                <div class="help-card">
+                    <h3><i class="fas fa-building"></i> Choices for each corporation <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>Three things on these pages can differ from corporation to corporation. An HR admin picks them under <strong>Settings &rarr; My Corp</strong>. That tab lists only the corporations somebody set up, and every other one goes by the defaults:</p>
+                    <ul>
+                        <li><strong>Members see of the corporation's year</strong>: kills and losses only. It can also be nothing at all, or everything, with the corp wallet, PvE ISK and mining.</li>
+                        <li><strong>Days until an alt counts</strong> on surveys where votes count by characters or by contribution: 30. Any number from 0 to 365 will do.</li>
+                        <li><strong>Alts joining without a request</strong>: they are flagged. You can switch that off.</li>
+                    </ul>
+                    <p>To pick something else for a corporation, choose it from the list and press <strong>Add</strong>. The ones you use HR for, with a recruitment page or a webhook for example, come first. <strong>Back to the defaults</strong> takes one off again. Both count once you save.</p>
                 </div>
             </div>
 
@@ -2182,7 +2210,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>{!! trans('hr-manager::help.handler_note_body') !!}</p>
 
                     <h4>
-                        <i class="fas fa-exchange-alt"></i> {{ trans('hr-manager::help.handler_status_title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>
+                        <i class="fas fa-exchange-alt"></i> {{ trans('hr-manager::help.handler_status_title') }}
                     </h4>
                     <p>{!! trans('hr-manager::help.handler_status_body') !!}</p>
 
@@ -2270,14 +2298,14 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         </thead>
                         <tbody>
                             <tr><td><span class="badge badge-secondary">View</span></td><td>{{ trans('hr-manager::help.perm_view_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Member</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_member_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Member</span></td><td>{{ trans('hr-manager::help.perm_member_desc') }}</td></tr>
                             <tr><td><span class="badge badge-info">Recruiter</span></td><td>{{ trans('hr-manager::help.perm_recruiter_desc') }}</td></tr>
                             <tr><td><span class="badge badge-primary">Personnel Manager</span></td><td>{{ trans('hr-manager::help.perm_personnel_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Surveys</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_surveys_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Handle issues</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_issues_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Handle technical issues</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_technical_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Handle incidents</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_incidents_desc') }}</td></tr>
-                            <tr><td><span class="badge badge-success">Approve blacklist proposals</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></td><td>{{ trans('hr-manager::help.perm_blacklist_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Surveys</span></td><td>{{ trans('hr-manager::help.perm_surveys_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Handle issues</span></td><td>{{ trans('hr-manager::help.perm_issues_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Handle technical issues</span></td><td>{{ trans('hr-manager::help.perm_technical_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Handle incidents</span></td><td>{{ trans('hr-manager::help.perm_incidents_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Approve blacklist proposals</span></td><td>{{ trans('hr-manager::help.perm_blacklist_desc') }}</td></tr>
                             <tr><td><span class="badge badge-warning">Director</span></td><td>{{ trans('hr-manager::help.perm_director_desc') }}</td></tr>
                             <tr><td><span class="badge badge-danger">Admin</span></td><td>{{ trans('hr-manager::help.perm_admin_desc') }}</td></tr>
                             @can('global.superuser')
@@ -2331,7 +2359,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>{{ trans('hr-manager::help.cmd_detect_membership') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--dry-run</code> report what would change without writing or notifying &nbsp;|&nbsp; <strong>Runs:</strong> every 30 minutes (first scan per corp seeds silently)</small></p>
 
-                    <h4><code>hr-manager:scan-contracts</code> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <h4><code>hr-manager:scan-contracts</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_scan_contracts') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> every 15 minutes (does nothing while the check is off)</small></p>
 
@@ -2391,11 +2419,11 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>{{ trans('hr-manager::help.cmd_poll_voice') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--sync</code> poll this minute's slice in the console instead of the queue, and print what Discord answered &nbsp;|&nbsp; <strong>Runs:</strong> every minute (no-op until voice tracking is on and SeAT Connector's Discord driver is configured)</small></p>
 
-                    <h4><code>hr-manager:member-stats</code> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <h4><code>hr-manager:member-stats</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_member_stats') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> <code>--full</code> look at finished months again too, after importing old killmails for example. It adds what SeAT has found since and never lowers a figure &middot; <code>--user=ID</code> only this SeAT user, now &middot; <code>--minutes=5</code> how long a run may keep starting accounts &middot; <code>--force</code> do accounts done in the last day too &nbsp;|&nbsp; <strong>Runs:</strong> hourly</small></p>
 
-                    <h4><code>hr-manager:surveys</code> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <h4><code>hr-manager:surveys</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_surveys') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> every 10 minutes</small></p>
 
@@ -2529,7 +2557,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 @endphp
                 <div id="performance" class="help-section">
                     <div class="help-card">
-                        <h3><i class="fas fa-tachometer-alt"></i> {{ trans('hr-manager::help.performance_title') }} <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                        <h3><i class="fas fa-tachometer-alt"></i> {{ trans('hr-manager::help.performance_title') }}</h3>
                         <p>{!! trans('hr-manager::help.performance_intro') !!}</p>
                         <div class="info-box">
                             <i class="fas fa-stopwatch"></i>

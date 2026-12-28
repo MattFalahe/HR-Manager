@@ -38,22 +38,12 @@ class AltJoinService
     /** How many explained ones the page looks back on. */
     private const LISTED = 30;
 
-    private const SETTING_PREFIX = 'alt_requests_expected_';
+    public const SETTING_PREFIX = 'alt_requests_expected_';
 
     /** Whether alts of members are meant to come in through a request here. */
     public static function expected(int $corporationId): bool
     {
         return (bool) (int) Setting::getValue(self::SETTING_PREFIX . $corporationId, 1);
-    }
-
-    /** Keep what was picked, for the corporations given and nothing else. */
-    public static function saveExpected(array $picked, array $corporationIds): void
-    {
-        foreach ($corporationIds as $corporationId) {
-            if (isset($picked[$corporationId]) && is_scalar($picked[$corporationId]) && (bool) $picked[$corporationId] !== self::expected($corporationId)) {
-                Setting::setValue(self::SETTING_PREFIX . $corporationId, (int) (bool) $picked[$corporationId], 'integer', 'Alts joining without a request are flagged');
-            }
-        }
     }
 
     /** False between an update and the restart that migrates it. */

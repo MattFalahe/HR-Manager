@@ -3,6 +3,7 @@
 namespace HrManager\Tests\Unit;
 
 use Carbon\Carbon;
+use HrManager\Models\Setting;
 use HrManager\Models\Survey;
 use HrManager\Models\SurveyQuestion;
 use HrManager\Services\CorpStintService;
@@ -180,21 +181,11 @@ class SurveyTimeInCorpTest extends TestCase
     public function test_a_survey_keeps_the_days_it_opened_with(): void
     {
         $survey = $this->survey('characters');
-        VoteValueService::saveAltDays([self::CORP => '0'], [self::CORP]);
+        Setting::setValue(VoteValueService::ALT_DAYS_SETTING . self::CORP, 0, 'integer');
         $this->assertSame(0, VoteValueService::altDays(self::CORP));
         $this->assertSame(30, $this->service->altDays($this->stored($survey)));
         $this->assertSame(0, $this->survey('characters')->alt_days, 'the next one takes the new number');
         $this->assertNull($this->survey('equal')->alt_days);
-    }
-
-    public function test_only_a_whole_number_of_days_up_to_a_year_is_kept(): void
-    {
-        foreach (['-1', '2.5', '366', 'many', '', ['5'], null] as $wrong) {
-            VoteValueService::saveAltDays([self::CORP => $wrong], [self::CORP]);
-            $this->assertSame(30, VoteValueService::altDays(self::CORP));
-        }
-        VoteValueService::saveAltDays([self::CORP => '90', self::ELSEWHERE => '90'], [self::CORP]);
-        $this->assertSame([90, 30], [VoteValueService::altDays(self::CORP), VoteValueService::altDays(self::ELSEWHERE)]);
     }
 
     /** One that was open during the update was announced without any such rule. */

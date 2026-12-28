@@ -5,6 +5,7 @@ namespace HrManager\Tests\Unit;
 use Carbon\Carbon;
 use HrManager\Models\AltRequest;
 use HrManager\Models\MembershipEvent;
+use HrManager\Models\Setting;
 use HrManager\Services\AltJoinService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\NotificationService;
@@ -143,11 +144,9 @@ class AltJoinTest extends TestCase
     public function test_each_corporation_decides_whether_it_wants_this(): void
     {
         $this->assertTrue(AltJoinService::expected(self::CORP));
-        AltJoinService::saveExpected([self::CORP => '0', 98000009 => '0'], [self::CORP]);
+        Setting::setValue(AltJoinService::SETTING_PREFIX . self::CORP, 0, 'integer');
         $this->assertFalse(AltJoinService::expected(self::CORP));
-        $this->assertTrue(AltJoinService::expected(98000009), 'not one the page did not show');
-        AltJoinService::saveExpected([], [self::CORP]);
-        $this->assertFalse(AltJoinService::expected(self::CORP), 'a form without it changes nothing');
+        $this->assertTrue(AltJoinService::expected(98000009), 'and only for itself');
     }
 
     private function message(string $type, ?array $invite): array
