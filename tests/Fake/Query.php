@@ -47,6 +47,12 @@ final class Query
 
     public function whereIn(string $column, $values): self
     {
+        if (preg_match('/^LOWER\((\w+)\)$/', $column, $found)) {
+            $this->wheres[] = ['kind' => 'in lowercase', 'column' => $found[1], 'value' => (array) $values];
+
+            return $this;
+        }
+
         $this->wheres[] = [
             'kind'   => 'in',
             'column' => $column,
@@ -112,6 +118,12 @@ final class Query
     }
 
     public function orderBy(string $column, string $direction = 'asc'): self
+    {
+        return $this;
+    }
+
+    /** Which rows come first only matters to a limit, and that keeps them all. */
+    public function orderByRaw(string $sql, array $bindings = []): self
     {
         return $this;
     }
@@ -386,6 +398,10 @@ final class Query
             return false;
         }
 
+        if ($where['kind'] === 'in lowercase') {
+            return in_array(mb_strtolower((string) $have), $where['value'], true);
+        }
+
         if ($where['kind'] === 'not in') {
             return !in_array((string) $have, array_map('strval', $where['value']), true);
         }
@@ -402,8 +418,9 @@ final class Query
             '>'  => (string) $have > $want,
             '<=' => (string) $have <= $want,
             '<'  => (string) $have < $want,
-            // Contains, the only pattern the code under test writes.
-            'like' => str_contains((string) $have, trim($want, '%')),
+            // Contains, the only pattern the code under test writes. An escaped
+            // % or _ is that character, and case does not matter, as in MySQL.
+            'like' => str_contains(mb_strtolower((string) $have), mb_strtolower(stripslashes(substr($want, 1, -1)))),
             default => throw new \RuntimeException('Fake\Query does not support the operator ' . $where['operator']),
         };
     }

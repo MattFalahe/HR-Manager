@@ -3,6 +3,7 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
+use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Models\Report;
 use HrManager\Services\MemberAreaService;
 use HrManager\Services\ReportService;
@@ -20,6 +21,7 @@ use Illuminate\Routing\Controller;
 class ReportController extends Controller
 {
     use ScopesCorporationAccess;
+    use SharesMenuEntry;
 
     private const FILTERS = ['open', 'closed', 'all'];
 
@@ -53,6 +55,7 @@ class ReportController extends Controller
             'kinds'        => $kinds,
             'kind'         => $kind,
             'filter'       => $filter,
+            'pageTabs'     => $this->requestTabs('reports'),
         ]);
     }
 

@@ -289,8 +289,8 @@ class EligibilityService
             'min_security_status'    => ['label' => 'Minimum security status', 'type' => 'float'],
             'min_total_sp'           => ['label' => 'Minimum total SP',         'type' => 'int'],
             'min_character_age_days' => ['label' => 'Minimum character age (days)', 'type' => 'int'],
-            'blacklist_corps'        => ['label' => 'Blacklisted past corps (comma-separated IDs)', 'type' => 'int_list'],
-            'whitelist_alliances'    => ['label' => 'Whitelisted current alliance IDs',            'type' => 'int_list'],
+            'blacklist_corps'        => ['label' => 'Blacklisted past corps',         'type' => 'entity_list', 'of' => \HrManager\Models\StandingEntry::TYPE_CORPORATION],
+            'whitelist_alliances'    => ['label' => 'Whitelisted current alliances',  'type' => 'entity_list', 'of' => \HrManager\Models\StandingEntry::TYPE_ALLIANCE],
         ];
 
         if (app(SeatConnectorService::class)->isAvailable()) {

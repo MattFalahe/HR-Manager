@@ -613,7 +613,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>My Corp</strong> shows a member what they did in the last months, their year in the corp, their history with a time line of when each of their characters joined, and which characters still have a working key. Nothing HR keeps about them is on it: no notes, no flags, no intel.</li>
                         <li><strong>All their characters count together</strong>, and each can be looked at apart. Ratting Manager's and Mining Manager's figures are used where they are installed, and SeAT's own where they are not.</li>
                         <li>It opens on what is waiting for them, like a survey, an answer from HR or a key that stopped working, and on a message from you.</li>
-                        <li>It needs the new <strong>Member</strong> permission, so give that to your member roles. Directors write the message and pick the squads under HR Manager &rarr; My Corp Page. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
+                        <li>It needs the new <strong>Member</strong> permission, so give that to your member roles. Directors write the message and pick the squads under HR Manager &rarr; Member Content. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
                     </ul>
 
                     <h5><i class="fas fa-poll"></i> Ask the whole corp</h5>
@@ -675,7 +675,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                     <h5><i class="fas fa-map-signs"></i> Moved in the menu</h5>
                     <ul>
-                        <li><strong>Templates</strong> is a tab on <strong>Recruitment Pages</strong> now, called Form Templates, next to the pages that use them. Links to the old address still open it.</li>
+                        <li><strong>Templates</strong> is a tab under <strong>Recruitment Pages &amp; Info</strong> now, called Form Templates, next to the pages that use them. Links to the old address still open it.</li>
                     </ul>
 
                     @can('global.superuser')
@@ -695,8 +695,8 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                      What's New is written. --}}
                 <div class="recent-changes-box">
                     <h4>
-                        <span><i class="fas fa-history"></i> In this update (1.1.1)</span>
-                        <span class="recent-changes-tag">Small Fixes</span>
+                        <span><i class="fas fa-history"></i> In this update (1.1.2)</span>
+                        <span class="recent-changes-tag">Notice Board</span>
                     </h4>
                     <p>
                         The changes in this release you will notice without going looking.
@@ -704,9 +704,27 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         has the complete record.
                     </p>
                     <ul>
+                        <li><strong>My Corp has an info board.</strong> Post news under <strong>HR Manager &rarr; Member Content</strong>, pin it, give it a last day, show it on Overview too, and send it to Discord if you like. Members see which posts are new to them. Directors can write, and the new <strong>Write on the info board</strong> permission is for anybody else who should. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
+                        <li><strong>Recruiters have a board of their own</strong> at the top of the HR Dashboard. Write it under <strong>HR Manager &rarr; Recruitment Pages &amp; Info</strong>. Directors can, and the new <strong>Write on the recruiter board</strong> permission is for a head recruiter who is not one. See <a href="#applications" data-goto="applications">Applications</a>.</li>
+                        <li><strong>Every application has a main handler</strong>: whoever joined first. The others help. The lists show it, <em>Top recruiters</em> counts by it, and the Dashboard has <strong>Handled by me</strong> with your open applications and your past ones. See <a href="#applications" data-goto="applications">Applications</a>.</li>
+                        <li><strong>The menu is shorter.</strong> Alt Invites, Leave Requests and Reports are tabs of <strong>Member Requests</strong>. The message and squads (My Corp Page), the info board and Surveys are tabs of <strong>Member Content</strong>. Everybody gets the tabs they have a permission for, and old links still work.</li>
+                        <li><strong>Formatting buttons and a preview</strong> for the message from HR and both boards. A new line in the message stays a new line now, also in the one you have.</li>
+                        <li><strong>Members ask for leave themselves.</strong> My Corp has a Leave tab where they say from when to when. Somebody with the new <strong>Handle leave requests</strong> permission answers it under <strong>HR Manager &rarr; Member Requests</strong>, and it begins and ends by itself. No other permission brings it, not even Director. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
+                        <li><strong>Leave you set on a player page ends by itself too</strong>, the day after its last day. Leave from before this update stays as it is, but the badge goes once its last day has passed.</li>
+                        <li><strong>A status you set on a player page shows at once.</strong> After marking somebody on LOA or for purge, the page could stay on the old status for a while, without the button to undo it.</li>
+                        <li><strong>Players without a working key stay on the Players list</strong> for as long as they are in the corporation, marked <em>No working key</em>. They used to disappear from it with their last key, purge or no purge. Corp Health &rarr; Access and the recruitment access map keep them as well, with the roles they still have. See <a href="#players" data-goto="players">Players View</a>.</li>
+                        <li><strong>Corp Health has a Security tab</strong>: lost keys, joins without an application, blacklist hits and the like, by month, with the 10 people it happened with most. Ten keys taken back at once count as one. The player page has a <em>Security issues</em> box with every one of theirs by date. See <a href="#corp-health" data-goto="corp-health">Corp Health</a>.</li>
+                        <li><strong>Search by name instead of typing IDs.</strong> Every field that takes characters, corporations or alliances finds them by a part of their name: <em>Never flag</em> and the standings list in Settings, the blacklist, intel, proposals, recruitment pages and the identity forms on a player page.</li>
+                        <li><strong>Inactivity counts from the day somebody is back.</strong> Corp Health took a long leave for months of silence as soon as it was over.</li>
+                        <li><strong>Members see which scopes their keys are missing.</strong> My Corp says so on Overview and names them under Characters, with the way to fix it. It goes by the scope profile you require, so look at that one first. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
+                    </ul>
+                    <details>
+                        <summary>Earlier in v1.1: 1.1.1 Small Fixes</summary>
+                        <ul>
                         <li><strong>Settings &rarr; My Corp is short now.</strong> It lists only the corporations you set up. Add one when it needs something else than the defaults, and <em>Back to the defaults</em> takes it off again. What you picked before is kept. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
                         <li><strong>Open the report</strong>, the link in Discord messages, always opens HR's page now. It took you to My Corp when you had sent the report yourself.</li>
-                    </ul>
+                        </ul>
+                    </details>
                 </div>
 
                 {{-- 6. Two Faces — brand hero. Gradient frame, side-by-side
@@ -1323,6 +1341,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li>{!! trans('hr-manager::help.elig_whitelist_alliances') !!}</li>
                         <li>{!! trans('hr-manager::help.elig_connector') !!}</li>
                     </ul>
+                    <p><span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span> {!! trans('hr-manager::help.elig_search') !!}</p>
                     <div class="info-box">
                         <i class="fas fa-info-circle"></i>
                         {!! trans('hr-manager::help.elig_escape_hatch') !!}
@@ -1376,6 +1395,27 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><span class="badge badge-hr badge-withdrawn">Withdrawn</span> - {{ trans('hr-manager::help.status_withdrawn_desc') }}</li>
                     </ol>
                     <p>{!! trans('hr-manager::help.transitions_body') !!}</p>
+                </div>
+
+                <div class="help-card">
+                    <h3><i class="fas fa-user-check"></i> Who handles an application <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>Any recruiter can press <strong>Join as handler</strong> on an application, and whoever changes its status is put on the list by HR.</p>
+                    <ul>
+                        <li><strong>The first to join is the main handler</strong>: the application is theirs. Everybody after that is a helper. When the main handler leaves, the one who joined next takes over.</li>
+                        <li><strong>Where you see it</strong>: the applications list has a column for the main handler and one for the helpers, the Dashboard names the main handler, and the application itself marks who is which.</li>
+                        <li><strong>Handled by me</strong> on the Dashboard has the open applications you are on, the longest waiting first, and the last ones that were decided, as main handler or helper. The button with the same name on the applications list has all of them, and works together with a status and the search.</li>
+                        <li><strong>Top recruiters</strong> under Corp Health counts an application decided in the last 90 days for its main handler, whoever pressed the last button. If nobody is on the list, it counts for whoever decided it.</li>
+                    </ul>
+                </div>
+
+                <div class="help-card">
+                    <h3><i class="fas fa-chalkboard"></i> Recruiter board <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>News for the people who recruit, at the top of the HR Dashboard: what to look for right now, how to answer applicants, who to ask. Write it under <strong>HR Manager &rarr; Recruitment Pages &amp; Info &rarr; Recruiter Board</strong>. Directors and admins can, and so can anybody with the <strong>Write on the recruiter board</strong> permission, for the corporations they have a character in.</p>
+                    <ul>
+                        <li><strong>Who reads it</strong>: everybody with the Recruiter permission, for the corporations they belong to. Admins read all of them. Members never see it.</li>
+                        <li><strong>Pin, last day, formatting and corrections</strong> work like on the <a href="#my-corp" data-goto="my-corp">info board</a>. The first three posts are open, the rest is folded.</li>
+                        <li><strong>Webhook</strong>: <em>Recruiter board</em> under Settings &rarr; Notifications, best to a channel only recruiters read. It is apart from <em>Info board</em>, off until you bind it, and each new post has the box <strong>Also tell Discord</strong>.</li>
+                    </ul>
                 </div>
 
                 <div class="help-card">
@@ -1817,6 +1857,23 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p><strong>Mark which roles matter</strong> under <em>Settings → Features → Sensitive Discord roles</em>: tick the leadership / FC / wallet roles. Those show <strong>red</strong> in the Discord section (everything else stays neutral), and the same split appears per-person as a <strong>Discord access depth</strong> box on the player profile (beside the <strong>SeAT access depth</strong> box). One honest limit: SeAT only sees <strong>connector-managed</strong> Discord roles — manually-assigned roles and channel permissions are invisible to it, so this is the floor on Discord power, never the ceiling. The Discord section needs <strong>SeAT Connector</strong>; without it the SeAT section still works on its own.</p>
                     <p><strong>Where each Discord role comes from.</strong> HR resolves Discord roles the way SeAT Connector actually grants them — a role (a "set") tied to your <strong>user</strong>, your characters' <strong>corp / alliance</strong>, one of your <strong>SeAT roles</strong>, a <strong>squad</strong> you're in, or a <strong>public</strong> set. Hover any Discord role to see <em>why</em> the account holds it (<em>"via squad: Leadership"</em>, <em>"via SeAT role: Director"</em>, corp / alliance / direct / public); squad-tied roles get a squad icon. Read across a row and you can trace the whole <strong>SeAT squad → SeAT role → Discord role</strong> chain.</p>
                     <p><strong>Filtering, stacking &amp; gaps.</strong> Every count badge is a toggle — including <em>no Discord link</em> and <em>unregistered</em> — and they <strong>stack</strong> (click several to widen the view, click again or <em>Clear filter</em> to reset). <strong>Unregistered characters</strong> (in the corp, but with no SeAT account at all) are listed too, with blinking <em>"No SeAT account"</em> + <em>"No Discord link"</em> badges — so the biggest oversight gap is one click away, not just a number.</p>
+                    <p><span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span> <strong>Taking a key back takes no access away</strong>, so somebody without a working key keeps their row here, marked <em>No working key</em> or with how many are lost, next to the in-game, SeAT and Discord roles they still have. Click <em>with lost keys</em> to see only them. The <strong>Recruitment access map</strong> on the Composition tab names them too.</p>
+                </div>
+
+                {{-- Security issues (Corp Health → Security tab + player page) --}}
+                <div class="help-card">
+                    <h3><i class="fas fa-user-shield"></i> Security issues <span style="font-size:0.7rem; opacity:0.7;">(director-tier)</span> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>The <strong>Security</strong> tab shows how often something happens that you should know about, by month for the last 12 months, the 10 people it happened with most, and the latest ones. The <strong>player page</strong> has the same for one person, over all their characters and as far back as HR goes.</p>
+                    <ul>
+                        <li><strong>Keys lost</strong>: a key that was working is gone. <em>Given back</em> means all of those characters have a working one again.</li>
+                        <li><strong>No application</strong>: joined without a valid one.</li>
+                        <li><strong>Blacklist</strong>: somebody on it applied, was accepted in spite of it, or was seen in the corporation.</li>
+                        <li><strong>ISK with hostiles</strong> and <strong>Forbidden ships</strong>: what <em>Settings &rarr; Features</em> has HR look for. Only what happened after they joined.</li>
+                        <li><strong>Unusual payments</strong>: the corporation paid somebody it does not usually pay. Needs Manager Core and Corp Wallet Manager. Nobody is on record for it, so it is in the months but not with a person.</li>
+                        <li><strong>ISK with outsiders</strong> and <strong>No SeAT account</strong>: left out until you press them. The first is mostly ordinary trade. Without an account HR can't tell which characters belong to the same person.</li>
+                    </ul>
+                    <p><strong>It counts people, not records.</strong> What the same person does of the same kind within 24 hours is one issue. Ten characters whose keys go at once are one. Press a kind to count it or leave it out, and the figures, the chart and the list of people follow. <em>Not watched</em> on a kind means HR is not looking for it right now, so a zero there says nothing.</p>
+                    <p>An issue is something to look at, not a verdict: a changed password loses a key as well.</p>
                 </div>
 
                 {{-- Buyback contribution (Economy card + classifier signal; needs Buyback Manager) --}}
@@ -1975,6 +2032,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li>{!! trans('hr-manager::help.players_summary_2') !!}</li>
                         <li>{!! trans('hr-manager::help.players_summary_3') !!}</li>
                         <li>{!! trans('hr-manager::help.players_summary_4') !!}</li>
+                        <li><span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span> {!! trans('hr-manager::help.players_keys') !!}</li>
                         <li><strong>Two badge sets per character</strong>: alongside the <strong>in-corp / not-in-corp</strong> badge, each alt now carries a <strong>token status</strong> badge &mdash; a green key (<em>active</em>), amber (<em>expired / revoked</em>), or grey (<em>missing</em>). Lets a director spot an alt whose data has gone stale because its ESI token died. Characters with a revoked token stay listed (they don't vanish), so the token badge is meaningful.</li>
                     </ul>
                 </div>
@@ -2013,17 +2071,25 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h3><i class="fas fa-id-badge"></i> My Corp</h3>
                     <p>The one page in HR that is for every member rather than the people running the corp. It needs the <strong>Member</strong> permission, which is separate from View because some servers give View to people who are not members. Give it to every member role, directors included. It only ever shows somebody their own account: nothing HR keeps about people, notes, flags, categories or intel, reaches it.</p>
                     <ul>
-                        <li><strong>Overview</strong>, the tab it opens on: a survey they have not answered, an answer from HR to a report or an alt invite and any character in the corp whose key stopped working, then the message from HR, then their year so far. The page shows one corporation at a time, so somebody with characters in two also sees here that a survey or an answer waits in the other one, with a button to go there. It is the same page for directors: what they put on it is set under HR Manager &rarr; My Corp Page.</li>
+                        <li><strong>Overview</strong>, the tab it opens on: a new post on the info board, a survey they have not answered, an answer from HR to a report, an alt invite or a leave request, the leave they are on and any character in the corp whose key stopped working or is missing scopes, then the message from HR and the posts marked for Overview, then their year so far. The page shows one corporation at a time, so somebody with characters in two also sees here that news, a survey or an answer waits in the other one, with a button to go there. It is the same page for directors: what they put on it is set under HR Manager &rarr; Member Content.</li>
+                        <li><strong>Info board</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>: what HR posted for the corporation, with a mark on the posts that are new to them. The tab is only there when there is a post.</li>
                         <li><strong>Activity</strong>: the last six months of all their characters in the corp together, what the corp got from them and where they took part. It has the figures the player page has, so a member and a director read the same.</li>
                         <li><strong>Your year.</strong> Days in the corp, kills and final blows, losses, PvE ISK (bounties, ESS and missions) and what they mined. The best month for each, the biggest kill and worst loss, where they ratted and mined most, which alts joined that year and the anniversary if there is one. Any year they have figures for can be picked, and held against another one month by month. Only months both years have in full are compared, so a year that is still running is not made to look bad.</li>
                         <li><strong>Where they stand.</strong> Next to their kills, PvE ISK and mining for the year it says how they compare, like <em>Top 12% in the corp</em>, or <em>Most in the corp</em> for whoever has more than anybody else. Only the upper half sees it. Everybody else reads just their own figure, so nobody is told they are at the bottom. This year is measured against everybody in the corp who is in SeAT, a past year against whoever did something for the corp in it, and with fewer than five people it says nothing. It also shows above a survey.</li>
                         <li><strong>By character.</strong> Activity, Your year and History add all their characters up, with a table under the totals that has each one apart. Months worked out before HR kept them apart are in the row <em>Not split</em>.</li>
                         <li><strong>History</strong>: all-time totals, then the last 24 months of kills, losses, PvE ISK and mining with the best month marked, as charts or as a table.</li>
                         <li><strong>A time line</strong> under History, of when the main and each alt joined and left, where they came from and where they went. It is read from EVE's corporation history, so it goes back further than SeAT does. The first kill in the corp, the biggest kill and the best months are on it too.</li>
-                        <li><strong>Characters</strong>: which are in the corp and whether each still has a working key, with a button to link one again. For one outside the corp they can ask for an invite.</li>
+                        <li><strong>Characters</strong>: which are in the corp, whether each still has a working key and which required scopes that key is missing, with a button to link one again. For one outside the corp they can ask for an invite.</li>
                         <li><strong>Squads</strong>: the ones directors picked, with where the member stands in each and a button to apply. The tab is only there when there is one.</li>
                         <li><strong>Surveys</strong>: the open ones, and closed ones whose results are shared. The tab is only there when there is one.</li>
-                        <li><strong>Reports</strong>: tell HR about an issue or an incident, and read what they answered. It, Surveys and Characters carry a count while something needs the member.</li>
+                        <li><strong>Leave</strong> <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span>: tell HR they will be away, from when to when, and see what became of it.</li>
+                        <li><strong>Reports</strong>: tell HR about an issue or an incident, and read what they answered. It, Info board, Leave, Surveys and Characters carry a count while something needs the member.</li>
+                    </ul>
+                    <h4>Keys with missing scopes <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h4>
+                    <p>A key can work and still lack scopes you ask for. A member then reads <em>Working, but 2 scopes are missing</em> on the character, with the names of them, and gets a line on Overview. This goes by the profile under <strong>Settings &rarr; SSO &amp; Scopes &rarr; Member token requirement</strong>, the same one the Members page and Corp Health go by. With none picked, nothing is said. Characters outside the corp are left alone.</p>
+                    <ul>
+                        <li><strong>Require only what you need.</strong> Every scope in that profile is one your members are asked to fix. If one of them is only nice to have, make a smaller profile in SeAT and require that one, and track the bigger one beside it.</li>
+                        <li><strong>How a member fixes it.</strong> While somebody is signed in, SeAT asks EVE for the scopes their main has. With all of them on the main, linking the character again is enough. With some missing on the main, they have to sign out and in again with the main first, and the page says so and has a button for it. They come back to the same page.</li>
                     </ul>
                     <h4>Where the figures come from</h4>
                     <p>From the plugin that knows best, and from SeAT for the rest. With Ratting Manager installed the ratting is its figure, and with Mining Manager the ore has its value, so both match what members see there. Without them HR reads the bounties and ESS in each character's own wallet and SeAT's mining ledger, so no other plugin is needed. The months need Manager Core and Ratting Manager 1.0.2 for the first, and the page says whose figures it shows. PvE ISK is what the member got, after the corp's cut.</p>
@@ -2047,7 +2113,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                 <div class="help-card">
                     <h3><i class="fas fa-poll"></i> Surveys</h3>
-                    <p>Made under <strong>HR Manager &rarr; Surveys</strong>, for one corporation at a time, by directors and by anybody with the <strong>Surveys</strong> permission. Members see an open one first on My Corp until they have answered it.</p>
+                    <p>Made under <strong>HR Manager &rarr; Member Content &rarr; Surveys</strong>, for one corporation at a time, by directors and by anybody with the <strong>Surveys</strong> permission. Members see an open one first on My Corp until they have answered it.</p>
                     <ul>
                         <li><strong>Year in Review</strong> is one click: what they did this year, what to keep and change, their goals and whether they met them, a project they would lead, the focus for next year and their most memorable moment. Every question can be changed before it opens. Or start from a blank survey.</li>
                         <li><strong>Questions</strong>: headings, tick any, pick one, 1 to 5, short and long answers.</li>
@@ -2073,8 +2139,22 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
+                    <h3><i class="fas fa-newspaper"></i> Info board <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>News for the members of one corporation, on a tab of My Corp. Write it under <strong>HR Manager &rarr; Member Content &rarr; Info Board</strong>. Directors and admins can, and so can anybody with the <strong>Write on the info board</strong> permission, for the corporations they have a character in.</p>
+                    <ul>
+                        <li><strong>A post</strong> has a title and a text. The buttons above it do bold, italic, headings, lists, quotes and links, and <strong>Preview</strong> shows what members will read. They write Markdown, so you can also type it. A new line stays a new line, and HTML is removed. Members read who wrote it and when, and when it was changed.</li>
+                        <li><strong>New to them.</strong> The tab carries a count and Overview has a line until a member has had the board open. A post they never opened stops counting after 30 days, a pinned one does not. Changing a post does not make it new again.</li>
+                        <li><strong>On the board only</strong>, unless you tick <strong>Show it on Overview too</strong>. Then the whole post is on Overview as well, under the message from HR, until its last day has passed or you take the mark off.</li>
+                        <li><strong>Pinned</strong> posts come first on the board.</li>
+                        <li><strong>Last day</strong>, in EVE time: members see the post up to the end of it. Afterwards it stays at the bottom of your list, where you can give it another day, change it or delete it. Without one it stays until you delete it.</li>
+                        <li><strong>Board or message?</strong> The message from HR, on the Message &amp; Squads tab next to it, is one text without a date, always at the top of Overview, for what always counts. It has the same buttons and preview. The board is for what is new.</li>
+                        <li><strong>Webhook</strong>: <em>Info board</em> sends the title, the first lines and a link, and mentions the role set on that webhook. Off until you bind it under Settings &rarr; Notifications, best to a channel members read. After that each new post has a box, <strong>Also tell Discord</strong>. Changing a post later sends nothing.</li>
+                    </ul>
+                </div>
+
+                <div class="help-card">
                     <h3><i class="fas fa-user-friends"></i> Squads</h3>
-                    <p>Open <strong>HR Manager &rarr; My Corp Page</strong> as a director and tick the squads your members should see. The explanation next to each is optional; without one, members see the start of the description the squad has in SeAT.</p>
+                    <p>Open <strong>HR Manager &rarr; Member Content &rarr; Message &amp; Squads</strong> as a director and tick the squads your members should see. The explanation next to each is optional; without one, members see the start of the description the squad has in SeAT.</p>
                     <ul>
                         <li><strong>Applying</strong> goes through SeAT's own squad pages, so its rules, its moderators and the roles a squad gives work as always. HR Manager only keeps which squads to show and why.</li>
                         <li><strong>With moderators</strong>, the member sends a short line they can change first, and a moderator answers on the squad's page in SeAT. <strong>Without moderators</strong>, they are in straight away.</li>
@@ -2085,7 +2165,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
 
                 <div class="help-card">
                     <h3><i class="fas fa-user-plus"></i> Alt invites</h3>
-                    <p>A member asks from the Characters tab on My Corp for one of their own alts to be invited. Requests go to <strong>HR Manager &rarr; Alt Invites</strong>, apart from applications, and recruiters, personnel, directors and admins can handle them for the corporations they can see in SeAT.</p>
+                    <p>A member asks from the Characters tab on My Corp for one of their own alts to be invited. Requests go to <strong>HR Manager &rarr; Member Requests &rarr; Alt Invites</strong>, apart from applications, and recruiters, personnel, directors and admins can handle them for the corporations they can see in SeAT.</p>
                     <ul>
                         <li><strong>What can be asked for</strong>: a character on their own account, with a working key, that is not in the corp. One open request per character, ten a day per member.</li>
                         <li><strong>What you see</strong>: whose alt it is, the note they left, the corporation it is in now and whether its key works. There is a warning when anybody on the account is on the blacklist, and when nobody on it is in the corp any more.</li>
@@ -2097,8 +2177,25 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
+                    <h3><i class="fas fa-umbrella-beach"></i> Leave of absence <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <p>A member asks for leave from the Leave tab on My Corp, with a first and a last day and a reason if they want to give one. It goes to <strong>HR Manager &rarr; Member Requests &rarr; Leave Requests</strong>, for people with the <strong>Handle leave requests</strong> permission. No other permission brings it, not even Director, so you can hand it to somebody without opening player pages to them. HR and SeAT admins have it. It is limited to the corporations they can see in SeAT.</p>
+                    <ul>
+                        <li><strong>Answering.</strong> Approve or decline, with a message if you like. The member reads it on My Corp. A declined one can still be approved later. Nobody answers their own request.</li>
+                        <li><strong>It begins and ends by itself</strong>, in EVE time. Leave from today begins as you approve it, the rest on its first day. The last day still counts, and the day after they are back to normal.</li>
+                        <li><strong>What it does.</strong> While somebody is on leave Corp Health does not count being away against them. Afterwards it counts from the day they are back, and so does a wallet that stopped paying in.</li>
+                        <li><strong>Longer or shorter.</strong> Three days before the end My Corp asks whether they need longer. A second request from the day after makes it one absence. Somebody who is back early presses <strong>I am back</strong>. HR can end or take back leave as well.</li>
+                        <li><strong>Limits</strong>: up to a year ahead, up to a year long, and never two on the same day. Five requests a day per member.</li>
+                        <li><strong>Nobody answered in time</strong>: once the last day has passed the request closes, and both sides are told.</li>
+                        <li><strong>Setting it yourself</strong> on a player page works as before, without a request, and it ends by itself too. Leave the last day empty for leave without an end. The member sees it on My Corp, without the reason you wrote.</li>
+                        <li><strong>Marked for purge</strong> comes first. A request can't be approved until a director cancels the purge, and leave that was approved already waits for that too.</li>
+                        <li><strong>Who sees what.</strong> The reason is only for the people who answer requests and the member. Directors see on the player pages that somebody is on leave and until when. Other members see nothing.</li>
+                        <li><strong>Webhook</strong>: <em>Leave requests</em> says who asks and for which days, who answered, and when leave begins and ends. Never why. Off until you bind it under Settings &rarr; Notifications. A webhook that hears of <em>Player Marked on LOA</em> or <em>Player Status Cleared</em> is told when leave begins or ends as well, and one that has both gets one message.</li>
+                    </ul>
+                </div>
+
+                <div class="help-card">
                     <h3><i class="fas fa-inbox"></i> Reports</h3>
-                    <p>A member sends a report from the Reports tab on My Corp, and HR answers it under <strong>HR Manager &rarr; Reports</strong>. The kind they pick decides who can read it:</p>
+                    <p>A member sends a report from the Reports tab on My Corp, and HR answers it under <strong>HR Manager &rarr; Member Requests &rarr; Reports</strong>. The kind they pick decides who can read it:</p>
                     <ul>
                         <li><strong>Issue</strong>: something in the corp that is broken, missing or needs doing. For people with the <strong>Handle issues</strong> permission.</li>
                         <li><strong>Technical issue</strong>: they need help setting something up, or it doesn't work for them: SeAT, Discord, voice or the game. For people with the <strong>Handle technical issues</strong> permission.</li>
@@ -2119,7 +2216,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                 </div>
 
                 <div class="help-card">
-                    <h3><i class="fas fa-building"></i> Choices for each corporation <span class="hr-new-badge">{{ trans('hr-manager::help.new_badge') }}</span></h3>
+                    <h3><i class="fas fa-building"></i> Choices for each corporation</h3>
                     <p>Three things on these pages can differ from corporation to corporation. An HR admin picks them under <strong>Settings &rarr; My Corp</strong>. That tab lists only the corporations somebody set up, and every other one goes by the defaults:</p>
                     <ul>
                         <li><strong>Members see of the corporation's year</strong>: kills and losses only. It can also be nothing at all, or everything, with the corp wallet, PvE ISK and mining.</li>
@@ -2302,9 +2399,12 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                             <tr><td><span class="badge badge-info">Recruiter</span></td><td>{{ trans('hr-manager::help.perm_recruiter_desc') }}</td></tr>
                             <tr><td><span class="badge badge-primary">Personnel Manager</span></td><td>{{ trans('hr-manager::help.perm_personnel_desc') }}</td></tr>
                             <tr><td><span class="badge badge-success">Surveys</span></td><td>{{ trans('hr-manager::help.perm_surveys_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Write on the info board</span></td><td>{{ trans('hr-manager::help.perm_board_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Write on the recruiter board</span></td><td>{{ trans('hr-manager::help.perm_recruiter_board_desc') }}</td></tr>
                             <tr><td><span class="badge badge-success">Handle issues</span></td><td>{{ trans('hr-manager::help.perm_issues_desc') }}</td></tr>
                             <tr><td><span class="badge badge-success">Handle technical issues</span></td><td>{{ trans('hr-manager::help.perm_technical_desc') }}</td></tr>
                             <tr><td><span class="badge badge-success">Handle incidents</span></td><td>{{ trans('hr-manager::help.perm_incidents_desc') }}</td></tr>
+                            <tr><td><span class="badge badge-success">Handle leave requests</span></td><td>{{ trans('hr-manager::help.perm_leave_desc') }}</td></tr>
                             <tr><td><span class="badge badge-success">Approve blacklist proposals</span></td><td>{{ trans('hr-manager::help.perm_blacklist_desc') }}</td></tr>
                             <tr><td><span class="badge badge-warning">Director</span></td><td>{{ trans('hr-manager::help.perm_director_desc') }}</td></tr>
                             <tr><td><span class="badge badge-danger">Admin</span></td><td>{{ trans('hr-manager::help.perm_admin_desc') }}</td></tr>
@@ -2426,6 +2526,10 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <h4><code>hr-manager:surveys</code></h4>
                     <p>{{ trans('hr-manager::help.cmd_surveys') }}</p>
                     <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> every 10 minutes</small></p>
+
+                    <h4><code>hr-manager:leaves</code></h4>
+                    <p>{{ trans('hr-manager::help.cmd_leaves') }}</p>
+                    <p class="text-muted cmd-meta"><small><strong>Options:</strong> none &nbsp;|&nbsp; <strong>Runs:</strong> hourly</small></p>
 
                     <div class="info-box">
                         <i class="fas fa-info-circle"></i>

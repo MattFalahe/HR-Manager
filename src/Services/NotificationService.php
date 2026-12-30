@@ -1184,6 +1184,50 @@ class NotificationService
         }
     }
 
+    /** Whether a new post for them in this corporation would reach a channel. */
+    public function boardPostsHeard(int $corporationId, string $audience = BoardService::MEMBERS): bool
+    {
+        return $this->typeActive(self::POST_TYPES[$audience]) && $this->webhooksEnabled()
+            && $this->boardWebhooks($corporationId, $audience)->isNotEmpty();
+    }
+
+    /**
+     * A new post, for the members or for the recruiters.
+     *
+     * @return bool whether a webhook took it
+     */
+    public function notifyBoardPost(\HrManager\Models\BoardPost $post, ?string $writer): bool
+    {
+        $type = self::POST_TYPES[$post->audience];
+        if (!$this->typeActive($type)) {
+            return false;
+        }
+        $forMembers = $post->audience === BoardService::MEMBERS;
+
+        $told = false;
+        foreach ($this->boardWebhooks($post->corporation_id, $post->audience) as $webhook) {
+            $told = $this->send($webhook, $type, [
+                'link'        => $forMembers ? $this->boardLink($post->corporation_id) : $this->dashboardLink(),
+                'link_label'  => $forMembers ? 'Read it on My Corp' : 'Read it on the HR Dashboard',
+                'description' => '**' . self::typed($post->title) . "**\n\n" . self::typedWithLinks($post->excerpt(self::POST_SHOWN)),
+                'fields'      => $writer === null ? [] : [['name' => 'Posted by', 'value' => self::typed($writer), 'inline' => true]],
+            ]) || $told;
+        }
+
+        return $told;
+    }
+
+    /** How much of a post a message shows. The rest is one click away. */
+    private const POST_SHOWN = 400;
+
+    /** Two categories, so what recruiters are told never lands in a channel members read. */
+    private const POST_TYPES = [BoardService::MEMBERS => 'board_post', BoardService::RECRUITERS => 'recruiter_post'];
+
+    private function boardWebhooks(int $corporationId, string $audience)
+    {
+        return WebhookConfiguration::enabled()->forCorporation($corporationId)->where('notify_' . self::POST_TYPES[$audience], true)->get();
+    }
+
     /**
      * A member sent a report, or added to one.
      *
@@ -1305,6 +1349,62 @@ class NotificationService
                 'character_id' => $request->character_id,
                 'description'  => $description,
             ], null, $quiet);
+        }
+    }
+
+    /**
+     * Leave a member asks for, and what becomes of it. The reason is for whoever
+     * decides, on the page: a channel has more readers than that.
+     *
+     * Two kinds of webhook care when a leave begins or ends: the ones that take
+     * leave requests, and the ones that take players going on LOA or having
+     * their status cleared, which know nothing of the request. One that takes
+     * both hears it once.
+     *
+     * @param ?string $told a type whose webhooks have had their own message about this
+     */
+    public function notifyLeave(\HrManager\Models\Leave $leave, string $event, string $member, string $handler, ?string $told = null): void
+    {
+        $member = self::typed($member);
+        $handler = self::typed($handler);
+        $from = $leave->starts_on->format('j M Y');
+        $to = $leave->ends_on?->format('j M Y');
+        $dates = "from **{$from}** to **{$to}**";
+        $until = $to === null ? 'without an end date' : "until **{$to}**";
+        $says = match ($event) {
+            'leave_asked'     => "**{$member}** asks for leave {$dates}, " . $leave->days() . ' ' . ($leave->days() === 1 ? 'day' : 'days') . '.',
+            'leave_approved'  => "**{$handler}** approved leave for **{$member}** {$dates}.",
+            'leave_declined'  => "**{$handler}** declined leave for **{$member}** {$dates}.",
+            'leave_withdrawn' => "**{$member}** no longer wants leave {$dates}.",
+            'leave_cancelled' => "**{$handler}** took back the leave of **{$member}** {$dates}.",
+            'leave_started'   => "**{$member}** is on leave {$until}. Being away does not count against them until then.",
+            'leave_over'      => "The leave of **{$member}** ended on **{$to}**. Inactivity counts again from today.",
+            'leave_back'      => "**{$member}** is back from leave. It would have run {$until}.",
+            'leave_stopped'   => "**{$handler}** ended the leave of **{$member}**. It would have run {$until}.",
+            'leave_lapsed'    => "Nobody answered **{$member}**, who asked for leave {$dates}. The last day has passed.",
+        };
+        $alsoType = match ($event) {
+            'leave_started'                             => 'loa_marked',
+            'leave_over', 'leave_back', 'leave_stopped' => 'status_cleared',
+            default                                     => null,
+        };
+        $takes = fn (WebhookConfiguration $webhook, ?string $type) => $type !== null
+            && $this->typeActive($type) && $webhook->{'notify_' . $type};
+
+        foreach (WebhookConfiguration::enabled()->forCorporation($leave->corporation_id)->get() as $webhook) {
+            $forRequests = $takes($webhook, 'leave_requested');
+            if ((!$forRequests && !$takes($webhook, $alsoType)) || $takes($webhook, $told)) {
+                continue;
+            }
+            // Among the request messages only a new one asks somebody to do
+            // something, so the rest leave the role alone. A webhook that only
+            // hears of status changes keeps the mention those always had.
+            $this->send($webhook, $event, [
+                'link'         => $forRequests ? $this->leaveLink() : $this->playerLink($leave->user_id, $leave->corporation_id),
+                'link_label'   => $forRequests ? 'Open leave requests' : 'View player',
+                'character_id' => $leave->main_character_id,
+                'description'  => $says,
+            ], null, $forRequests && $event !== 'leave_asked');
         }
     }
 
@@ -1527,12 +1627,47 @@ class NotificationService
         }
     }
 
+    private function boardLink(int $corporationId): ?string
+    {
+        try {
+            return route('hr-manager.my-corp.index', ['corp' => $corporationId, 'tab' => 'board']);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function dashboardLink(): ?string
+    {
+        try {
+            return route('hr-manager.dashboard');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function leaveLink(): ?string
+    {
+        try {
+            return route('hr-manager.leave.index');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     /** What a member typed, so that it can neither ping anybody nor pose as a link. */
     private static function typed(string $text): string
     {
         $text = str_replace(['@', '<', '>'], ["@\u{200B}", '‹', '›'], $text);
 
         return (string) preg_replace('/([\\\\*_~`|\[\]])/u', '\\\\$1', $text);
+    }
+
+    /** The same, but web addresses stay whole: an escaped one leads nowhere. */
+    private static function typedWithLinks(string $text): string
+    {
+        $parts = preg_split('~(https?://[^\s<>]+)~', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+
+        return implode('', array_map(fn (int $i, string $part) => $i % 2 === 1 ? $part : self::typed($part), array_keys($parts), $parts));
     }
 
     private function reportLink(int $reportId): ?string

@@ -46,13 +46,14 @@
                 </h3>
             </div>
             <div class="card-body">
+                @include('hr-manager::partials._find_name')
                 <form method="POST" action="{{ route('hr-manager.intel.store') }}">
                     @csrf
                     <div class="row">
                         <div class="col-md-5">
                             <div class="form-group">
                                 <label>{{ trans('hr-manager::intel.input_label') }} <span class="text-danger">*</span></label>
-                                <input type="text" name="input" class="form-control"
+                                <input type="text" name="input" class="form-control" data-hr-find="character"
                                        placeholder="{{ trans('hr-manager::intel.input_placeholder') }}"
                                        value="{{ old('input') }}" required maxlength="64">
                                 <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::intel.input_help') }}</small>
@@ -117,7 +118,7 @@
                          later by the reconciler. --}}
                     <div class="form-group">
                         <label>{{ trans('hr-manager::intel.alts_label') }}</label>
-                        <textarea name="suspected_alts" class="form-control" rows="3"
+                        <textarea name="suspected_alts" class="form-control" rows="3" data-hr-find="character"
                                   placeholder="{{ trans('hr-manager::intel.alts_placeholder') }}"
                                   maxlength="4000">{{ old('suspected_alts') }}</textarea>
                         <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::intel.alts_help') }}</small>

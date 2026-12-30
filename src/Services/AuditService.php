@@ -70,6 +70,12 @@ class AuditService
         'hr-manager.member-page.message' => ['decision', 'Changed the message members see on My Corp'],
         'hr-manager.member-page.squads'  => ['decision', 'Changed which squads members see on My Corp'],
 
+        'hr-manager.board.store'  => ['decision', 'Posted on the info board'],
+        'hr-manager.board.update' => ['decision', 'Changed a post on the info board'],
+
+        'hr-manager.recruiter-board.store'  => ['decision', 'Posted on the recruiter board'],
+        'hr-manager.recruiter-board.update' => ['decision', 'Changed a post on the recruiter board'],
+
         'hr-manager.surveys.store'  => ['decision', 'Made a survey'],
         'hr-manager.surveys.copy'   => ['decision', 'Copied a survey'],
         'hr-manager.surveys.update' => ['decision', 'Changed a survey'],
@@ -77,6 +83,10 @@ class AuditService
         'hr-manager.surveys.close'  => ['decision', 'Closed a survey'],
 
         'hr-manager.alt-requests.update' => ['decision', 'Answered an alt invite request'],
+
+        'hr-manager.leave.approve' => ['decision', 'Approved a leave request'],
+        'hr-manager.leave.decline' => ['decision', 'Declined a leave request'],
+        'hr-manager.leave.stop'    => ['decision', 'Ended a leave'],
 
         'hr-manager.reports.write'   => ['decision', 'Wrote on a report'],
         'hr-manager.reports.status'  => ['decision', 'Changed the status of a report'],
@@ -120,6 +130,8 @@ class AuditService
         'hr-manager.intel.store',                // IntelController: security, with character
         'hr-manager.intel.destroy',
         'hr-manager.surveys.destroy',            // SurveyController: decision, with the title
+        'hr-manager.board.destroy',              // BoardController: decision, with the title
+        'hr-manager.recruiter-board.destroy',
         'hr-manager.proposals.store',            // BlacklistProposalController: security, and says who only once they are listed
         'hr-manager.proposals.approve',
         'hr-manager.proposals.decline',
@@ -151,6 +163,8 @@ class AuditService
         'hr-manager.intel.show'        => 'intel',
         'hr-manager.watchlist.dossier' => 'dossier',
         'hr-manager.proposals.show'    => 'proposal',
+        'hr-manager.board.edit'        => 'board',
+        'hr-manager.recruiter-board.edit' => 'recruiter-board',
         'hr-manager.templates.edit'    => 'template',
         'hr-manager.landings.edit'     => 'landing',
     ];
@@ -162,6 +176,7 @@ class AuditService
         'hr-manager.applications.refresh-assessment',
         'hr-manager.audit.index',
         'hr-manager.audit.export',
+        'hr-manager.names.find',
         'hr-manager.diagnostic.test-notification',
     ];
 
@@ -503,6 +518,9 @@ class AuditService
             'members.index'      => 'Viewed members list',
             'reports.index'      => 'Viewed reports list',
             'alt-requests.index' => 'Viewed alt invites',
+            'leave.index'        => 'Viewed leave requests',
+            'board.index'        => 'Viewed the info board posts',
+            'recruiter-board.index' => 'Viewed the recruiter board posts',
             'member-page.index'  => 'Viewed the My Corp page settings',
             'corp-year.index'    => 'Viewed the corp year',
             'intel.index'        => 'Viewed intel database',

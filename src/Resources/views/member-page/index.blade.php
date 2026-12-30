@@ -1,7 +1,7 @@
 @extends('web::layouts.grids.12')
 
 @section('title', trans('hr-manager::member-page.title'))
-@section('page_header', trans('hr-manager::member-page.title'))
+@section('page_header', trans('hr-manager::menu.member_content'))
 
 @push('head')
 @include('hr-manager::partials._stylesheet')
@@ -10,6 +10,7 @@
 
 @section('full')
 <div class="hr-manager-wrapper my-corp">
+    @include('hr-manager::partials._page_tabs')
     <div class="page-intro-banner">
         <div class="page-intro-header">
             <div class="page-intro-body">
@@ -31,12 +32,14 @@
                 <h3 class="card-title"><i class="fas fa-bullhorn"></i> {{ trans('hr-manager::member-page.message_title') }}</h3>
             </div>
             <div class="card-body">
-                <p class="text-muted">{{ trans('hr-manager::member-page.message_intro', ['corp' => $corporations[$corporationId]]) }}</p>
+                <p class="text-muted">{{ trans('hr-manager::member-page.message_intro', ['corp' => $corporations[$corporationId]]) }}
+                    {!! trans('hr-manager::member-page.message_board', ['board' => '<a href="' . e(route('hr-manager.board.index', ['corporation_id' => $corporationId])) . '">' . e(trans('hr-manager::board.title')) . '</a>']) !!}</p>
                 <form method="POST" action="{{ route('hr-manager.member-page.message') }}">
                     @csrf
                     <input type="hidden" name="corporation_id" value="{{ $corporationId }}">
                     <label class="sr-only" for="mp-message">{{ trans('hr-manager::member-page.message_title') }}</label>
-                    <textarea id="mp-message" name="message" rows="8" maxlength="{{ \HrManager\Http\Controllers\MemberPageController::MAX_MESSAGE }}" class="form-control">{{ old('message', $message) }}</textarea>
+                    @include('hr-manager::partials._markdown_editor', ['target' => 'mp-message', 'preview' => route('hr-manager.board.preview')])
+                    <textarea id="mp-message" name="message" rows="10" maxlength="{{ \HrManager\Http\Controllers\MemberPageController::MAX_MESSAGE }}" class="form-control hr-md-editor">{{ old('message', $message) }}</textarea>
                     <small class="form-text text-muted">{{ trans('hr-manager::member-page.message_help') }}</small>
                     <button type="submit" class="btn btn-hr-primary mt-2"><i class="fas fa-save"></i> {{ trans('hr-manager::member-page.message_save') }}</button>
                 </form>

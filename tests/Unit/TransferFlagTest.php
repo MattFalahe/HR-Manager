@@ -339,7 +339,7 @@ class TransferFlagTest extends TestCase
                 return [];
             }
 
-            public function resolveNamesToEntities(array $names): array
+            public function resolveNamesToEntities(array $names, array $types = []): array
             {
                 return [];
             }

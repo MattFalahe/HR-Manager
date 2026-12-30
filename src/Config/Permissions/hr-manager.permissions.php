@@ -15,6 +15,8 @@
  *   surveys   - Make, run and read surveys, live while they are open. An
  *               add-on like personnel, for somebody who is not a director;
  *               directors and admins can do it anyway.
+ *   board     - Write on the info board of My Corp. An add-on like surveys, which
+ *               directors and admins do not need.
  *   issues    - Read and handle the issues members report. An add-on.
  *   technical - The same for members who need help setting something up.
  *   incidents - The same for HR incidents. No tier brings any of these, not
@@ -22,6 +24,8 @@
  *               of its own. Only admin has them all.
  *   blacklist - Approve or decline what recruiters propose for the blacklist.
  *               An add-on no tier brings either, except admin.
+ *   leave     - Approve or decline the leave members ask for. An add-on no
+ *               tier brings either, except admin.
  *   director  - Member + player profiles (sensitive data), Corp Health, templates, accept/reject applications
  *   admin     - Full control: settings, webhooks, delete actions
  *
@@ -58,6 +62,18 @@ return [
         'division' => 'corporation',
     ],
 
+    'board' => [
+        'label' => 'hr-manager::permissions.board_label',
+        'description' => 'hr-manager::permissions.board_description',
+        'division' => 'corporation',
+    ],
+
+    'recruiter_board' => [
+        'label' => 'hr-manager::permissions.recruiter_board_label',
+        'description' => 'hr-manager::permissions.recruiter_board_description',
+        'division' => 'corporation',
+    ],
+
     'issues' => [
         'label' => 'hr-manager::permissions.issues_label',
         'description' => 'hr-manager::permissions.issues_description',
@@ -79,6 +95,12 @@ return [
     'blacklist' => [
         'label' => 'hr-manager::permissions.blacklist_label',
         'description' => 'hr-manager::permissions.blacklist_description',
+        'division' => 'corporation',
+    ],
+
+    'leave' => [
+        'label' => 'hr-manager::permissions.leave_label',
+        'description' => 'hr-manager::permissions.leave_description',
         'division' => 'corporation',
     ],
 

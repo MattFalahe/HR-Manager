@@ -53,6 +53,17 @@ class MyCorpTabsTest extends TestCase
         $this->assertSame('surveys', MemberAreaService::tab('surveys', false, true, false, false));
     }
 
+    public function test_the_leave_tab_needs_its_table(): void
+    {
+        $this->assertSame('overview', MemberAreaService::tab('leave', false, true, true, true, false));
+    }
+
+    public function test_the_board_tab_needs_a_post(): void
+    {
+        $this->assertSame('overview', MemberAreaService::tab('board', false, true, true, true, true, false));
+        $this->assertSame('leave', MemberAreaService::tab('leave', false, true, true, true, true, false));
+    }
+
     public function test_an_unknown_tab_opens_the_overview(): void
     {
         $this->assertSame('overview', MemberAreaService::tab('../settings', false, true));

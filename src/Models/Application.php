@@ -116,8 +116,13 @@ class Application extends Model
 
     public function handlers()
     {
-        return $this->hasMany(ApplicationHandler::class, 'application_id')
-            ->orderBy('joined_at');
+        return $this->hasMany(ApplicationHandler::class, 'application_id')->orderBy('id');
+    }
+
+    /** Whoever joined first owns the application, the others help. See HandlerService. */
+    public function mainHandler(): ?ApplicationHandler
+    {
+        return $this->handlers->first();
     }
 
     public function character()

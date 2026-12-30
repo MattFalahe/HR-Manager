@@ -13,4 +13,13 @@ return [
     'create_template'     => 'Create Template',
     'view_members'        => 'View Members',
     'no_recent_activity'  => 'No recent activity.',
+
+    // The applications the viewer is a handler on
+    'handled_by_me'       => 'Handled by me',
+    'handled_all'         => 'All of mine',
+    'handled_open'        => 'Open',
+    'handled_past'        => 'Handled in the past',
+    'handled_counts'      => '{1} One, :main as main handler|[2,*] :n, :main as main handler',
+    'handled_none_open'   => 'None right now. Open an application and press Join as handler: whoever joins first is its main handler.',
+    'handled_none_past'   => 'None yet.',
 ];

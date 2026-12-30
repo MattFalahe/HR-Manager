@@ -46,6 +46,7 @@
                 </h3>
             </div>
             <div class="card-body">
+                @include('hr-manager::partials._find_name')
                 <form method="POST" action="{{ route('hr-manager.watchlist.store') }}">
                     @csrf
                     <input type="hidden" name="list_type" value="{{ $listType }}">
@@ -54,7 +55,7 @@
                         <div class="col-md-5">
                             <div class="form-group">
                                 <label>{{ trans('hr-manager::watchlist.main_label') }} <span class="text-danger">*</span></label>
-                                <input type="text" name="input" class="form-control"
+                                <input type="text" name="input" class="form-control" data-hr-find="character"
                                        placeholder="{{ trans('hr-manager::watchlist.input_placeholder') }}"
                                        value="{{ old('input') }}" required maxlength="64">
                                 <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::watchlist.input_help') }}</small>
@@ -107,7 +108,7 @@
                         <div class="col-md-6">
                             <div class="form-group mb-2">
                                 <label>{{ trans('hr-manager::watchlist.alliance_scope_label') }}</label>
-                                <input type="number" name="scope_alliance_id" class="form-control"
+                                <input type="number" name="scope_alliance_id" class="form-control" data-hr-find="alliance"
                                        placeholder="{{ trans('hr-manager::watchlist.alliance_id_placeholder') }}"
                                        value="{{ old('scope_alliance_id') }}">
                                 <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::watchlist.alliance_scope_help') }}</small>
@@ -136,7 +137,7 @@
                          above, which the reconciler later confirms or refutes. --}}
                     <div class="form-group mt-3">
                         <label>{{ trans('hr-manager::watchlist.alts_label') }}</label>
-                        <textarea name="suspected_alts" class="form-control" rows="3"
+                        <textarea name="suspected_alts" class="form-control" rows="3" data-hr-find="character"
                                   placeholder="{{ trans('hr-manager::watchlist.alts_placeholder') }}"
                                   maxlength="4000">{{ old('suspected_alts') }}</textarea>
                         <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::watchlist.alts_help') }}</small>

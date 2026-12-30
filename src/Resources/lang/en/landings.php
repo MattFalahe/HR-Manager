@@ -2,8 +2,6 @@
 
 return [
     'landings'              => 'Recruitment Pages',
-    'tab_pages'             => 'Pages',
-    'tab_templates'         => 'Form Templates',
     'pages_hint'            => 'The public pages people apply on. Each one asks the questions of the form template you pick for it.',
     'templates_hint'        => 'The questions applicants answer. Pick one of these on each recruitment page.',
     'landing'               => 'Recruitment Page',
@@ -29,7 +27,7 @@ return [
     'corporation'           => 'Recruiting Corporation',
     'corporation_help'      => 'Applications submitted via this page are stamped with this corporation and routed to its recruiters.',
     'template_form'         => 'Application Form Template',
-    'template_form_help'    => 'Which form template applicants fill out. Create them on the Form Templates tab of Recruitment Pages.',
+    'template_form_help'    => 'Which form template applicants fill out. Create them on the Form Templates tab under Recruitment Pages & Info.',
     'page_template'         => 'Visual Template',
     'page_template_help'    => 'Pick a layout/style for the public page.',
     'template_classic'      => 'Classic (hero + about + apply CTA)',
@@ -59,6 +57,8 @@ return [
     'next_steps_placeholder' => "Your application will be reviewed within 48 hours. You can check status anytime under your SeAT profile.\nQuestions? DM @recruiter on Discord.",
 
     'eligibility_heading'   => 'Eligibility requirements (optional)',
+    'eligibility_unknown'   => ':rule: nobody was found for :names. Check the spelling, or use the ID.',
+    'eligibility_list_help' => 'One name or ID per line.',
     'eligibility_help'      => 'Leave blank for no requirement. Failures shown to the applicant; they can still submit via a "request manual review" checkbox.',
 
     // Table columns

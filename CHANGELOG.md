@@ -2,6 +2,107 @@
 
 All notable changes to HR Manager will be documented in this file.
 
+## [1.1.2] - 2026-12-28 - Year in Review: Notice Board
+
+**Compatibility: backwards compatible.** Three migrations: 000078 for leave, 000079 and 000080 for the info board and the recruiter board, with tables of their own and tick boxes on webhooks. They change nothing you have, and leave that is set today stays as it is. Six entries in the menu are tabs of two now, and their old addresses still open them. Give somebody the new *Handle leave requests* permission, and tick *Leave requests*, *Info board* and *Recruiter board* on a webhook if you want those in Discord. If you require a scope profile under Settings → SSO & Scopes, members see from this version on which of its scopes their keys are missing, so check that it only holds what you really need.
+
+### Info board
+
+- **News for members, on a tab of its own on My Corp.** Posts have a title, a date and the name of whoever wrote them, newest first. The tab comes with the first post, so nobody gets an empty one.
+- **Members see what is new to them**: a count on the tab, a line on Overview, and a mark on the post until they have had the board open. Somebody with characters in two corporations hears about the other one as well. A post nobody opened stops counting as new after 30 days, so whoever joins later does not start with a pile of old news.
+- **Posts are on the board only.** Tick *Show it on Overview too* and the whole post is on Overview as well, under the message from HR, until its last day has passed or you take the mark off.
+- **Pin a post** and it stays at the top of the board. **Give it a last day** and members no longer see it after that, in EVE time. You still have it, so you can change it or give it another day.
+- **HR Manager → Member Content → Info Board** is where you write, for one corporation at a time. Correct a post later and members read when it was changed.
+- **New permission, *Write on the info board*** (`hr-manager.board`), for somebody who should post news and nothing else. Directors and admins can write without it. Everybody only writes for corporations they have a character in, admins for all.
+- **New webhook category, *Info board***: the title, the first lines and a link. Off until you tick it, and each post has a box *Also tell Discord* on top of that. It goes out once and mentions the role on the webhook. A correction sends nothing.
+- **The message from HR stays** as it is, at the top of Overview. It is for what always counts, the board for what is new.
+
+### Recruiter board
+
+- **News for the people who recruit, at the top of the HR Dashboard**: what to look for right now, how to answer applicants, who to ask. Everybody with the *Recruiter* permission reads the posts of the corporations they belong to. Members never see them.
+- **It works like the info board**: pin a post, give it a last day, correct it later. The Dashboard shows the first three in full and folds the rest.
+- **HR Manager → Recruitment Pages & Info → Recruiter Board** is where you write. Directors and admins can, and so can anybody with the new permission *Write on the recruiter board* (`hr-manager.recruiter_board`), for a head recruiter who is not a director.
+- **New webhook category, *Recruiter board***, apart from *Info board*, so nothing for recruiters ends up in the members' channel. Off until you tick it, and each post has the box *Also tell Discord*.
+
+### Text editor
+
+- **Buttons for bold, italic, headings, lists, quotes, links and a line** above the text on both boards and the message from HR, like the ones recruitment pages have. Pressed again, a button takes off what it put on, and Ctrl+Z takes back the last one. A list or a heading works on whole lines, wherever the cursor is. That goes for recruitment pages as well.
+- **Preview** shows the text the way it will be read, before you save it.
+- **A new line stays a new line in the message from HR too.** It took an empty line between two lines before. This also shows in the message you have now.
+
+### Who handles an application
+
+- **Whoever joins first is its main handler**, and everybody after that helps. The applications list has a column for each, the Dashboard names the main handler, and the application itself marks who is which. When the main handler leaves, the one who joined next takes over.
+- **Handled by me on the Dashboard**: the open applications you are on, the longest waiting first, and the last ten that are decided, with how many there were and how many of those were yours as main handler. It has every application you took part in, as main handler or not.
+- **Handled by me on the applications list** does the same for all of them, together with a status and the search.
+- **Top recruiters under Corp Health counts an application for its main handler.** It went to whoever pressed the last button, which was often a director. With nobody on the handler list it still does. The figure is worked out for the last 90 days when you open the page, so those are counted this way from the update on. Nothing stored changes.
+- **Joining twice no longer costs you your place.** Pressing *Join as handler* again, from a page that was still open, set the date you joined to that day and emptied your role label. Whoever did that before this update has their place back as well.
+
+### Menu
+
+- **Three entries with tabs instead of seven.** *Member Requests* has Alt Invites, Leave Requests and Reports, each with how many wait, and opens on the first one where something does. *Member Content* has the message from HR with the squads, the info board and surveys: everything you fill for My Corp. *Recruitment Pages* is *Recruitment Pages & Info* now, with a third tab for the recruiter board.
+- **Everybody only gets the tabs they have a permission for**, and no entry without any. Permissions are as they were, and old links and bookmarks still open their page.
+
+### Leave of absence
+
+- **Members ask for leave on My Corp**, on a tab of its own: a first and a last day, and a reason if they want to give one. They see there what became of it, and Overview tells them about an answer and how long their leave still runs. Up to a year ahead and a year long, never two on the same day.
+- **HR Manager → Member Requests → Leave Requests** is where it is answered, with a message to the member if you like. It has a permission of its own, *Handle leave requests* (`hr-manager.leave`), which no other brings, not even Director, and which opens no player pages. Admins have it. Nobody answers their own request. The dashboard counts what waits.
+- **It begins and ends by itself**, in EVE time, with a new hourly command `hr-manager:leaves`. The last day still counts. Three days before the end My Corp asks whether they need longer, and somebody who is back early says so with one button. HR can end leave or take it back.
+- **The reason stays between the member and the people who answer.** It is in no Discord message and on no player page.
+- **A purge comes first.** A request can't be approved while the player is marked for purge, and leave that was approved waits until a director cancels it.
+- **New webhook category, *Leave requests***: who asks for which days, who answered, and when leave begins and ends. Off until you tick it, and only a new request mentions the role. Webhooks with *Player Marked on LOA* or *Player Status Cleared* hear when leave begins or ends too. One that has several of them ticked gets one message.
+- **Leave a director sets on a player page ends by itself as well**, unless the last day is left empty, and the member sees on My Corp how long it runs, without the reason.
+- **Inactivity counts from the day somebody is back.** A long leave looked like months of silence to Corp Health the night after it ended, so whoever had just come back could be called dead weight. A wallet that stopped paying in is counted the same way.
+- **The LOA badge goes once the last day has passed.** On the Players list and the player page it stayed until somebody cleared the status, though Corp Health had stopped going by it.
+- The history timeline has an entry for when leave ends, next to the one for when it begins. Leave that was asked for is written down under whoever approved it.
+
+### Search by name
+
+- **Every field that takes characters, corporations or alliances can be searched by name.** Three letters of a name are enough, or the ticker, and picking somebody puts them in. On a list each one gets a line of its own.
+- **Where**: *Never flag*, the standings list and the alliance-tax exempt members under Settings, the add forms for the blacklist, the whitelist and intel, blacklist proposals, the two lists of corporations and alliances on a recruitment page, and moving a character or merging two identities on a player page.
+- **Part of a name finds whoever SeAT has come across.** EVE itself only answers for whole names, so for anybody else type the full one and choose *Look up in EVE*. Typing alone asks EVE nothing.
+- **A corporation and an alliance with the same name are told apart.** Pick one of the two and its ID goes in instead of the name, so it is the one you picked that counts. *Never flag* keeps both when both are on it, where saving it again used to leave only one.
+- **Names now work where only IDs did**: the alliance-tax exempt members, both lists on a recruitment page, and the identity to merge from. What you had there is kept, and shown by name. A name nobody can be found for is no longer dropped without a word.
+- Typing and pasting names or IDs works as before.
+
+### Players without a key
+
+- **Somebody whose keys are gone stays on the Players list** until they really leave the corporation. The list only knew people with a working key on a character in the corp, so a player who took back the last one disappeared from it, while the Members page and the purge board still had them.
+- **The list says so**: *No working key*, or how many are lost when some still work.
+- **Whether they are still in the corp needs no key.** HR goes by the corporation's member list, SeAT's affiliations and EVE's public record, as it already did for departures and purges. Once they leave they go from the list, their purge closes and Former Members has them.
+- **Lost characters count** under *Alts* and *In corp* on the list, as they do on the player page. Somebody who has just joined shows up as soon as the member list names them.
+- **Corp Health → Access has them as one person**, with the in-game, SeAT and Discord roles they still have. Each lost character was a row of its own there, as one with no SeAT account and no access, so a Director who took their key back was no longer named as one. *Unregistered* only counts characters that are on no SeAT account now, and *with lost keys* filters for the others.
+- **The recruitment access map names them too** when they hold an in-game or HR role.
+
+### Security issues
+
+- **Corp Health → Security** shows how often something happens that you should know about, month by month for the last 12 months: keys lost, joining without an application, blacklist hits, ISK with entities you rate badly, forbidden ships on contract, and payments the corporation doesn't usually make. Under it are the 10 people it happened with most, with what it was and when last, and the latest ones by date. Whoever has left since stays in it, marked *Left*. Directors only, like the rest of Corp Health.
+- **It counts people, not records.** What the same person does of the same kind within 24 hours is one issue, so somebody who takes back the keys of ten characters is one, not ten.
+- **Choose what counts.** Every kind has a button that counts it or leaves it out, for the figures, the chart and the list of people. ISK with people outside your alliance starts left out, because it is mostly ordinary trade, and so does joining without a SeAT account, because without one HR can't tell which characters belong to the same person. How many there are is on the button either way.
+- **The player page has the same for one person**, over all their characters and as far back as HR goes: how many, a chart of the last 12 months, and every one with its date. A lost key that is back says *Given back*.
+- **It covers what HR already has on record**, and nothing new is stored for it. For the months before HR kept track of a corporation, the page says so.
+
+### Player page
+
+- **Notes and history stay when a key goes.** What was written about one character, or about its application, was missing from the player page once that character's key was gone. It was never deleted, and is back.
+- **A status you set shows at once.** Mark somebody on LOA or for purge, or clear it, and the page could go on showing the old status, without the button to undo it: a few minutes normally, up to 12 hours with *Pre-warm player profiles in the background* on. It was saved right away, only the page was behind.
+
+### Corp Health
+
+- **Nobody stays on file as dead weight in a corporation they left.** Leaving has always taken somebody off, with a working key or without. But the nightly run only goes through corporations somebody has a working key in, so once the last one was gone, whoever was still on file there stayed. They were on no page any more, only in the table. The run clears them now. Somebody SeAT can't place stays until it can.
+- **The page starts like the other ones**, with what it does in a box and the corporation under it. The dropdown lists the corporations you can see, and with only one its name is there instead.
+- The Access tab is easier to read on a phone. Every row was as tall as a column is wide on a desktop.
+
+### My Corp
+
+- **Members see which scopes a key is missing.** A key that worked but lacked scopes you require said *Working* on My Corp, and only HR knew better. Now it says how many are missing and names them, on the Characters tab, with a line on Overview and in the count on the tab. It goes by the same profile as the Members page and Corp Health. Characters outside the corp are left alone, and with no profile required nothing is said.
+- **It says how to fix it, in the way that works.** While somebody is signed in, SeAT asks EVE for the scopes their main has, so with a main that is missing some, linking a character again brings back the same gap. The page then says to sign out and in again with the main first, has a button for it and brings them back. With all of them on the main, linking again is enough.
+- If SeAT's own login asks for less than you require, the button and *Re-link a character* use the profile you require instead.
+
+### Updating
+
+- **An update shows on every page right away.** SeAT keeps a prepared copy of each page and only makes a new one when the page's file is newer. Those files carry the date of the release, so a page somebody first opened between the release and your update went on showing the old version until the release after that. HR now drops the copies of its own pages whenever the migrations run, which SeAT Docker does on every start. Pages of SeAT and other plugins are left alone.
+
 ## [1.1.1] - 2026-12-28 - Year in Review: Small Fixes
 
 **Compatibility: backwards compatible.** No migrations, and everything you picked in 1.1.0 is kept.

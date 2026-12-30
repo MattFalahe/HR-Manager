@@ -471,7 +471,7 @@
                                 {{ trans('hr-manager::tiers.unmapped') }}
                             </span>
                         @endif
-                        @if($status && $status->status === 'loa')
+                        @if($status && $status->isLoaActive())
                             <span class="badge" style="background: #e0a800; color: #1a1a1a; font-weight: 600;">
                                 <i class="fas fa-umbrella-beach"></i>
                                 {{ $status->loa_until ? trans('hr-manager::players.loa_until') . ' ' . $status->loa_until->format('M d, Y') : trans('hr-manager::players.loa_open_ended') }}
@@ -483,6 +483,11 @@
                             </span>
                         @else
                             <span class="badge badge-hr badge-accepted">{{ trans('hr-manager::players.status_active') }}</span>
+                        @endif
+                        @if($nextLeave)
+                            <span class="badge" style="background: rgba(224, 168, 0, 0.18); color: #ffd866; border: 1px solid rgba(224, 168, 0, 0.45);">
+                                <i class="fas fa-umbrella-beach"></i> {{ trans('hr-manager::players.leave_approved', ['from' => $nextLeave->starts_on->format('M d, Y'), 'to' => $nextLeave->ends_on->format('M d, Y')]) }}
+                            </span>
                         @endif
                         @if(!empty($discord['available']) && !empty($discord['discord_username']))
                             <span class="badge" style="background: rgba(88,101,242,0.18); color: #c7d2fe; border: 1px solid rgba(88,101,242,0.4);" title="{{ trans('hr-manager::members.discord_user') }}">
@@ -1336,6 +1341,7 @@
                     'hr.purge.reminder_t0'               => ['fa-bell',             'var(--hr-danger, #dc3545)'],
                     // LOA / status
                     'hr.player.loa_marked'               => ['fa-umbrella-beach',   'var(--hr-warning, #ffc107)'],
+                    'hr.player.loa_ended'                => ['fa-suitcase-rolling', 'var(--hr-success, #28a745)'],
                     'hr.player.status_cleared'           => ['fa-check-circle',     'var(--hr-success, #28a745)'],
                     // Onboarding
                     'hr.onboarding.welcome_sent'         => ['fa-hand-holding-heart', 'var(--hr-success, #28a745)'],
@@ -1382,6 +1388,7 @@
                     'hr.purge.reminder_t48'                   => 'Purge reminder — 48 hours out',
                     'hr.purge.reminder_t0'                    => 'Purge reminder — final',
                     'hr.player.loa_marked'                    => 'Marked on leave (LOA)',
+                    'hr.player.loa_ended'                     => 'Leave over (LOA)',
                     'hr.player.status_cleared'                => 'Status cleared',
                     'hr.onboarding.welcome_sent'              => 'Welcome message sent',
                     'hr.squad.removed'                        => 'Removed from a squad',
@@ -1463,7 +1470,8 @@
                             'hr.player.inactive_director', 'hr.player.silent_wallet_director',
                             'hr.player.milestone_reached', 'hr.onboarding.welcome_sent',
                         ], true)
-                        || (($event->payload['via'] ?? null) === 'purge_auto');
+                        || (($event->payload['via'] ?? null) === 'purge_auto')
+                        || !empty($event->payload['by_itself']);
                 };
             @endphp
             <div class="card card-dark mb-3">
@@ -1522,6 +1530,10 @@
                     @endif
                 </div>
             </div>
+
+            @if($security !== null)
+                @include('hr-manager::players.partials._security')
+            @endif
 
             {{-- Notes (all surfaces) --}}
             <div class="card card-dark mb-3">
@@ -1938,7 +1950,7 @@
                                                     <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::identity.reassign_help') }}</p>
                                                     <div class="form-group">
                                                         <label>{{ trans('hr-manager::identity.target_label') }}</label>
-                                                        <input type="text" name="target" class="form-control" required maxlength="96" placeholder="{{ trans('hr-manager::identity.target_placeholder') }}">
+                                                        <input type="text" name="target" class="form-control" required maxlength="96" data-hr-find="character" placeholder="{{ trans('hr-manager::identity.target_placeholder') }}">
                                                         <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::identity.target_help') }}</small>
                                                     </div>
                                                     <div class="form-group">
@@ -1976,7 +1988,7 @@
                         @csrf
                         <div class="form-group">
                             <label>{{ trans('hr-manager::identity.merge_from_label') }}</label>
-                            <input type="number" name="from" class="form-control" required min="1" placeholder="{{ trans('hr-manager::identity.merge_from_placeholder') }}">
+                            <input type="text" name="from" class="form-control" required maxlength="96" value="{{ old('from') }}" data-hr-find="character" placeholder="{{ trans('hr-manager::identity.merge_from_placeholder') }}">
                             <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::identity.merge_from_help') }}</small>
                         </div>
                         <div class="form-group">
@@ -1993,6 +2005,9 @@
     @endcan
 
     @include('hr-manager::partials._more_plugins', ['page' => 'player'])
+    @can('hr-manager.director')
+        @include('hr-manager::partials._find_name')
+    @endcan
 
 </div>
 

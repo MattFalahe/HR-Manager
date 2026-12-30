@@ -115,7 +115,7 @@ class PlayerService
             ->where('corporation_id', $corporationId)
             ->first();
 
-        $noteCount = $this->noteCountForPlayer($userId, $characters->pluck('character_id')->all());
+        $noteCount = $this->noteCountForPlayer($userId, app(CorpPresenceService::class)->linkedCharacterIds($userId));
 
         $walletRollup = $this->aggregateWalletSignals($characters, $corporationId);
 
@@ -314,26 +314,22 @@ class PlayerService
 
     /**
      * Index-page row builder. One row per SeAT user with at least one
-     * character currently in $corporationId. Light query - only enough
-     * data to render a list (name, alt count, tier badge, status flag).
+     * character currently in $corporationId, working key or not: somebody who
+     * took their keys back is still in the corp, and often the one a director
+     * is looking for. Light query - only enough data to render a list (name,
+     * alt count, keys, tier badge, status flag).
      *
      * @return \Illuminate\Pagination\LengthAwarePaginator
      */
     public function indexForCorporation(int $corporationId, ?string $search = null, int $perPage = 50)
     {
-        // Users who have at least one character currently in the target corp
-        $userIds = DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->distinct()
-            ->pluck('refresh_tokens.user_id');
+        $inCorp = app(CorpPresenceService::class)->accountsInCorp($corporationId);
 
-        if ($userIds->isEmpty()) {
+        if ($inCorp === []) {
             return new \Illuminate\Pagination\LengthAwarePaginator([], 0, $perPage);
         }
 
-        $query = User::whereIn('id', $userIds);
+        $query = User::whereIn('id', array_keys($inCorp));
 
         if ($search) {
             // Search the user's main character name
@@ -344,28 +340,25 @@ class PlayerService
 
         $users = $query->paginate($perPage);
 
-        // The whole page's characters, corporations and statuses at once.
+        // The whole page's characters and statuses at once.
         $shown = $users->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $charactersByUser = $this->charactersForUsers($shown);
-        $corpOf = $this->affiliationCorpIds(collect($charactersByUser)->flatMap(fn (Collection $own) => $own->pluck('character_id'))
-            ->map(fn ($id) => (int) $id)->unique()->values()->all());
+        $charactersByUser = $this->ownedCharactersForUsers($shown);
         $statuses = PlayerStatus::where('corporation_id', $corporationId)->whereIn('user_id', $shown)->get()->keyBy('user_id');
 
         // Decorate each user with summary fields
-        $users->getCollection()->transform(function (User $u) use ($corporationId, $charactersByUser, $corpOf, $statuses) {
+        $users->getCollection()->transform(function (User $u) use ($corporationId, $charactersByUser, $inCorp, $statuses) {
             $characters = $charactersByUser[(int) $u->id] ?? new Collection();
             $tier = $this->tier->resolveTier($u->id, $corporationId);
             $status = $statuses->get($u->id);
+            $keys = $inCorp[(int) $u->id] ?? [];
 
             $main = $characters->firstWhere('character_id', $u->main_character_id) ?? $characters->first();
-            $inCorpCount = $characters
-                ->filter(fn (CharacterInfo $c) => ($corpOf[(int) $c->character_id] ?? null) === $corporationId)
-                ->count();
 
             $u->hr_summary = [
                 'main_character'  => $main,
-                'alt_count'       => $characters->count(),
-                'in_corp_count'   => $inCorpCount,
+                'alt_count'       => max($characters->count(), count($keys)),
+                'in_corp_count'   => count($keys),
+                'keys'            => $keys,
                 'tier'            => $tier,
                 'status'          => $status,
             ];
@@ -401,20 +394,19 @@ class PlayerService
     }
 
     /**
-     * charactersForUser() for a page of people, each by name. Somebody with no
-     * live token is left out.
+     * ownedCharactersForUser() for a page of people, each by name.
      *
      * @param  array<int>  $userIds
      * @return array<int, Collection>
      */
-    private function charactersForUsers(array $userIds): array
+    private function ownedCharactersForUsers(array $userIds): array
     {
         if (empty($userIds)) {
             return [];
         }
 
-        $ownerOf = RefreshToken::whereIn('user_id', $userIds)
-            ->whereNull('deleted_at')
+        // DB::table for the same reason as there: revoked keys count.
+        $ownerOf = DB::table('refresh_tokens')->whereIn('user_id', $userIds)
             ->pluck('user_id', 'character_id')
             ->all();
 

@@ -48,17 +48,14 @@ class CorpAccessService
      */
     public function forCorporation(int $corporationId): array
     {
-        // Corp accounts: users with a (non-deleted) character in this corp.
-        $corpUserIds = Schema::hasTable('refresh_tokens') && Schema::hasTable('character_affiliations')
-            ? DB::table('refresh_tokens')
-                ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-                ->where('character_affiliations.corporation_id', $corporationId)
-                ->whereNull('refresh_tokens.deleted_at')
-                ->pluck('refresh_tokens.user_id')->map(fn ($i) => (int) $i)->unique()->values()->all()
-            : [];
+        // Corp accounts: users with a character in this corp, working key or
+        // not. Taking a key back takes nothing else away: the account keeps its
+        // SeAT and Discord roles, and those are what this page is about.
+        $accounts    = app(CorpPresenceService::class)->accountsInCorp($corporationId);
+        $corpUserIds = array_keys($accounts);
 
         // Corp headcount is CHARACTER-based (member tracking): total tracked
-        // characters, and how many of those actually carry a SeAT token. The
+        // characters, and how many of those belong to a SeAT account. The
         // registered/unregistered split must be counted in characters — mixing
         // it with the account count (a person owns many characters) is wrong.
         $departed    = app(CorpPresenceService::class)->departedIds($corporationId);
@@ -68,9 +65,7 @@ class CorpAccessService
             : count($corpUserIds);
         $registeredCharCount = (Schema::hasTable('corporation_member_trackings') && Schema::hasTable('refresh_tokens'))
             ? (int) DB::table('corporation_member_trackings as m')
-                ->join('refresh_tokens as rt', function ($j) {
-                    $j->on('rt.character_id', '=', 'm.character_id')->whereNull('rt.deleted_at');
-                })
+                ->join('refresh_tokens as rt', 'rt.character_id', '=', 'm.character_id')
                 ->where('m.corporation_id', $corporationId)
                 ->whereNotIn('m.character_id', $departed)
                 ->distinct()->count('m.character_id')
@@ -88,7 +83,7 @@ class CorpAccessService
         $hrDirectors = array_intersect($this->permissionUserIds('hr-manager.director'), $corpUserIds);
 
         // In-game Directors in this corp -> the accounts behind them.
-        $ingameDirectorUsers = $this->ingameDirectorUsers($corporationId);
+        $ingameDirectorUsers = $this->ingameDirectorUsers($corporationId, $accounts);
 
         // Classifier category per account (for the dormant-with-power cross-ref).
         $categoryByUser = $this->categoryByUser($corporationId);
@@ -180,6 +175,7 @@ class CorpAccessService
                 'user_id'                 => $uid,
                 'main_character_id'       => (int) ($mainByUser[$uid] ?? 0),
                 'main_name'               => $nameFor($uid),
+                'keys'                    => $accounts[$uid],
                 'tier_level'              => $tier['level'] ?? null,
                 'tier_threshold'          => $tier['threshold_days'] ?? null,
                 'superuser'               => $isSuper,
@@ -199,7 +195,7 @@ class CorpAccessService
             ];
         }
 
-        // Unregistered characters (tracked in the corp, but with no SeAT token)
+        // Unregistered characters (tracked in the corp, but on no SeAT account)
         // are the biggest visibility gap — list them too, one row each, so a
         // director sees who has zero SeAT oversight AND no Discord link. They
         // have no account, so no tier / roles; sort to the very bottom.
@@ -208,6 +204,7 @@ class CorpAccessService
                 'user_id'                 => null,
                 'main_character_id'       => $uc['character_id'],
                 'main_name'               => $uc['name'],
+                'keys'                    => [],
                 'tier_level'              => null,
                 'tier_threshold'          => null,
                 'superuser'               => false,
@@ -243,6 +240,7 @@ class CorpAccessService
                 'member_total'       => $memberTotal,
                 'registered_char_count' => $registeredCharCount,
                 'unregistered_count' => $unregisteredCount,
+                'keys_lost_count'    => count(array_filter($accounts, fn (array $keys) => in_array(false, $keys, true))),
                 'superuser_count'    => count($superusers),
                 'hr_admin_count'     => count($hrAdmins),
                 'hr_director_count'  => count($hrDirectors),
@@ -382,47 +380,53 @@ class CorpAccessService
         }, $byUser);
     }
 
-    /** Accounts (corp-scoped) that hold Director in-game, with the holding char names. */
-    private function ingameDirectorUsers(int $corporationId): array
+    /**
+     * Accounts that hold Director in-game, with the holding char names. The
+     * roles come from the corp's own key, so the Director's may be long gone.
+     *
+     * @param  array<int, array<int, bool>>  $accounts  CorpPresenceService::accountsInCorp()
+     */
+    private function ingameDirectorUsers(int $corporationId, array $accounts): array
     {
-        if (!Schema::hasTable('corporation_roles') || !Schema::hasTable('refresh_tokens')) {
+        if (!Schema::hasTable('corporation_roles')) {
             return [];
         }
         try {
-            $rows = DB::table('corporation_roles')
-                ->join('refresh_tokens', function ($j) {
-                    $j->on('refresh_tokens.character_id', '=', 'corporation_roles.character_id')
-                      ->whereNull('refresh_tokens.deleted_at');
-                })
-                ->where('corporation_roles.corporation_id', $corporationId)
-                ->where('corporation_roles.type', 'roles')
-                ->where('corporation_roles.role', 'Director')
-                ->select(['refresh_tokens.user_id', 'corporation_roles.character_id'])
-                ->get();
+            $directors = DB::table('corporation_roles')
+                ->where('corporation_id', $corporationId)
+                ->where('type', 'roles')
+                ->where('role', 'Director')
+                ->pluck('character_id')->map(fn ($i) => (int) $i)->unique()->values()->all();
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] CorpAccessService director query failed: ' . $e->getMessage());
             return [];
         }
 
-        $charIds = $rows->pluck('character_id')->map(fn ($i) => (int) $i)->unique()->values()->all();
-        $charNames = !empty($charIds)
-            ? app(NameResolutionService::class)->getCharacterNamesWithFallback($charIds)
-            : [];
-
         $byUser = [];
-        foreach ($rows as $r) {
-            $uid = (int) $r->user_id;
-            $cid = (int) $r->character_id;
-            $byUser[$uid][] = $charNames[$cid] ?? ('#' . $cid);
+        foreach ($accounts as $uid => $keys) {
+            $holding = array_values(array_intersect($directors, array_keys($keys)));
+            if ($holding !== []) {
+                $byUser[$uid] = $holding;
+            }
         }
-        return $byUser;
+        if ($byUser === []) {
+            return [];
+        }
+
+        $charNames = app(NameResolutionService::class)->getCharacterNamesWithFallback(array_merge(...array_values($byUser)));
+
+        return array_map(
+            fn (array $ids) => array_map(fn (int $cid) => $charNames[$cid] ?? ('#' . $cid), $ids),
+            $byUser
+        );
     }
 
     /**
-     * Characters tracked in the corp (member tracking) that carry no SeAT
-     * token — i.e. no SeAT account at all. Returns [['character_id'=>, 'name'=>]]
-     * name-sorted. Empty without member tracking or refresh_tokens (can't tell
-     * registered from not).
+     * Characters tracked in the corp (member tracking) that are on no SeAT
+     * account at all. One whose key is gone still belongs to somebody, and is
+     * on their row. Returns [['character_id'=>, 'name'=>]] name-sorted. Empty
+     * without member tracking or refresh_tokens (can't tell registered from
+     * not).
      */
     private function unregisteredCharacters(int $corporationId): array
     {
@@ -431,9 +435,7 @@ class CorpAccessService
         }
         try {
             $charIds = DB::table('corporation_member_trackings as m')
-                ->leftJoin('refresh_tokens as rt', function ($j) {
-                    $j->on('rt.character_id', '=', 'm.character_id')->whereNull('rt.deleted_at');
-                })
+                ->leftJoin('refresh_tokens as rt', 'rt.character_id', '=', 'm.character_id')
                 ->where('m.corporation_id', $corporationId)
                 ->whereNotIn('m.character_id', app(CorpPresenceService::class)->departedIds($corporationId))
                 ->whereNull('rt.character_id')

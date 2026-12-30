@@ -109,6 +109,10 @@ return [
     'token_active'         => 'ESI token active',
     'token_expired'        => 'ESI token expired or revoked — this character needs to re-authenticate',
     'token_missing'        => 'No ESI token on record for this character',
+    'keys_none'            => 'No working key',
+    'keys_none_tip'        => 'None of this player\'s characters in the corporation has a working ESI key, so nothing new about their activity comes in. Whether they are still in the corporation is followed without one.',
+    'keys_some'            => '{1}:count key lost|[2,*]:count keys lost',
+    'keys_some_tip'        => 'Characters of this player in the corporation whose ESI key no longer works. The player page shows which.',
     'activity_active'      => 'Active — used within the last 30 days',
     'activity_idle'        => 'Idle — last used 1–3 months ago',
     'activity_inactive'    => 'Inactive — not used in over 3 months (a dormant alt)',
@@ -216,6 +220,7 @@ return [
     'status_marked_for_purge' => 'Marked for Purge',
     'loa_until'            => 'On leave until',
     'loa_open_ended'       => 'On leave (open-ended)',
+    'leave_approved'       => 'Leave approved, :from to :to',
     'purge_scheduled_for'  => 'Purge scheduled for',
 
     // Purge role-strip warning banner
@@ -293,7 +298,7 @@ return [
     // Actions
     'actions'              => 'Actions',
     'mark_loa'             => 'Mark on LOA',
-    'mark_loa_help'        => 'Suppress inactivity alerts until they return.',
+    'mark_loa_help'        => 'Suppress inactivity alerts until they return. With a last day it ends by itself, and My Corp shows the member how long it runs, without your reason.',
     'mark_for_purge'       => 'Mark for Purge',
     'mark_for_purge_help'  => 'Flag for kick. Reminder notifications fire as the date approaches (Phase 4).',
     'clear_status'         => 'Clear Status',

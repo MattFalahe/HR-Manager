@@ -25,6 +25,29 @@
         <a href="{{ $tabLink('characters') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::my-corp.see_characters') }}</a>
     </div>
 @endforeach
+@foreach($leavesAnswered as $l)
+    <div class="mc-call">
+        <i class="fas fa-umbrella-beach"></i>
+        <span class="mc-call-text">{{ trans('hr-manager::leave.told_' . $l->status, ['from' => $l->starts_on->format('j F Y'), 'to' => $l->ends_on?->format('j F Y')]) }}</span>
+        <a href="{{ $tabLink('leave') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::leave.see') }}</a>
+    </div>
+@endforeach
+@if($leaveNow)
+    @php
+        $leaveEnds = $leaveNow->ends_on;
+        $endsSoon = $leaveEnds !== null && now()->startOfDay()->diffInDays($leaveEnds, false) <= \HrManager\Services\LeaveService::ENDS_SOON;
+    @endphp
+    <div class="mc-call {{ $endsSoon ? 'warn' : '' }}">
+        <i class="fas fa-umbrella-beach"></i>
+        <span class="mc-call-text">
+            {{ $leaveEnds ? trans('hr-manager::leave.on_leave_until', ['date' => $leaveEnds->format('j F Y')]) : trans('hr-manager::leave.on_leave_open') }}
+            @if($endsSoon)
+                <small>{{ trans('hr-manager::leave.ends_soon') }}</small>
+            @endif
+        </span>
+        <a href="{{ $tabLink('leave') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::leave.see') }}</a>
+    </div>
+@endif
 @foreach($otherCorps as $otherId => $counts)
     @php
         $things = [];
@@ -46,9 +69,31 @@
     </div>
 @endif
 
+@if(!empty($keysShort))
+    <div class="mc-call warn">
+        <i class="fas fa-key"></i>
+        <span class="mc-call-text">{{ trans_choice('hr-manager::my-corp.keys_short', count($keysShort), ['names' => implode(', ', array_column($keysShort, 'name'))]) }}</span>
+        <a href="{{ $tabLink('characters') }}" class="btn btn-sm btn-hr-secondary">{{ trans('hr-manager::my-corp.see_characters') }}</a>
+    </div>
+@endif
+
 @if($message !== '')
     @include('hr-manager::my-corp.partials._message')
 @endif
+{{-- Only the posts marked for this tab. The count on the Info board tab says
+     when there are others. --}}
+@foreach($postsFeatured as $post)
+    <article class="mc-panel mc-from-hr mc-post">
+        <h5>
+            <i class="fas fa-newspaper"></i> {{ $post->title }}
+            @if($postsNew->contains('id', $post->id))
+                <span class="badge badge-danger">{{ trans('hr-manager::board.new') }}</span>
+            @endif
+        </h5>
+        <small>@include('hr-manager::board._byline')</small>
+        <div class="mc-message">{!! $post->html() !!}</div>
+    </article>
+@endforeach
 
 <div class="mc-head">
     <h4><i class="fas fa-star"></i> {{ trans('hr-manager::my-corp.year_title', ['year' => $year, 'corp' => $corpName]) }}</h4>

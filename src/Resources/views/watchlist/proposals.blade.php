@@ -28,6 +28,7 @@
         <div class="card card-dark mb-3">
             <div class="card-header"><h3 class="card-title"><i class="fas fa-hand-paper"></i> {{ trans('hr-manager::proposals.form') }}</h3></div>
             <div class="card-body">
+                @include('hr-manager::partials._find_name')
                 <form method="POST" action="{{ route('hr-manager.proposals.store') }}" id="hrProposal">
                     @csrf
                     <div class="form-group">
@@ -43,12 +44,12 @@
                         <div class="col-md-6">
                             <div class="form-group" data-about="player" @if($several) hidden @endif>
                                 <label for="hrMain">{{ trans('hr-manager::proposals.main') }} <span class="text-danger">*</span></label>
-                                <input type="text" name="main" id="hrMain" class="form-control" maxlength="64" value="{{ old('main', $prefill) }}" placeholder="{{ trans('hr-manager::proposals.main_placeholder') }}" @if(!$several) required @endif>
+                                <input type="text" name="main" id="hrMain" class="form-control" data-hr-find="character" maxlength="64" value="{{ old('main', $prefill) }}" placeholder="{{ trans('hr-manager::proposals.main_placeholder') }}" @if(!$several) required @endif>
                             </div>
                             <div class="form-group">
                                 <label for="hrOthers" data-about="player" @if($several) hidden @endif>{{ trans('hr-manager::proposals.alts') }}</label>
                                 <label for="hrOthers" data-about="several" @if(!$several) hidden @endif>{{ trans('hr-manager::proposals.several') }} <span class="text-danger">*</span></label>
-                                <textarea name="others" id="hrOthers" class="form-control" rows="4" maxlength="3500" @if($several) required @endif>{{ old('others') }}</textarea>
+                                <textarea name="others" id="hrOthers" class="form-control" rows="4" data-hr-find="character" maxlength="3500" @if($several) required @endif>{{ old('others') }}</textarea>
                                 <small class="hr-hint" data-about="player" @if($several) hidden @endif>{{ trans('hr-manager::proposals.alts_help') }}</small>
                                 <small class="hr-hint" data-about="several" @if(!$several) hidden @endif>{{ trans('hr-manager::proposals.several_help') }}</small>
                             </div>

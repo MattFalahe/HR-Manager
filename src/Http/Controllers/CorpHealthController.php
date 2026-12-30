@@ -6,6 +6,7 @@ use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
 use HrManager\Models\PlayerClassification;
 use HrManager\Services\ClassifierService;
 use HrManager\Services\CorpStatusService;
+use HrManager\Services\SecurityIssueService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
@@ -130,7 +131,7 @@ class CorpHealthController extends Controller
         if (!in_array($activeTab, CorpStatusService::TABS, true)) {
             $activeTab = 'overview';
         }
-        if (in_array($activeTab, ['economy', 'purge', 'structure-compliance', 'membership', 'alignment', 'access'], true) && !auth()->user()->can('hr-manager.director')) {
+        if (in_array($activeTab, ['economy', 'purge', 'structure-compliance', 'membership', 'alignment', 'access', 'security'], true) && !auth()->user()->can('hr-manager.director')) {
             $activeTab = 'overview';
         }
 
@@ -192,6 +193,12 @@ class CorpHealthController extends Controller
             ? app(\HrManager\Services\CorpAccessService::class)->forCorporation($corporationId)
             : null;
 
+        // Security tab (director-only, lazy): issues by month, kind and person.
+        $kinds = $request->input('kinds');
+        $security = ($activeTab === 'security')
+            ? app(SecurityIssueService::class)->forCorporation($corporationId, SecurityIssueService::pick(is_string($kinds) ? $kinds : null))
+            : null;
+
         // Game and comms presence over 30 days (lazy — Composition tab only).
         $commsPresence = ['available' => false];
         if ($activeTab === 'composition') {
@@ -226,7 +233,8 @@ class CorpHealthController extends Controller
             'structureCompliance',
             'roleAlignEnabled',
             'roleAlignment',
-            'corpAccess'
+            'corpAccess',
+            'security'
         ));
     }
 
@@ -375,19 +383,8 @@ class CorpHealthController extends Controller
             \Illuminate\Support\Facades\Log::warning('[HR Manager] coherence query failed: ' . $e->getMessage());
         }
 
-        // Users with at least one character in this corp
-        $usersInCorp = DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->select(['refresh_tokens.user_id', 'character_affiliations.character_id'])
-            ->get();
-
-        // Map: user_id => [character_ids]
-        $userChars = [];
-        foreach ($usersInCorp as $row) {
-            $userChars[(int) $row->user_id][] = (int) $row->character_id;
-        }
+        // Users with at least one character in this corp: user_id => [character_ids]
+        $userChars = array_map('array_keys', app(\HrManager\Services\CorpPresenceService::class)->accountsInCorp($corporationId));
 
         $hasRole = [];
         $missingRole = [];
@@ -422,23 +419,30 @@ class CorpHealthController extends Controller
      */
     private function buildAccessMap(int $corporationId): array
     {
+        // Everybody with a character in THIS corp. The in-game roles come from
+        // the corp's own key, so somebody who took theirs back is still known to
+        // hold one, and has to show up here all the more.
+        $accounts = app(\HrManager\Services\CorpPresenceService::class)->accountsInCorp($corporationId);
+        $ownerOf = [];
+        foreach ($accounts as $uid => $keys) {
+            $ownerOf += array_fill_keys(array_keys($keys), $uid);
+        }
+
         // In-game Personnel Manager / Director role holders in this corp -> users.
         $ingameByUser = [];
         try {
             if (\HrManager\Support\Schema::hasTable('corporation_roles')) {
                 $roleRows = DB::table('corporation_roles')
-                    ->join('refresh_tokens', function ($j) {
-                        $j->on('refresh_tokens.character_id', '=', 'corporation_roles.character_id')
-                          ->whereNull('refresh_tokens.deleted_at');
-                    })
-                    ->where('corporation_roles.corporation_id', $corporationId)
-                    ->where('corporation_roles.type', 'roles')
-                    ->whereIn('corporation_roles.role', ['Personnel_Manager', 'Director'])
-                    ->select(['refresh_tokens.user_id', 'corporation_roles.role', 'corporation_roles.character_id'])
-                    ->get();
+                    ->where('corporation_id', $corporationId)
+                    ->where('type', 'roles')
+                    ->whereIn('role', ['Personnel_Manager', 'Director'])
+                    ->get(['role', 'character_id']);
                 foreach ($roleRows as $r) {
-                    $uid   = (int) $r->user_id;
                     $cid   = (int) $r->character_id;
+                    $uid   = $ownerOf[$cid] ?? null;
+                    if ($uid === null) {
+                        continue; // no account, or no longer in the corp
+                    }
                     $isPm  = $r->role === 'Personnel_Manager';
                     $isDir = $r->role === 'Director';
                     $ingameByUser[$uid]['pm']       = ($ingameByUser[$uid]['pm'] ?? false) || $isPm;
@@ -461,12 +465,7 @@ class CorpHealthController extends Controller
         $hrAdmin     = $this->hrPermissionUserIds('hr-manager.admin');
         $hrDecide    = array_values(array_unique(array_merge($hrPersonnel, $hrDirector, $hrAdmin)));
 
-        // Corp scope: only users with a character in THIS corp.
-        $corpUserIds = DB::table('refresh_tokens')
-            ->join('character_affiliations', 'refresh_tokens.character_id', '=', 'character_affiliations.character_id')
-            ->where('character_affiliations.corporation_id', $corporationId)
-            ->whereNull('refresh_tokens.deleted_at')
-            ->pluck('refresh_tokens.user_id')->map(fn ($i) => (int) $i)->unique()->all();
+        $corpUserIds = array_keys($accounts);
 
         // Relevant = anyone in this corp with HR recruitment authority OR an
         // in-game recruitment role (the in-game holders are already corp-scoped).
@@ -529,6 +528,7 @@ class CorpHealthController extends Controller
                 'user_id'           => $uid,
                 'main_character_id' => $mainId,
                 'main_name'         => $names[$mainId] ?? ('User #' . $uid),
+                'keys'              => $accounts[$uid] ?? [],
                 'hr'                => [
                     'recruiter'  => $isRecruiterHr,
                     'personnel'  => in_array($uid, $hrPersonnel, true),

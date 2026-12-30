@@ -72,6 +72,13 @@ class ClassifyPlayersCommand extends Command
         $bar->finish();
         $this->newLine(2);
 
+        if (!$this->option('corporation_id')) {
+            $pruned = $classifier->pruneUnvisited(array_map('intval', $corpIds));
+            if ($pruned > 0) {
+                $this->info(sprintf('Cleared %d classification(s) of people who left a corporation nobody has a working key in.', $pruned));
+            }
+        }
+
         $this->info(sprintf('Done. Totals: active=%d at_risk=%d inactive=%d dead_weight=%d inactive_directors=%d',
             $totals['active'], $totals['at_risk'], $totals['inactive'],
             $totals['dead_weight'], $totals['inactive_directors']));

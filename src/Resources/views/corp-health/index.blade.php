@@ -17,6 +17,10 @@
     .hr-manager-wrapper details.sc-structure > summary.sc-summary::after { display: none; }
     .hr-manager-wrapper details.sc-structure[open] > summary .sc-chevron { transform: rotate(90deg); }
     .hr-manager-wrapper details.sc-structure .sc-chevron { transition: transform 0.12s ease; }
+    /* The columns stack on a phone, where their widths would become heights. */
+    @media (max-width: 767.98px) {
+        .access-person-row > div { flex: 0 0 auto !important; }
+    }
     /* Attention badge for access gaps (unregistered / no Discord link). */
     @keyframes hr-access-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
     .hr-manager-wrapper .hr-blink { animation: hr-access-blink 1.15s ease-in-out infinite; }
@@ -31,21 +35,23 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.corp_health_intro') }}</p>
-
-    @if($corporations->count() > 1)
-        <div class="mb-3">
-            <form method="GET" action="{{ route('hr-manager.corp-health.index') }}" class="form-inline" style="gap: 8px;">
-                <label class="mb-0 mr-2" style="color: var(--hr-text-muted);">{{ trans('hr-manager::corp-health.corporation_context') }}:</label>
-                <select name="corporation_id" class="form-control form-control-sm" style="min-width: 320px;" onchange="this.form.submit()">
-                    @include('hr-manager::partials._corporation_options', ['picked' => (int) $corporationId, 'tickers' => true])
-                </select>
-                {{-- Preserve the active tab when switching corp --}}
-                <input type="hidden" name="ch_tab" value="{{ $activeTab }}">
-                <noscript><button type="submit" class="btn btn-sm btn-hr-primary ml-2">Go</button></noscript>
-            </form>
+    <div class="page-intro-banner">
+        <div class="page-intro-header">
+            <div class="page-intro-body">
+                <h4><i class="fas fa-heartbeat"></i> {{ trans('hr-manager::corp-health.intro_label') }}</h4>
+                <p>{{ trans('hr-manager::corp-health.corp_health_intro') }}</p>
+            </div>
         </div>
-    @endif
+    </div>
+
+    {{-- Another corporation opens on the same tab, counting the same kinds. --}}
+    @include('hr-manager::partials._corp_picker', [
+        'pickerRoute' => 'hr-manager.corp-health.index',
+        'pickerMore'  => array_filter([
+            'ch_tab' => $activeTab,
+            'kinds'  => $activeTab === 'security' && is_string(request('kinds')) ? request('kinds') : null,
+        ]),
+    ])
 
     {{-- ============================================================
          Canonical AdminLTE card-tabs (matches CWM / Mining Manager). The
@@ -103,6 +109,11 @@
                     <li class="nav-item">
                         <a class="nav-link {{ $activeTab === 'access' ? 'active' : '' }}" href="{{ $tabLink('access') }}">
                             <i class="fas fa-key"></i> {{ trans('hr-manager::corp-health.tab_access') }}
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {{ $activeTab === 'security' ? 'active' : '' }}" href="{{ $tabLink('security') }}">
+                            <i class="fas fa-user-shield"></i> {{ trans('hr-manager::security.tab') }}
                         </a>
                     </li>
                 @endcan
@@ -1321,6 +1332,7 @@
                                         <td style="white-space: nowrap;">
                                             <img src="https://images.evetech.net/characters/{{ $r['main_character_id'] }}/portrait?size=32" style="width:24px;height:24px;border-radius:50%;vertical-align:middle;margin-right:6px;" alt="">
                                             <strong>{{ $r['main_name'] }}</strong>
+                                            @include('hr-manager::partials._keys_badge', ['keys' => $r['keys']])
                                         </td>
                                         <td>
                                             @if($r['hr']['admin'])<span class="badge badge-secondary mr-1">{{ trans('hr-manager::permissions.admin_label') }}</span>@endif
@@ -2691,6 +2703,10 @@
         </div>
     @endif
 
+    @if($activeTab === 'security' && $security !== null)
+        @include('hr-manager::corp-health.partials._security')
+    @endif
+
     {{-- =================================================================
          ACCESS TAB — corp-wide SeAT + Discord access depth (director-only).
          ================================================================= --}}
@@ -2772,6 +2788,9 @@
                     @if($axS['unregistered_count'] > 0)
                         <span class="badge access-stat-filter hr-blink" data-filter="unregistered" role="button" title="{{ trans('hr-manager::corp-health.access_filter_hint') }}" style="background: rgba(220,53,69,0.2); color: #fca5a5; border: 1px solid rgba(220,53,69,0.5); cursor: pointer;"><i class="fas fa-user-slash"></i> {{ trans('hr-manager::corp-health.access_stat_unregistered', ['n' => $axS['unregistered_count']]) }}</span>
                     @endif
+                    @if($axS['keys_lost_count'] > 0)
+                        <span class="badge access-stat-filter" data-filter="keys_lost" role="button" title="{{ trans('hr-manager::corp-health.access_filter_hint') }}" style="background: rgba(224,168,0,0.18); color: #fcd34d; cursor: pointer;"><i class="fas fa-key"></i> {{ trans('hr-manager::corp-health.access_stat_keys_lost', ['n' => $axS['keys_lost_count']]) }}</span>
+                    @endif
                     <span id="access-filter-clear" class="badge" role="button" title="{{ trans('hr-manager::corp-health.access_filter_clear') }}" style="display: none; background: rgba(255,255,255,0.08); color: var(--hr-text-light); cursor: pointer;"><i class="fas fa-times"></i> {{ trans('hr-manager::corp-health.access_filter_clear') }}</span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px; color: var(--hr-text-muted); font-size: 0.82rem;">
@@ -2830,6 +2849,7 @@
                             if ($p['discord_linked'])           { $pFlags[] = 'discord_linked'; }
                             if ($p['discord_sensitive_count'] > 0) { $pFlags[] = 'sensitive'; }
                             if ($axD['available'] && !$p['discord_linked']) { $pFlags[] = 'no_discord'; }
+                            if (in_array(false, $p['keys'], true)) { $pFlags[] = 'keys_lost'; }
                         }
                         if ($p['is_risk'])                  { $pFlags[] = 'risk'; }
                     @endphp
@@ -2855,6 +2875,7 @@
                                     @else
                                         <span class="badge" style="background: rgba(255,255,255,0.05); color: var(--hr-text-muted); font-size:0.62rem;">{{ trans('hr-manager::tiers.unmapped') }}</span>
                                     @endif
+                                    @include('hr-manager::partials._keys_badge', ['keys' => $p['keys']])
                                     @if($p['is_risk'])
                                         <span class="badge" style="background: rgba(220,53,69,0.18); color:#fca5a5; font-size:0.62rem;">{{ trans('hr-manager::corp-health.cat_' . $p['category']) }}</span>
                                     @endif

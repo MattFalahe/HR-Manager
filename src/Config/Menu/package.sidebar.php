@@ -10,7 +10,7 @@ return [
         // Everybody with an entry below needs the way in: SeAT hides the whole
         // menu from anybody who does not hold one of these. SeAT admins pass
         // every one of them, so Diagnostics needs nothing here.
-        'permission'    => ['hr-manager.recruiter', 'hr-manager.personnel', 'hr-manager.surveys', 'hr-manager.issues', 'hr-manager.technical', 'hr-manager.incidents', 'hr-manager.blacklist', 'hr-manager.director', 'hr-manager.admin'],
+        'permission'    => ['hr-manager.recruiter', 'hr-manager.personnel', 'hr-manager.surveys', 'hr-manager.board', 'hr-manager.recruiter_board', 'hr-manager.issues', 'hr-manager.technical', 'hr-manager.incidents', 'hr-manager.blacklist', 'hr-manager.leave', 'hr-manager.director', 'hr-manager.admin'],
         'entries'       => [
             [
                 'name'       => 'Dashboard',
@@ -61,40 +61,28 @@ return [
                 'route'      => 'hr-manager.corp-year.index',
                 'permission' => 'hr-manager.director',
             ],
+            // These three have a tab per page behind them, and show only the ones
+            // the viewer may open: any of the permissions is enough for one.
             [
-                'name'       => 'Alt Invites',
-                'label'      => 'hr-manager::menu.alt_requests',
-                'icon'       => 'fas fa-user-plus',
-                'route'      => 'hr-manager.alt-requests.index',
-                'permission' => ['hr-manager.recruiter', 'hr-manager.personnel', 'hr-manager.director', 'hr-manager.admin'],
-            ],
-            [
-                'name'       => 'Reports',
-                'label'      => 'hr-manager::menu.reports',
+                'name'       => 'Member Requests',
+                'label'      => 'hr-manager::menu.member_requests',
                 'icon'       => 'fas fa-inbox',
-                'route'      => 'hr-manager.reports.index',
-                'permission' => ['hr-manager.issues', 'hr-manager.technical', 'hr-manager.incidents', 'hr-manager.admin'],
+                'route'      => 'hr-manager.member-requests',
+                'permission' => ['hr-manager.recruiter', 'hr-manager.personnel', 'hr-manager.leave', 'hr-manager.issues', 'hr-manager.technical', 'hr-manager.incidents', 'hr-manager.director', 'hr-manager.admin'],
             ],
             [
-                'name'       => 'Surveys',
-                'label'      => 'hr-manager::menu.surveys',
-                'icon'       => 'fas fa-poll',
-                'route'      => 'hr-manager.surveys.index',
-                'permission' => ['hr-manager.surveys', 'hr-manager.director', 'hr-manager.admin'],
+                'name'       => 'Member Content',
+                'label'      => 'hr-manager::menu.member_content',
+                'icon'       => 'fas fa-newspaper',
+                'route'      => 'hr-manager.member-content',
+                'permission' => ['hr-manager.surveys', 'hr-manager.board', 'hr-manager.director', 'hr-manager.admin'],
             ],
             [
-                'name'       => 'My Corp Page',
-                'label'      => 'hr-manager::menu.member_page',
-                'icon'       => 'fas fa-id-badge',
-                'route'      => 'hr-manager.member-page.index',
-                'permission' => 'hr-manager.director',
-            ],
-            [
-                'name'       => 'Recruitment Pages',
-                'label'      => 'hr-manager::menu.landings',
+                'name'       => 'Recruitment Pages & Info',
+                'label'      => 'hr-manager::menu.recruitment',
                 'icon'       => 'fas fa-bullhorn',
-                'route'      => 'hr-manager.landings.index',
-                'permission' => 'hr-manager.director',
+                'route'      => 'hr-manager.recruitment',
+                'permission' => ['hr-manager.recruiter_board', 'hr-manager.director', 'hr-manager.admin'],
             ],
             [
                 'name'       => 'Watchlist',

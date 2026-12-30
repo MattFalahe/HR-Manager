@@ -10,21 +10,27 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
+    @php $onlyMine = $mine ? ['mine' => 1] : []; @endphp
     {{-- Status Filter Pills --}}
     <div class="card card-dark mb-3">
         <div class="card-body py-2">
             <div class="d-flex flex-wrap gap-2">
-                <a href="{{ route('hr-manager.applications.index') }}"
+                <a href="{{ route('hr-manager.applications.index', $onlyMine) }}"
                    class="btn btn-sm {{ !request('status') ? 'btn-hr-primary' : 'btn-hr-secondary' }}">
                     All ({{ array_sum($statusCounts) }})
                 </a>
                 @foreach($statusCounts as $status => $count)
-                    <a href="{{ route('hr-manager.applications.index', ['status' => $status]) }}"
+                    <a href="{{ route('hr-manager.applications.index', ['status' => $status] + $onlyMine) }}"
                        class="btn btn-sm {{ request('status') === $status ? 'btn-hr-primary' : 'btn-hr-secondary' }}">
                         <span class="badge badge-hr badge-{{ str_replace('_', '-', $status) }} mr-1">{{ $count }}</span>
                         {{ trans('hr-manager::applications.status_' . $status) }}
                     </a>
                 @endforeach
+                {{-- On and off, next to whichever status is picked. --}}
+                <a href="{{ route('hr-manager.applications.index', array_filter(['status' => request('status'), 'mine' => $mine ? null : 1])) }}"
+                   class="btn btn-sm ml-auto {{ $mine ? 'btn-hr-primary' : 'btn-hr-secondary' }}" aria-pressed="{{ $mine ? 'true' : 'false' }}">
+                    <i class="fas fa-user-check"></i> {{ trans('hr-manager::applications.only_mine') }}
+                </a>
             </div>
         </div>
     </div>
@@ -39,6 +45,9 @@
                 <form method="GET" action="{{ route('hr-manager.applications.index') }}" class="form-inline">
                     @if(request('status'))
                         <input type="hidden" name="status" value="{{ request('status') }}">
+                    @endif
+                    @if($mine)
+                        <input type="hidden" name="mine" value="1">
                     @endif
                     <div class="input-group input-group-sm">
                         <input type="text" name="search" class="form-control"
@@ -65,7 +74,8 @@
                                 <th style="width:1%; white-space:nowrap;">#</th>
                                 <th>{{ trans('hr-manager::applications.applicant') }}</th>
                                 <th>{{ trans('hr-manager::applications.status') }}</th>
-                                <th>{{ trans('hr-manager::applications.handlers_heading') }}</th>
+                                <th>{{ trans('hr-manager::applications.main_handler') }}</th>
+                                <th>{{ trans('hr-manager::applications.helpers_heading') }}</th>
                                 <th>{{ trans('hr-manager::applications.submitted') }}</th>
                                 <th>{{ trans('hr-manager::applications.actions') }}</th>
                             </tr>
@@ -91,9 +101,14 @@
                                         @endif
                                     </td>
                                     <td>
+                                        @include('hr-manager::applications.partials._handler', ['handler' => $app->mainHandler()])
+                                        @if($app->handlers->contains('user_id', auth()->user()->id))
+                                            <i class="fas fa-user-check ml-1" style="color: var(--hr-success);" title="{{ trans('hr-manager::applications.you_are_a_handler') }}"></i>
+                                        @endif
+                                    </td>
+                                    <td>
                                         @php
-                                            $handlers = $app->handlers;
-                                            $viewerIsHandler = $handlers->contains('user_id', auth()->user()->id);
+                                            $handlers = $app->handlers->slice(1);
                                             $shown = $handlers->take(3);
                                             $overflow = $handlers->count() - $shown->count();
                                         @endphp
@@ -117,10 +132,6 @@
                                                 @endforeach
                                                 @if($overflow > 0)
                                                     <span class="ml-2 text-muted" style="font-size: 0.85rem;">+{{ $overflow }}</span>
-                                                @endif
-                                                @if($viewerIsHandler)
-                                                    <i class="fas fa-user-check ml-2" style="color: var(--hr-success);"
-                                                       title="{{ trans('hr-manager::applications.you_are_a_handler') }}"></i>
                                                 @endif
                                             </div>
                                         @endif

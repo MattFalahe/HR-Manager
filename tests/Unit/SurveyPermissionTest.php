@@ -53,7 +53,7 @@ class SurveyPermissionTest extends TestCase
         $this->assertContains('hr-manager.surveys', (array) $menu['hr-manager']['permission']);
 
         $open = array_filter($menu['hr-manager']['entries'], fn (array $entry) => in_array('hr-manager.surveys', (array) $entry['permission'], true));
-        $this->assertSame(['hr-manager.surveys.index'], array_values(array_column($open, 'route')));
+        $this->assertSame(['hr-manager.member-content'], array_values(array_column($open, 'route')));
     }
 
     public function test_every_permission_has_its_words(): void

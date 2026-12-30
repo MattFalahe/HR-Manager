@@ -681,7 +681,8 @@
                 @endif
             @endcan
 
-            {{-- Handlers: roster of recruiters working this application.
+            {{-- Handlers: roster of recruiters working this application, whoever
+                 joined first on top as its main handler.
                  Auto-populated when someone changes status; recruiters
                  can also explicitly Join / Leave / set a role label. --}}
             @php
@@ -714,6 +715,11 @@
                             <div style="flex-grow: 1; min-width: 0;">
                                 <div style="color: var(--hr-text-white); font-weight: 600; font-size: 0.9rem;">
                                     {{ $handler->mainCharacter->name ?? ('User #' . $handler->user_id) }}
+                                    @if($loop->first)
+                                        <span class="badge badge-success ml-1" title="{{ trans('hr-manager::applications.main_handler_help') }}">{{ trans('hr-manager::applications.main_handler') }}</span>
+                                    @else
+                                        <span class="badge badge-secondary ml-1">{{ trans('hr-manager::applications.helper') }}</span>
+                                    @endif
                                 </div>
                                 @if($handler->role_label)
                                     <div style="color: var(--hr-text-muted); font-size: 0.8rem;">

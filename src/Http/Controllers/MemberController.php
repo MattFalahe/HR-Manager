@@ -172,7 +172,7 @@ class MemberController extends Controller
         $corpAllianceId = $corp->alliance_id ?? null;
 
         // Bulk-load alliance names. Three-source fallback:
-        //   alliance_infos (canonical) -> universe_names cache -> ESI
+        //   alliances (canonical) -> universe_names cache -> ESI
         // ESI fallback only fires for IDs missing from both DB sources.
         $allianceIds = array_values(array_unique(array_filter(array_merge(
             $members->pluck('alliance_id')->all(),
@@ -180,8 +180,8 @@ class MemberController extends Controller
         ))));
         $allianceNames = [];
         if (!empty($allianceIds)) {
-            if (Schema::hasTable('alliance_infos')) {
-                $allianceNames = DB::table('alliance_infos')
+            if (Schema::hasTable('alliances')) {
+                $allianceNames = DB::table('alliances')
                     ->whereIn('alliance_id', $allianceIds)
                     ->pluck('name', 'alliance_id')
                     ->toArray();
@@ -561,7 +561,7 @@ class MemberController extends Controller
         }
         $allianceId = $allianceId ? (int) $allianceId : null;
 
-        // Alliance name: alliance_infos -> universe_names -> ESI
+        // Alliance name: alliances -> universe_names -> ESI
         // (cascaded through NameResolutionService).
         $allianceName = null;
         if ($allianceId) {

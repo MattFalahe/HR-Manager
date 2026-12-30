@@ -216,6 +216,22 @@ class TokenHealthService
     }
 
     /**
+     * The profile a signed-out member has to sign in through to get every
+     * required scope, or null when SeAT's own login already asks for them. That
+     * one goes first: a profile made only to measure by asks for less, and
+     * signing in through it would take scopes away.
+     */
+    public function signInProfile(): ?string
+    {
+        $default = app(RecruitmentSsoService::class)->defaultProfile();
+        if (array_diff($this->requiredScopes(), array_map('strval', (array) ($default->scopes ?? []))) === []) {
+            return null;
+        }
+
+        return $this->requiredProfileName();
+    }
+
+    /**
      * Token health for a whole corp roster: headline counts + drill-down lists.
      *
      * @return array{

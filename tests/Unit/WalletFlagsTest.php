@@ -134,6 +134,17 @@ class WalletFlagsTest extends TestCase
         ]]));
     }
 
+    /** Somebody back since last week has had no time to pay in yet. */
+    public function test_a_stall_is_counted_from_the_end_of_a_leave(): void
+    {
+        $answers = ['contribution.getLifetimeSummary' => [self::MAIN => self::lifetime(5, '2026-03'), self::ALT => self::lifetime(5, '2026-03')]];
+        $flags = fn (string $back) => array_keys($this->call(
+            $this->classifier($answers, []), 'applyWalletSignals', 500, self::CORP, $this->account(), PlayerClassification::CATEGORY_ACTIVE, 0, \Carbon\Carbon::parse($back)
+        )[1]);
+        $this->assertSame([], $flags('2026-11-01'));
+        $this->assertSame(['stalled'], $flags('2026-07-01'), 'back for months and still nothing');
+    }
+
     /** The wallet's month list covers a year, and a stall used to end with it. */
     public function test_stalled_for_two_years_is_still_stalled(): void
     {

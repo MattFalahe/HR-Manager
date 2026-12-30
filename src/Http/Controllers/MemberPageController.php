@@ -3,6 +3,7 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
+use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Services\MemberAreaService;
 use HrManager\Services\MemberSquadService;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use Illuminate\Routing\Controller;
 class MemberPageController extends Controller
 {
     use ScopesCorporationAccess;
+    use SharesMenuEntry;
 
     public const MAX_MESSAGE = 4000;
 
@@ -32,6 +34,7 @@ class MemberPageController extends Controller
             'message'       => $corporationId === null ? '' : $area->message($corporationId),
             'takesSquads'   => $takesSquads,
             'squadChoices'  => $takesSquads ? $squads->choices($corporationId) : [],
+            'pageTabs'      => $this->contentTabs('message', $corporationId),
         ]);
     }
 

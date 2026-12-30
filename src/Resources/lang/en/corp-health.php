@@ -2,11 +2,11 @@
 
 return [
     'corp_health'         => 'Corp Health',
+    'intro_label'         => 'How the corporation is doing',
     'corp_health_intro'   => 'Aggregate view of who is contributing, who is at risk, and who is dead weight. Powered by the activity classifier (runs nightly).',
     'last_classified'     => 'Last classified',
     'never_classified'    => 'Never classified — run the nightly cron or click "Run now".',
     'run_now'             => 'Run classifier now',
-    'corporation_context' => 'Corporation',
 
     // Structure Compliance tab (doctrine fitting compliance)
     'tab_structure_compliance' => 'Structure Compliance',
@@ -146,6 +146,7 @@ return [
     'access_src_public'             => 'Public — granted to everyone',
     'access_stat_no_discord'        => ':n no Discord link',
     'access_stat_unregistered'      => ':n unregistered',
+    'access_stat_keys_lost'         => ':n with lost keys',
     'access_no_seat_badge'          => 'No SeAT account',
     'access_accounts'               => ':n SeAT account(s)',
     'access_chars_registered'       => ':reg of :total characters registered',

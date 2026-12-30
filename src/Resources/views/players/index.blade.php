@@ -94,7 +94,7 @@
                                     $hr = $user->hr_summary;
                                     $main = $hr['main_character'];
                                     $mainId = $main->character_id ?? null;
-                                    $mainName = $main->name ?? ('User #' . $user->id);
+                                    $mainName = $main->name ?? ($user->name ?: 'User #' . $user->id);
                                     $tier = $hr['tier'];
                                     $status = $hr['status'];
                                 @endphp
@@ -109,6 +109,7 @@
                                             @endif
                                             <strong>{{ $mainName }}</strong>
                                         </a>
+                                        @include('hr-manager::partials._keys_badge', ['keys' => $hr['keys']])
                                         @php $mergeInfo = ($mergedInto ?? [])[$user->id] ?? null; @endphp
                                         @if($mergeInfo)
                                             <span class="badge ml-1" style="background: rgba(155,126,213,0.20); color: #c9b6ee; font-size: 0.62rem;"
@@ -148,7 +149,7 @@
                                         @endif
                                     </td>
                                     <td>
-                                        @if($status && $status->status === 'loa')
+                                        @if($status && $status->isLoaActive())
                                             <span class="badge" style="background: #e0a800; color: #1a1a1a; font-weight: 600;">
                                                 <i class="fas fa-umbrella-beach"></i> {{ trans('hr-manager::players.status_loa') }}
                                             </span>

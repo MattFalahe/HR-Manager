@@ -16,7 +16,9 @@ class MemberInboxService
     public function __construct(
         private SurveyService $surveys,
         private ReportService $reports,
-        private AltRequestService $alts
+        private AltRequestService $alts,
+        private LeaveService $leaves,
+        private BoardService $board
     ) {
     }
 
@@ -26,12 +28,18 @@ class MemberInboxService
         $surveyList = $this->surveyList($userId, $corporationId);
         $ownReports = $this->reports->available() ? $this->reports->mine($userId, $corporationId) : collect();
         $altRequests = $this->alts->available() ? $this->alts->mine($userId, $corporationId) : [];
+        $ownLeaves = $this->leaves->available() ? $this->leaves->mine($userId, $corporationId) : collect();
 
         return [
+            'postsNew'       => $this->board->unread($userId, $corporationId),
             'surveyList'     => $surveyList,
             'surveysWaiting' => array_values(array_filter($surveyList, fn ($e) => $e['phase'] === 'open' && !$e['answered'])),
             'ownReports'     => $ownReports,
             'reportsUnread'  => $ownReports->filter(fn ($r) => $r->member_unread)->values(),
+            'ownLeaves'      => $ownLeaves,
+            // The one that runs has a place of its own on Overview, and says it all.
+            'leaveNow'       => $ownLeaves->first(fn ($l) => $l->isRunning()),
+            'leavesAnswered' => $ownLeaves->filter(fn ($l) => $l->member_unread && !$l->isRunning())->values(),
             'altRequests'    => $altRequests,
             // Only for characters still outside: one that got in needs no telling.
             'altsAnswered'   => array_values(array_filter(
@@ -45,7 +53,7 @@ class MemberInboxService
      * How much is waiting in each of these corporations, leaving out the ones
      * where nothing is.
      *
-     * @return array<int, array{surveys:int, reports:int, alts:int}> by corporation id
+     * @return array<int, array{posts:int, surveys:int, reports:int, alts:int, leave:int}> by corporation id
      */
     public function waitingIn(int $userId, array $corporationIds, array $characters): array
     {
@@ -53,9 +61,11 @@ class MemberInboxService
         foreach ($corporationIds as $corporationId) {
             $inbox = $this->in($userId, $corporationId, $characters);
             $counts = [
+                'posts'   => $inbox['postsNew']->count(),
                 'surveys' => count($inbox['surveysWaiting']),
                 'reports' => $inbox['reportsUnread']->count(),
                 'alts'    => count($inbox['altsAnswered']),
+                'leave'   => $inbox['leavesAnswered']->count(),
             ];
             if (array_sum($counts) > 0) {
                 $out[$corporationId] = $counts;

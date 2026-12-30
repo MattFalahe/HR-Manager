@@ -48,6 +48,16 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
             fn () => $this->app->make(\HrManager\Services\SchemaMemoService::class)->forget()
         );
 
+        // Every update runs the migrations, whether there are new ones or not,
+        // and SeAT Docker does so on each start before anybody can open a page.
+        $this->app['events']->listen(
+            [
+                \Illuminate\Database\Events\MigrationsEnded::class,
+                \Illuminate\Database\Events\NoPendingMigrations::class,
+            ],
+            fn () => $this->app->make(\HrManager\Services\PreparedPagesService::class)->forget()
+        );
+
         \Illuminate\Support\Facades\Blade::directive('hrDate', function ($expression) {
             return "<?php echo ($expression) ? \Carbon\Carbon::parse($expression)->format('M d, Y H:i') : '-'; ?>";
         });
@@ -83,6 +93,7 @@ class HrManagerServiceProvider extends AbstractSeatPlugin
                 Console\Commands\PollVoiceCommand::class,
                 Console\Commands\MemberStatsCommand::class,
                 Console\Commands\SurveysCommand::class,
+                Console\Commands\LeavesCommand::class,
             ]);
         }
 

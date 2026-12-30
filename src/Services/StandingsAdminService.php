@@ -73,9 +73,10 @@ class StandingsAdminService
      * so saving a list again while ESI is down does not lose half of it.
      *
      * @param  array<int, array{id:int, type:?string, name:?string}> $known
+     * @param  array<string> $types what the list can hold
      * @return array{entities: array<int, array{id:int, type:?string, name:?string}>, unresolved: array<string>}
      */
-    public function identify(string $raw, array $known = []): array
+    public function identify(string $raw, array $known = [], array $types = StandingEntry::TYPES): array
     {
         [$ids, $names] = $this->splitTokens($raw);
 
@@ -90,14 +91,14 @@ class StandingsAdminService
         $newIds = array_values(array_filter($ids, fn ($id) => empty($byId[$id]['name'])));
         $newNames = array_values(array_filter($names, fn ($name) => !isset($byName[mb_strtolower($name)])));
         $foundIds = $newIds === [] ? [] : $this->names->resolveEntityNames($newIds);
-        $foundNames = $newNames === [] ? [] : $this->names->resolveNamesToEntities($newNames);
+        $foundNames = $newNames === [] ? [] : $this->names->resolveNamesToEntities($newNames, $types);
 
         $entities = [];
         $unresolved = [];
         foreach ($ids as $id) {
             $hit = $foundIds[$id] ?? null;
             $type = $hit['category'] ?? $byId[$id]['type'] ?? null;
-            if ($type !== null && !StandingEntry::isValidType($type)) {
+            if ($type !== null && !isset($byId[$id]) && !in_array($type, $types, true)) {
                 $unresolved[] = $id . ' (' . $type . ')';
                 continue;
             }
@@ -106,7 +107,7 @@ class StandingsAdminService
         foreach ($names as $name) {
             $hit = $foundNames[mb_strtolower($name)] ?? null;
             $entry = $byName[mb_strtolower($name)]
-                ?? ($hit !== null && StandingEntry::isValidType($hit['category'])
+                ?? ($hit !== null && in_array($hit['category'], $types, true)
                     ? ['id' => (int) $hit['id'], 'type' => $hit['category'], 'name' => $hit['name']]
                     : null);
             if ($entry === null) {
@@ -117,6 +118,43 @@ class StandingsAdminService
         }
 
         return ['entities' => array_values($entities), 'unresolved' => $unresolved];
+    }
+
+    /**
+     * What identify() needs to know about a list that is kept as bare IDs.
+     *
+     * @param  array<mixed> $ids
+     * @return array<int, array{id:int, type:?string, name:?string}>
+     */
+    public function entriesFor(array $ids): array
+    {
+        $ids = $this->cleanIds($ids);
+        $found = $ids === [] ? [] : $this->names->resolveEntityNames($ids);
+
+        return array_map(fn (int $id) => [
+            'id'   => $id,
+            'type' => $found[$id]['category'] ?? null,
+            'name' => $found[$id]['name'] ?? null,
+        ], $ids);
+    }
+
+    /**
+     * A list the way identify() reads it back: one name per line, or the ID
+     * where a name would not lead back to this entry alone.
+     *
+     * @param array<int, array{id:int, type:?string, name:?string}> $entries
+     */
+    public function asLines(array $entries): string
+    {
+        $times = array_count_values(array_map(fn ($entry) => mb_strtolower((string) ($entry['name'] ?? '')), $entries));
+
+        return implode("\n", array_map(function ($entry) use ($times) {
+            $name = (string) ($entry['name'] ?? '');
+
+            return $name === '' || $times[mb_strtolower($name)] > 1 || $this->idsIn($name) !== []
+                ? (string) $entry['id']
+                : $name;
+        }, $entries));
     }
 
     /**
@@ -367,17 +405,28 @@ class StandingsAdminService
             if ($line === '') {
                 continue;
             }
-            if (ctype_digit($line)) {
-                $id = (int) $line;
-                if ($id > 0) {
-                    $ids[$id] = $id;
-                }
+            $inLine = $this->idsIn($line);
+            if ($inLine !== []) {
+                $ids += array_combine($inLine, $inLine);
                 continue;
             }
             $names[mb_strtolower($line)] = $line;
         }
 
         return [array_values($ids), array_values($names)];
+    }
+
+    /**
+     * The IDs in a line that has nothing else in it, however they are
+     * separated. A comma next to letters belongs to a name.
+     *
+     * @return array<int>
+     */
+    private function idsIn(string $line): array
+    {
+        return preg_match('/^[\d\s,;]+$/', $line)
+            ? $this->cleanIds(preg_split('/[\s,;]+/', $line) ?: [])
+            : [];
     }
 
     /**

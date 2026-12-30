@@ -118,6 +118,7 @@
 @endpush
 
 @section('full')
+@include('hr-manager::partials._find_name')
 <div class="hr-manager-wrapper">
 
     {{-- Sidebar nav + content split. Matches the layout convention
@@ -543,16 +544,8 @@
                         <p style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.alliance_tax_intro') }}</p>
                         <div class="form-group" style="max-width: 560px;">
                             <label>{{ trans('hr-manager::settings.alliance_tax_label') }}</label>
-                            <textarea name="alliance_tax_exempt_chars" class="form-control" rows="4"
-                                      placeholder="91234567&#10;92345678">{{ old('alliance_tax_exempt_chars', $allianceTaxExemptText ?? '') }}</textarea>
+                            <textarea name="alliance_tax_exempt_chars" class="form-control" rows="4" data-hr-find="character">{{ old('alliance_tax_exempt_chars', $allianceTaxExemptText ?? '') }}</textarea>
                             <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.alliance_tax_help') }}</small>
-                            @if(!empty($allianceTaxExemptNames))
-                                <small class="d-block mt-1" style="color: var(--hr-text-light);">
-                                    <i class="fas fa-check-circle" style="color: var(--hr-success, #28a745);"></i>
-                                    {{ trans('hr-manager::settings.alliance_tax_current') }}
-                                    {{ implode(', ', array_map(fn($n) => $n, $allianceTaxExemptNames)) }}
-                                </small>
-                            @endif
                         </div>
 
                         {{-- Sensitive Discord roles. Operator-curated list of
@@ -1173,7 +1166,7 @@
                                 <div class="row">
                                     <div class="col-md-6 form-group">
                                         <label>{{ trans('hr-manager::settings.std_add_entities') }}</label>
-                                        <textarea name="standings_entities" class="form-control" rows="5"
+                                        <textarea name="standings_entities" class="form-control" rows="5" data-hr-find="character,corporation,alliance"
                                                   placeholder="{{ trans('hr-manager::settings.std_add_placeholder') }}"></textarea>
                                         <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.std_add_help') }}</small>
                                     </div>
@@ -1359,7 +1352,7 @@
 
                                 <div class="form-group">
                                     <label for="don-excluded">{{ trans('hr-manager::settings.don_excluded') }}</label>
-                                    <textarea name="donation_flags_excluded" id="don-excluded" class="form-control" rows="4">{{ implode("\n", array_map(fn ($entry) => $entry['name'] ?? $entry['id'], $donationSettings['excluded'])) }}</textarea>
+                                    <textarea name="donation_flags_excluded" id="don-excluded" class="form-control" rows="4" data-hr-find="character,corporation,alliance">{{ app(\HrManager\Services\StandingsAdminService::class)->asLines($donationSettings['excluded']) }}</textarea>
                                     <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::settings.don_excluded_help') }}</small>
                                 </div>
 
@@ -1934,6 +1927,7 @@
                             'wallet'       => 'fa-wallet',
                             'purge_tokens' => 'fa-user-slash',
                             'surveys'      => 'fa-poll',
+                            'board'        => 'fa-newspaper',
                             'reports'      => 'fa-inbox',
                         ];
                     @endphp
@@ -2082,9 +2076,10 @@
                             'notify_loa_marked' => 'lifecycle', 'notify_marked_for_purge' => 'lifecycle', 'notify_status_cleared' => 'lifecycle',
                             'notify_dead_weight' => 'lifecycle', 'notify_token_coverage' => 'lifecycle',
                             'notify_silent_wallet_director' => 'lifecycle', 'notify_purge_personal' => 'lifecycle',
-                            'notify_survey_opened' => 'members', 'notify_survey_closed' => 'members',
+                            'notify_survey_opened' => 'members', 'notify_survey_closed' => 'members', 'notify_board_post' => 'members',
+                            'notify_recruiter_post' => 'application',
                             'notify_issue_reported' => 'members', 'notify_technical_reported' => 'members',
-                            'notify_incident_reported' => 'members', 'notify_alt_requested' => 'members',
+                            'notify_incident_reported' => 'members', 'notify_alt_requested' => 'members', 'notify_leave_requested' => 'members',
                         ];
                         $whFlagKeys = array_column(array_merge(...array_column(array_values($routingCategories), 'items')), 'key');
                         $whClassStyle = [

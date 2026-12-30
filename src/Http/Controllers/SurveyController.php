@@ -3,6 +3,7 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
+use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Models\Survey;
 use HrManager\Services\AuditService;
 use HrManager\Services\CorpFiguresService;
@@ -21,6 +22,7 @@ use HrManager\Support\Schema;
 class SurveyController extends Controller
 {
     use ScopesCorporationAccess;
+    use SharesMenuEntry;
 
     public function __construct()
     {
@@ -56,9 +58,10 @@ class SurveyController extends Controller
 
         $reviewYear = SurveyService::reviewYear();
         $defaultCorporation = $this->defaultCorporationId($this->getAllowedCorpIds());
+        $pageTabs = $this->contentTabs('surveys');
 
         return view('hr-manager::surveys.index', compact(
-            'surveys', 'corporations', 'counts', 'rosters', 'stored', 'deletable', 'downloadable', 'reviewYear', 'defaultCorporation'
+            'surveys', 'corporations', 'counts', 'rosters', 'stored', 'deletable', 'downloadable', 'reviewYear', 'defaultCorporation', 'pageTabs'
         ));
     }
 

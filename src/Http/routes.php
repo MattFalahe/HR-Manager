@@ -117,6 +117,10 @@ Route::group([
         'as'   => 'hr-manager.my-corp.survey.submit',
         'uses' => 'MyCorpController@submitSurvey',
     ])->where('id', '[0-9]+');
+    Route::post('/sign-in-again', [
+        'as'   => 'hr-manager.my-corp.sign-in-again',
+        'uses' => 'MyCorpController@signInAgain',
+    ]);
     Route::post('/alts', [
         'as'   => 'hr-manager.my-corp.alts.ask',
         'uses' => 'MyCorpController@askForAlt',
@@ -124,6 +128,14 @@ Route::group([
     Route::post('/alts/{id}/withdraw', [
         'as'   => 'hr-manager.my-corp.alts.withdraw',
         'uses' => 'MyCorpController@withdrawAlt',
+    ])->where('id', '[0-9]+');
+    Route::post('/leave', [
+        'as'   => 'hr-manager.my-corp.leave.ask',
+        'uses' => 'MyCorpController@askForLeave',
+    ]);
+    Route::post('/leave/{id}/end', [
+        'as'   => 'hr-manager.my-corp.leave.end',
+        'uses' => 'MyCorpController@endLeave',
     ])->where('id', '[0-9]+');
     Route::post('/reports', [
         'as'   => 'hr-manager.my-corp.reports.send',
@@ -145,6 +157,10 @@ Route::group([
     'prefix'     => 'hr-manager',
     'middleware' => ['web', 'auth', 'locale', 'hr-audit'],
 ], function () {
+
+    // Behind every field that takes names, on pages of different permissions,
+    // so the controller asks for any one of them.
+    Route::get('/find-name', ['as' => 'hr-manager.names.find', 'uses' => 'NameSearchController@index']);
 
     // --- VIEW TIER: help only ---
     Route::get('/help', [
@@ -222,6 +238,12 @@ Route::group([
             ->where('key', '[a-z]+:[0-9]+');
     });
 
+    // One menu entry each for what HR writes for members, for what members send
+    // in and for recruiting. The pages behind them check their own permissions.
+    Route::get('/member-content',  ['as' => 'hr-manager.member-content',  'uses' => 'MenuEntryController@content']);
+    Route::get('/member-requests', ['as' => 'hr-manager.member-requests', 'uses' => 'MenuEntryController@requests']);
+    Route::get('/recruitment',     ['as' => 'hr-manager.recruitment',     'uses' => 'MenuEntryController@recruitment']);
+
     // Surveys for members. Who may run them is checked in the controller,
     // because the Surveys permission, Director and Admin each do and `can:`
     // takes one; so is which corporations they may run them for.
@@ -236,6 +258,27 @@ Route::group([
         Route::post('/{id}/delete',  ['as' => 'hr-manager.surveys.destroy', 'uses' => 'SurveyController@destroy'])->where('id', '[0-9]+');
         Route::get('/{id}/results',  ['as' => 'hr-manager.surveys.results', 'uses' => 'SurveyController@results'])->where('id', '[0-9]+');
         Route::get('/{id}/export',   ['as' => 'hr-manager.surveys.export',  'uses' => 'SurveyController@export'])->where('id', '[0-9]+');
+    });
+
+    // The info board. Who may write is checked in the controller, as with
+    // surveys, and so is for which corporations.
+    Route::group(['prefix' => 'board'], function () {
+        Route::get('/',             ['as' => 'hr-manager.board.index',   'uses' => 'BoardController@index']);
+        Route::post('/',            ['as' => 'hr-manager.board.store',   'uses' => 'BoardController@store']);
+        Route::post('/preview',     ['as' => 'hr-manager.board.preview', 'uses' => 'BoardController@preview']);
+        Route::get('/{id}',         ['as' => 'hr-manager.board.edit',    'uses' => 'BoardController@edit'])->where('id', '[0-9]+');
+        Route::post('/{id}',        ['as' => 'hr-manager.board.update',  'uses' => 'BoardController@update'])->where('id', '[0-9]+');
+        Route::post('/{id}/delete', ['as' => 'hr-manager.board.destroy', 'uses' => 'BoardController@destroy'])->where('id', '[0-9]+');
+    });
+
+    // The recruiters' board: the same page, for posts that show on the Dashboard.
+    Route::group(['prefix' => 'recruiter-board'], function () {
+        Route::get('/',             ['as' => 'hr-manager.recruiter-board.index',   'uses' => 'RecruiterBoardController@index']);
+        Route::post('/',            ['as' => 'hr-manager.recruiter-board.store',   'uses' => 'RecruiterBoardController@store']);
+        Route::post('/preview',     ['as' => 'hr-manager.recruiter-board.preview', 'uses' => 'RecruiterBoardController@preview']);
+        Route::get('/{id}',         ['as' => 'hr-manager.recruiter-board.edit',    'uses' => 'RecruiterBoardController@edit'])->where('id', '[0-9]+');
+        Route::post('/{id}',        ['as' => 'hr-manager.recruiter-board.update',  'uses' => 'RecruiterBoardController@update'])->where('id', '[0-9]+');
+        Route::post('/{id}/delete', ['as' => 'hr-manager.recruiter-board.destroy', 'uses' => 'RecruiterBoardController@destroy'])->where('id', '[0-9]+');
     });
 
     // What directors put on My Corp: the message from HR and the squads.
@@ -254,6 +297,15 @@ Route::group([
         Route::get('/',      ['as' => 'hr-manager.alt-requests.index',  'uses' => 'AltRequestController@index']);
         Route::post('/{id}', ['as' => 'hr-manager.alt-requests.update', 'uses' => 'AltRequestController@update'])->where('id', '[0-9]+');
         Route::post('/joined/{id}', ['as' => 'hr-manager.alt-requests.explain', 'uses' => 'AltRequestController@explain'])->where('id', '[0-9]+');
+    });
+
+    // Leave members ask for. A permission of its own or Admin, which is two
+    // and `can:` takes one, so the controller checks.
+    Route::group(['prefix' => 'leave'], function () {
+        Route::get('/',              ['as' => 'hr-manager.leave.index',   'uses' => 'LeaveController@index']);
+        Route::post('/{id}/approve', ['as' => 'hr-manager.leave.approve', 'uses' => 'LeaveController@approve'])->where('id', '[0-9]+');
+        Route::post('/{id}/decline', ['as' => 'hr-manager.leave.decline', 'uses' => 'LeaveController@decline'])->where('id', '[0-9]+');
+        Route::post('/{id}/stop',    ['as' => 'hr-manager.leave.stop',    'uses' => 'LeaveController@stop'])->where('id', '[0-9]+');
     });
 
     // Reports from members. Issues and incidents each have a permission of

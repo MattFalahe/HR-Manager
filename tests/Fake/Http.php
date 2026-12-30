@@ -54,6 +54,18 @@ final class Http
             return $this->answer($url, [], 400);
         }
 
+        if (str_contains($url, '/universe/ids/')) {
+            $asked = array_map('mb_strtolower', $ids);
+            $body = [];
+            foreach (self::$names as $id => [$name, $category]) {
+                if (in_array(mb_strtolower($name), $asked, true)) {
+                    $body[$category . 's'][] = ['id' => $id, 'name' => $name];
+                }
+            }
+
+            return $this->answer($url, $body);
+        }
+
         if (str_contains($url, '/universe/names/')) {
             return $this->answer($url, array_values(array_map(
                 fn (int $id) => ['id' => $id, 'name' => self::$names[$id][0], 'category' => self::$names[$id][1]],

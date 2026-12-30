@@ -82,6 +82,12 @@ return [
 
     // Handlers (multi-recruiter collaboration on one application)
     'handlers_heading'        => 'Handlers',
+    'main_handler'            => 'Main handler',
+    'main_is_you'             => 'You',
+    'main_handler_help'       => 'Joined first, so the application is theirs. If they leave, the next one in line takes over.',
+    'helper'                  => 'Helper',
+    'helpers_heading'         => 'Helpers',
+    'only_mine'               => 'Handled by me',
     'no_handlers'             => 'No one is handling this yet. Join to take ownership.',
     'join_as_handler'         => 'Join as handler',
     'update_my_role'          => 'Update my role',

@@ -97,6 +97,42 @@ class CorpPresenceService
         return $this->charactersInCorp($userId, $corporationId) !== [];
     }
 
+    /**
+     * Everybody with a character in this corp, by account, key or no key.
+     *
+     * The same answer as charactersInCorp() for the whole corp at once, except
+     * that a member list nobody can refresh any more is left out: SeAT keeps
+     * the affiliations up to date without a key, and that list never drops a
+     * name again.
+     *
+     * @return array<int, array<int, bool>>  user id => [character id => has a working key]
+     */
+    public function accountsInCorp(int $corporationId): array
+    {
+        if (!Schema::hasTable('refresh_tokens') || !Schema::hasTable('character_affiliations')) {
+            return [];
+        }
+
+        $inside = $this->ids(DB::table('character_affiliations')
+            ->where('corporation_id', $corporationId)->pluck('character_id'));
+        if ($this->rosterIsLive($corporationId)) {
+            $inside = array_merge($inside, $this->roster($corporationId));
+        }
+        $inside = array_values(array_diff(array_unique($inside), $this->departedIds($corporationId)));
+
+        $accounts = [];
+        foreach (array_chunk($inside, self::CHUNK) as $chunk) {
+            foreach (DB::table('refresh_tokens')->whereIn('character_id', $chunk)
+                ->get(['user_id', 'character_id', 'deleted_at']) as $token) {
+                if ((int) $token->user_id > 0) {
+                    $accounts[(int) $token->user_id][(int) $token->character_id] = $token->deleted_at === null;
+                }
+            }
+        }
+
+        return $accounts;
+    }
+
     /** Did HR record a character of this account leaving the corp? */
     public function hasLeft(int $userId, int $corporationId): bool
     {
@@ -385,6 +421,23 @@ class CorpPresenceService
             ['corporation_members', 'corporation_member_trackings'],
             fn (string $table) => Schema::hasTable($table)
         ));
+    }
+
+    /**
+     * Everybody the corp's member list names, whether SeAT knows them or not.
+     *
+     * @return array<int>
+     */
+    private function roster(int $corporationId): array
+    {
+        foreach ($this->rosterTables() as $table) {
+            $ids = $this->ids(DB::table($table)->where('corporation_id', $corporationId)->pluck('character_id'));
+            if ($ids !== []) {
+                return $ids;
+            }
+        }
+
+        return [];
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
+use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Models\FormTemplate;
 use HrManager\Models\RecruitmentLanding;
 use HrManager\Services\EligibilityService;
@@ -20,6 +21,7 @@ use Seat\Eveapi\Models\Corporation\CorporationInfo;
 class RecruitmentLandingController extends Controller
 {
     use ScopesCorporationAccess;
+    use SharesMenuEntry;
 
     /** The pages, and the form templates they ask applicants to fill out. */
     public function index(Request $request)
@@ -42,7 +44,9 @@ class RecruitmentLandingController extends Controller
             ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')
             : collect();
 
-        return view('hr-manager::landings.index', ['tab' => 'templates', 'templates' => $templates, 'corporations' => $corporations]);
+        return view('hr-manager::landings.index', [
+            'tab' => 'templates', 'templates' => $templates, 'corporations' => $corporations, 'pageTabs' => $this->recruitmentTabs('templates'),
+        ]);
     }
 
     private function pagesTab()
@@ -76,7 +80,7 @@ class RecruitmentLandingController extends Controller
             ? CorporationInfo::whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id')
             : collect();
 
-        return view('hr-manager::landings.index', ['tab' => 'pages'] + compact('landings', 'corpNames', 'needsTemplateCount'));
+        return view('hr-manager::landings.index', ['tab' => 'pages', 'pageTabs' => $this->recruitmentTabs('pages')] + compact('landings', 'corpNames', 'needsTemplateCount'));
     }
 
     public function create()
@@ -399,7 +403,7 @@ class RecruitmentLandingController extends Controller
 
         // Eligibility rule inputs (one per available rule key)
         foreach (EligibilityService::availableRules() as $key => $meta) {
-            $rules['eligibility_' . $key] = 'nullable|string|max:255';
+            $rules['eligibility_' . $key] = 'nullable|string|max:' . ($meta['type'] === 'entity_list' ? 20000 : 255);
         }
 
         // Replace the generic "The hero image failed to upload" with a
@@ -456,16 +460,31 @@ class RecruitmentLandingController extends Controller
 
         // Build eligibility rules JSON from posted hr_eligibility_* fields
         $eligibility = [];
+        $lists = app(\HrManager\Services\StandingsAdminService::class);
         foreach (EligibilityService::availableRules() as $key => $meta) {
             $raw = $request->input('eligibility_' . $key);
             if ($raw === null || $raw === '') {
+                continue;
+            }
+            if ($meta['type'] === 'entity_list') {
+                $list = $lists->identify($raw, $lists->entriesFor((array) ($existing->eligibility_rules_json[$key] ?? [])), [$meta['of']]);
+                // Left out without a word, it would let in or turn away the
+                // wrong applicants.
+                if ($list['unresolved'] !== []) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'eligibility_' . $key => trans('hr-manager::landings.eligibility_unknown', [
+                            'rule'  => $meta['label'],
+                            'names' => implode(', ', $list['unresolved']),
+                        ]),
+                    ]);
+                }
+                $eligibility[$key] = array_column($list['entities'], 'id');
                 continue;
             }
             $eligibility[$key] = match ($meta['type']) {
                 'float'    => (float) $raw,
                 'int'      => (int) $raw,
                 'bool'     => filter_var($raw, FILTER_VALIDATE_BOOLEAN),
-                'int_list' => array_values(array_filter(array_map('intval', array_map('trim', explode(',', $raw))))),
                 default    => $raw,
             };
         }

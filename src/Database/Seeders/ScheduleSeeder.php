@@ -308,6 +308,19 @@ class ScheduleSeeder extends AbstractScheduleSeeder
                 'ping_before'       => null,
                 'ping_after'        => null,
             ],
+
+            // Leave of absence - hourly, a few minutes past, so the first run
+            // of an EVE day begins and ends what changes with the date, well
+            // before the nightly classifier. Reads one small table when there
+            // is nothing to do.
+            [
+                'command'           => 'hr-manager:leaves',
+                'expression'        => '4 * * * *',
+                'allow_overlap'     => false,
+                'allow_maintenance' => false,
+                'ping_before'       => null,
+                'ping_after'        => null,
+            ],
         ];
     }
 

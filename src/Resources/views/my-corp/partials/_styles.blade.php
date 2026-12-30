@@ -37,6 +37,34 @@
     .hr-manager-wrapper .mc-from-hr { border-left: 4px solid #667eea; }
     .hr-manager-wrapper .mc-from-hr h5 i { color: #8fa3ff; margin-right: 4px; }
     .hr-manager-wrapper .mc-message > :last-child { margin-bottom: 0; }
+    .hr-manager-wrapper .mc-message > :first-child { margin-top: 0; }
+    /* Headings smaller than the page's own, whatever somebody picks. */
+    .hr-manager-wrapper .mc-message h1, .hr-manager-wrapper .mc-message h2, .hr-manager-wrapper .mc-message h3 { margin: 16px 0 6px; font-weight: 600; line-height: 1.3; color: var(--hr-text-white) !important; }
+    .hr-manager-wrapper .mc-message h1 { font-size: 1.35rem; }
+    .hr-manager-wrapper .mc-message h2 { font-size: 1.2rem; }
+    .hr-manager-wrapper .mc-message h3 { font-size: 1.05rem; }
+    /* AdminLTE puts quotes on white. */
+    .hr-manager-wrapper .mc-message blockquote { margin: 0 0 1rem; padding: 6px 14px; border-left: 3px solid #667eea; background: rgba(102, 126, 234, 0.08); font-size: inherit; color: inherit; }
+    .hr-manager-wrapper .mc-message blockquote > :last-child { margin-bottom: 0; }
+    .hr-manager-wrapper .mc-message hr { border-color: var(--hr-border); }
+    /* Whatever somebody pastes in stays inside the page, on a phone too. */
+    .hr-manager-wrapper .mc-message { overflow-wrap: anywhere; }
+    .hr-manager-wrapper .mc-message img { max-width: 100%; height: auto; }
+    .hr-manager-wrapper .mc-message pre { overflow-x: auto; color: inherit; }
+    .hr-manager-wrapper .mc-message table { display: block; margin-bottom: 1rem; overflow-x: auto; overflow-wrap: normal; }
+    .hr-manager-wrapper .mc-message td, .hr-manager-wrapper .mc-message th { padding: 4px 10px; border: 1px solid var(--hr-border); }
+    .hr-manager-wrapper .mc-from-hr + .mc-from-hr { margin-top: 12px; }
+    .hr-manager-wrapper .mc-post small { color: var(--hr-text-muted) !important; }
+    .hr-manager-wrapper .mc-post { margin-bottom: 12px; }
+    .hr-manager-wrapper .mc-post.new { border-left: 4px solid #667eea; }
+    .hr-manager-wrapper .mc-post h5 { font-size: 1.05rem; margin-bottom: 2px; overflow-wrap: anywhere; }
+    .hr-manager-wrapper .mc-post small { display: block; }
+    .hr-manager-wrapper .mc-post .mc-message { margin-top: 10px; }
+    .hr-manager-wrapper .mc-post.over .mc-message { opacity: 0.6; }
+    .hr-manager-wrapper .mc-post-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
+    .hr-manager-wrapper .mc-post-top > div:first-child { flex: 1 1 260px; min-width: 0; }
+    .hr-manager-wrapper .mc-post-do { display: flex; align-items: center; gap: 6px; }
+    .hr-manager-wrapper .mc-post summary { margin-top: 8px; color: #8fa3ff; font-size: 0.9rem; cursor: pointer; }
     .hr-manager-wrapper .mc-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; }
     .hr-manager-wrapper .mc-tile { display: flex; gap: 12px; background: var(--hr-dark-card); border: 1px solid var(--hr-border); border-radius: 5px; padding: 14px; }
     .hr-manager-wrapper .mc-tile-icon { flex: 0 0 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: rgba(102, 126, 234, 0.16); }
@@ -50,6 +78,10 @@
     .hr-manager-wrapper .mc-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
     .hr-manager-wrapper .mc-char { display: flex; gap: 12px; align-items: center; background: var(--hr-dark-card); border: 1px solid var(--hr-border); border-radius: 5px; padding: 12px; }
     .hr-manager-wrapper .mc-char.lost { border-color: rgba(220, 53, 69, 0.55); }
+    .hr-manager-wrapper .mc-char.short { border-color: rgba(255, 193, 7, 0.5); }
+    .hr-manager-wrapper .mc-char > div { min-width: 0; }
+    .hr-manager-wrapper .mc-scopes summary { color: var(--hr-text-muted); font-size: 0.85rem; cursor: pointer; }
+    .hr-manager-wrapper .mc-scopes code { display: block; padding: 0; background: none; color: var(--hr-text-light); font-size: 0.75rem; overflow-wrap: anywhere; }
     .hr-manager-wrapper .mc-char img { width: 64px; height: 64px; border-radius: 6px; }
     .hr-manager-wrapper .mc-char strong { color: var(--hr-text-white) !important; }
     .hr-manager-wrapper .mc-char-line { display: block; font-size: 0.85rem; color: var(--hr-text-light) !important; }
@@ -174,6 +206,15 @@
     .hr-manager-wrapper .mc-said-who small { color: #a9b0bb !important; margin-left: 6px; }
     .hr-manager-wrapper .mc-said-about { margin-bottom: 4px; }
     .hr-manager-wrapper .mc-said-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--hr-text-light) !important; }
+    .hr-manager-wrapper .mc-dates { display: flex; flex-wrap: wrap; gap: 0 16px; }
+    .hr-manager-wrapper .mc-dates .form-group { flex: 1 1 180px; }
+    /* The browser's own calendar sign is black, on a dark field. */
+    .hr-manager-wrapper.my-corp input[type="date"] { color-scheme: dark; }
+    .hr-manager-wrapper .mc-leave { margin-bottom: 10px; }
+    .hr-manager-wrapper .mc-leave.now { border-left: 4px solid #e0a800; }
+    .hr-manager-wrapper .mc-leave-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px 10px; flex-wrap: wrap; }
+    .hr-manager-wrapper .mc-leave-top strong { color: var(--hr-text-white) !important; }
+    .hr-manager-wrapper .mc-leave form { margin: 10px 0 0; }
     @media (max-width: 767.98px) {
         /* Icon over label, each tab as wide as its longest word, so they fit
            in one row without breaking a word. */
@@ -190,8 +231,8 @@
         .hr-manager-wrapper .mc-star { padding: 0 2px; }
     }
     @media (max-width: 479.98px) {
-        /* A phone has no room for eight in a row, so they go four to a row. */
-        .hr-manager-wrapper.my-corp .hr-corp-tabs .nav-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        /* A phone has no room for nine in a row, so they go five to a row. */
+        .hr-manager-wrapper.my-corp .hr-corp-tabs .nav-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
         .hr-manager-wrapper .mc-highlights .mc-hl-value small { display: block; }
     }
     @media (max-width: 575.98px) {

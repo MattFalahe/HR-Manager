@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use HrManager\Models\PlayerStatus;
 use HrManager\Models\Setting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,8 @@ use HrManager\Support\Schema;
  * in-game titles, role alignment) are read-only activity aggregates that don't
  * change on any HR action, so they cache safely. The mutable panels a director
  * ACTS on — access depth, Discord roles, squads, notes, history — stay live in
- * the controller and are never bundled here.
+ * the controller and are never bundled here. The status is part of the summary,
+ * so getBundle() reads that one again.
  *
  * Two entry points:
  *   - getBundle()  — controller path: return the warm bundle, or build+store on
@@ -83,6 +85,12 @@ class PlayerProfileWarmer
     {
         $cached = Cache::get($this->bundleKey($userId, $corporationId));
         if (is_array($cached) && $this->characterSetUnchanged($cached, $userId)) {
+            // Leave or a purge set a moment ago has to show at once: the buttons
+            // next to the badge depend on it, and nothing below notices a change.
+            $cached['summary']['status'] = PlayerStatus::where('user_id', $userId)
+                ->where('corporation_id', $corporationId)
+                ->first();
+
             return $cached;
         }
         return $this->rebuild($userId, $corporationId);

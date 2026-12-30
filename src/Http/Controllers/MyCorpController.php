@@ -3,16 +3,21 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Models\AltRequest;
+use HrManager\Models\Leave;
 use HrManager\Models\Report;
 use HrManager\Models\Survey;
 use HrManager\Services\AltRequestService;
+use HrManager\Services\BoardService;
 use HrManager\Services\CorpFiguresService;
+use HrManager\Services\LeaveService;
 use HrManager\Services\MemberActivityService;
 use HrManager\Services\MemberAreaService;
 use HrManager\Services\MemberInboxService;
 use HrManager\Services\MemberSquadService;
+use HrManager\Services\NameResolutionService;
 use HrManager\Services\ReportService;
 use HrManager\Services\SurveyService;
+use HrManager\Services\TokenHealthService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 
@@ -28,7 +33,7 @@ use Illuminate\Routing\Controller;
  */
 class MyCorpController extends Controller
 {
-    public function index(Request $request, MemberAreaService $area, MemberInboxService $box, ReportService $reports, AltRequestService $alts, MemberSquadService $squads)
+    public function index(Request $request, MemberAreaService $area, MemberInboxService $box, ReportService $reports, AltRequestService $alts, MemberSquadService $squads, LeaveService $leaves, BoardService $board)
     {
         $userId = (int) auth()->id();
         $corporations = $area->corporationsFor($userId);
@@ -53,7 +58,10 @@ class MyCorpController extends Controller
         $takesReports = $reports->available();
         // Members only get the squads tab once somebody picked one for them.
         $showSquads = $squads->hasAny($corporationId);
-        $tab = MemberAreaService::tab(is_string($asked) ? $asked : null, $request->filled('year'), !empty($inbox['surveyList']), $takesReports, $showSquads);
+        $takesLeave = $leaves->available();
+        // Nor an empty board: it comes with the first post.
+        $showBoard = $board->hasAny($corporationId);
+        $tab = MemberAreaService::tab(is_string($asked) ? $asked : null, $request->filled('year'), !empty($inbox['surveyList']), $takesReports, $showSquads, $takesLeave, $showBoard);
         $data = $inbox + [
             'corporations'   => $corporations,
             'corporationId'  => $corporationId,
@@ -62,15 +70,35 @@ class MyCorpController extends Controller
             'characters'     => $characters,
             'takesReports'   => $takesReports,
             'takesAlts'      => $alts->available(),
+            'takesLeave'     => $takesLeave,
             'showSquads'     => $showSquads,
+            'showBoard'      => $showBoard,
             // A sold or parked character keeps its dead key for good, so only
             // the ones in this corporation are worth pointing at.
             'keysLost'       => array_values(array_filter($characters, fn ($c) => $c['in_corp'] && !$c['token_ok'])),
+            'keysShort'      => array_values(array_filter($characters, fn ($c) => $c['in_corp'] && !empty($c['missing']))),
         ];
 
         // The cards on this tab say what HR answered.
         if ($tab === 'characters' && !empty($data['altsAnswered'])) {
             $alts->markRead($userId, $corporationId);
+        }
+
+        if ($tab === 'leave') {
+            $data['leaveOnHold'] = in_array(true, array_column($leaves->facts($inbox['ownLeaves']->filter(fn ($l) => $l->isOpen())), 'purge'), true);
+            if ($inbox['ownLeaves']->contains(fn ($l) => $l->member_unread)) {
+                $leaves->markRead($userId, $corporationId);
+            }
+        }
+
+        if ($tab === 'board') {
+            $posts = $board->forMembers($corporationId);
+            $data['posts'] = $posts;
+            $data['names'] = self::postNames($posts->items());
+            // The new ones are on the first page, still marked as new this once.
+            if ($inbox['postsNew']->isNotEmpty() && $posts->onFirstPage()) {
+                $board->markRead($userId, $corporationId, (int) $inbox['postsNew']->max('id'));
+            }
         }
 
         // The rest is read for the open tab only.
@@ -93,6 +121,13 @@ class MyCorpController extends Controller
         if ($tab === 'overview') {
             $data['otherCorps'] = $box->waitingIn($userId, array_values(array_diff(array_keys($corporations), [$corporationId])), $characters);
             $data['message'] = $area->message($corporationId);
+            $data['postsFeatured'] = $board->featured($corporationId);
+            $data['names'] = self::postNames($data['postsFeatured']->all());
+        }
+
+        if ($tab === 'characters') {
+            $data['linkUrl'] = self::linkUrl(app(TokenHealthService::class));
+            $data['relinkBringsScopes'] = MemberAreaService::relinkBringsScopes($characters);
         }
 
         if ($tab === 'activity') {
@@ -113,6 +148,28 @@ class MyCorpController extends Controller
         }
 
         return view('hr-manager::my-corp.index', $data);
+    }
+
+    /**
+     * Out and in again through EVE, the only way a main gets more scopes: for
+     * as long as somebody is signed in, SeAT asks for the ones that key has.
+     */
+    public function signInAgain(Request $request, TokenHealthService $health)
+    {
+        auth()->guard()->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $request->session()->put('url.intended', route('hr-manager.my-corp.index', ['corp' => (int) $request->input('corp'), 'tab' => 'characters']));
+
+        return redirect()->to(self::linkUrl($health));
+    }
+
+    /** SeAT's EVE sign-in, asking for every required scope. */
+    private static function linkUrl(TokenHealthService $health): string
+    {
+        $profile = $health->signInProfile();
+
+        return $profile === null ? route('seatcore::auth.eve') : route('seatcore::auth.eve.profile', ['profile' => $profile]);
     }
 
     public function survey(int $id, MemberAreaService $area, SurveyService $surveys)
@@ -214,6 +271,39 @@ class MyCorpController extends Controller
             : $back->with('error', trans('hr-manager::alts.' . $problem, ['n' => AltRequestService::MAX_TEXT]));
     }
 
+    public function askForLeave(Request $request, MemberAreaService $area, LeaveService $leaves)
+    {
+        abort_unless($leaves->available(), 404);
+
+        $userId = (int) auth()->id();
+        $corporationId = (int) $request->input('corporation_id');
+        abort_unless(isset($area->corporationsFor($userId)[$corporationId]), 404);
+
+        $problem = $leaves->ask($userId, $corporationId, $request->input('from'), $request->input('to'), $request->input('reason'));
+
+        return $this->toLeave($corporationId, $problem, 'asked');
+    }
+
+    public function endLeave(int $id, LeaveService $leaves)
+    {
+        abort_unless($leaves->available(), 404);
+
+        $leave = Leave::find($id);
+        abort_if($leave === null || $leave->user_id !== (int) auth()->id(), 404);
+        $done = $leave->isRunning() ? 'back' : 'withdrawn';
+
+        return $this->toLeave($leave->corporation_id, $leaves->end($leave), $done);
+    }
+
+    private function toLeave(int $corporationId, ?string $problem, string $done)
+    {
+        $back = redirect()->route('hr-manager.my-corp.index', ['corp' => $corporationId, 'tab' => 'leave']);
+
+        return $problem === null
+            ? $back->with('success', trans('hr-manager::leave.' . $done))
+            : $back->withInput()->with('error', trans('hr-manager::leave.' . $problem, ['n' => LeaveService::MAX_TEXT, 'days' => LeaveService::MAX_DAYS]));
+    }
+
     public function sendReport(Request $request, MemberAreaService $area, ReportService $reports)
     {
         abort_unless($reports->available(), 404);
@@ -269,6 +359,17 @@ class MyCorpController extends Controller
         abort_if($report === null || $report->user_id !== (int) auth()->id(), 404);
 
         return $report;
+    }
+
+    /** Who wrote these posts and who changed them, names by character. */
+    private static function postNames(array $posts): array
+    {
+        $ids = [];
+        foreach ($posts as $post) {
+            array_push($ids, $post->created_by_character_id, $post->edited_by_character_id);
+        }
+
+        return app(NameResolutionService::class)->getCharacterNames(array_values(array_unique(array_filter($ids))));
     }
 
     /**

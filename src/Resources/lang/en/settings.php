@@ -44,6 +44,7 @@ return [
     'routing_group_membership'         => 'Corp membership',
     'routing_group_wallet'             => 'Wallet signals',
     'routing_group_surveys'            => 'Surveys',
+    'routing_group_board'              => 'Info and recruiter board',
     'routing_group_reports'            => 'From members',
 
     // Per-category labels (must match the bool column on
@@ -82,6 +83,12 @@ return [
     'notify_incident_reported'         => 'HR incident reported',
     'notify_alt_requested'             => 'Alt invites',
     'notify_alt_requested_help'        => 'Which member wants which alt invited, with a link, and then who sent the invite or declined it, or that the member no longer wants it. Bind it to the channel of whoever sends invites.',
+    'notify_board_post'                => 'Info board',
+    'notify_board_post_help'           => 'Tells members there is a new post on the info board of My Corp: its title, the first lines and a link. Whoever writes it decides whether it goes out. Bind it to a channel members read; a role set on this webhook is pinged.',
+    'notify_recruiter_post'            => 'Recruiter board',
+    'notify_recruiter_post_help'       => 'Tells recruiters there is a new post for them on the HR Dashboard: its title, the first lines and a link. Whoever writes it decides whether it goes out. Bind it to a channel only recruiters read; a role set on this webhook is pinged.',
+    'notify_leave_requested'           => 'Leave requests',
+    'notify_leave_requested_help'      => 'Who asks for leave and for which days, with a link, and then who answered, when it begins and when it is over. Never the reason, that is only on the page. Bind it to the channel of whoever answers them.',
     'notify_issue_reported_help'       => 'Who reported an issue and its subject, with a link. Also when they add to it, and who answered or closed it.',
     'notify_technical_reported_help'   => 'Who needs help with a setup and the subject, with a link. Also when they add to it, and who answered or closed it.',
     'notify_incident_reported_help'    => 'Says only that there is one, or that one was answered or closed, with a link the people who handle incidents can open. Never who sent it, who answered or what it is about.',
@@ -107,6 +114,7 @@ return [
     'notif_group_wallet'       => 'Wallet & tax',
     'notif_group_purge_tokens' => 'Purge & tokens',
     'notif_group_surveys'      => 'Surveys',
+    'notif_group_board'        => 'Info and recruiter board',
     'notif_group_reports'      => 'From members',
     // Labels for the two types that had no dedicated webhook category
     'notif_watchlist_detection' => 'Watchlist Detection (blacklist join)',
@@ -130,7 +138,7 @@ return [
     'notif_desc_handler_status'            => 'An application changes status, a change is undone or the applicant withdraws. Pings the people handling it, except whoever did it.',
     'notif_desc_silent_wallet_director'    => 'A director still logging in, but with no corp wallet activity attributed to them (needs Corp Wallet Manager).',
     'notif_desc_dead_weight'               => 'A member drops into the dead-weight bucket (long inactive, no offsetting engagement).',
-    'notif_desc_loa_marked'                => 'A director marks a player on leave of absence.',
+    'notif_desc_loa_marked'                => 'A player goes on leave: a director marks them, or the first day of leave they asked for has come.',
     'notif_desc_marked_for_purge'          => 'A director marks a player for purge.',
     'notif_desc_status_cleared'            => "A player's LOA / purge status is cleared back to normal.",
     'notif_desc_wallet_stalled'            => 'A member\'s wallet contributions stall (via Corp Wallet Manager).',
@@ -142,6 +150,9 @@ return [
     'notif_desc_survey_closed'             => 'A survey closes, by hand or on its close date, with the response count.',
     'notif_desc_issue_reported'            => 'A member reports an issue from My Corp or adds to one, or somebody answers, closes or reopens it.',
     'notif_desc_alt_requested'             => 'A member asks from My Corp for one of their alts to be invited or takes that back, or somebody in HR has sent the invite or declined it.',
+    'notif_desc_board_post'                => 'Somebody posts on the info board of My Corp with Also tell Discord ticked. Changing a post later sends nothing.',
+    'notif_desc_recruiter_post'            => 'Somebody posts on the recruiter board with Also tell Discord ticked. Changing a post later sends nothing.',
+    'notif_desc_leave_requested'           => 'A member asks from My Corp for leave or takes that back, somebody answers, or the leave begins or ends.',
     'notif_desc_technical_reported'        => 'A member asks for technical help from My Corp or adds to it, or somebody answers, closes or reopens it.',
     'notif_desc_incident_reported'         => 'A member reports an HR incident from My Corp or adds to one, or somebody answers, closes or reopens it. No name and no content.',
 
@@ -218,9 +229,8 @@ return [
     // Alliance-tax exempt members (Corp Health wallet anomaly exemption)
     'alliance_tax_heading' => 'Alliance-tax exempt members',
     'alliance_tax_intro'   => 'Members who pay their tax to the ALLIANCE rather than the corp read as low compliance on the Corp Health wallet anomaly board, because your corp wallet never sees their payment. List them here to suppress the LOW / TAX / VTX compliance flags for them (the net-position NEG flag still applies, since that is independent of where tax is paid).',
-    'alliance_tax_label'   => 'Exempt character IDs',
-    'alliance_tax_help'    => 'One character ID per line (or comma separated). Find a character ID in the URL of their member profile, or on the anomaly row. Only numeric IDs are kept.',
-    'alliance_tax_current' => 'Currently exempt:',
+    'alliance_tax_label'   => 'Exempt characters',
+    'alliance_tax_help'    => 'One character per line, by name or ID.',
 
     // Webhooks
     'add_webhook'       => 'Add Webhook',
@@ -266,6 +276,7 @@ return [
     'webhook_box_membership'    => 'Corp membership',
     'webhook_box_wallet'        => 'Wallet & tax',
     'webhook_box_surveys'       => 'Surveys',
+    'webhook_box_board'         => 'Info and recruiter board',
     'webhook_box_reports'       => 'From members',
 
     // The separate "notify the player" purge category (@-mentions the flagged
@@ -348,7 +359,7 @@ return [
 
     // --- Member token requirement (token + scope compliance) ---
     'token_req_heading'          => 'Member token requirement',
-    'token_req_intro'            => 'Pick the SSO scope profile a member token should satisfy. HR then flags members whose token is missing any of its scopes, on the Members page and the Corp Health token-coverage card. Leave as None to check only that a token exists (no scope check).',
+    'token_req_intro'            => 'Pick the SSO scope profile a member token should satisfy. HR then flags members whose token is missing any of its scopes, on the Members page and the Corp Health token-coverage card, and members see on My Corp which scopes theirs lacks and how to fix it. Leave as None to check only that a token exists (no scope check).',
     'token_req_profile_label'    => 'Required scope profile',
     'token_req_profile_none'     => 'None (check token existence only)',
     'token_req_profile_help'     => 'These are the same SSO profiles SeAT uses for login, managed in SeAT settings. HR never changes them; it only measures member tokens against the one you pick.',

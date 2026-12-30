@@ -82,6 +82,46 @@ class CorpPresenceTest extends TestCase
         Rows::table('hr_manager_corp_members', $rows);
     }
 
+    // ---- the Players list ---------------------------------------------
+
+    /** Reported on production: a player up for purge was gone from the list with their last key. */
+    public function test_somebody_without_a_single_working_key_is_still_listed(): void
+    {
+        $this->account([self::MAIN => [self::CORP, '2026-12-24 11:20:48'], self::ALT => [self::CORP, '2026-12-24 11:26:39'], 1003 => [3000, null]]);
+
+        $this->assertSame([self::PLAYER => [self::MAIN => false, self::ALT => false]], $this->presence()->accountsInCorp(self::CORP));
+    }
+
+    public function test_a_key_that_works_is_told_from_one_that_does_not(): void
+    {
+        $this->account([self::MAIN => [self::CORP, null], self::ALT => [self::CORP, '2026-12-24 11:26:39']]);
+
+        $this->assertSame([self::PLAYER => [self::MAIN => true, self::ALT => false]], $this->presence()->accountsInCorp(self::CORP));
+    }
+
+    public function test_whoever_left_is_not_listed_key_or_no_key(): void
+    {
+        $this->account([self::MAIN => [self::CORP, '2026-12-24 11:20:48'], self::ALT => [self::CORP, null]]);
+        Rows::table('hr_manager_membership_events', [
+            $this->event(1, self::MAIN, 'left', '2026-12-29 10:00:00'),
+            $this->event(2, self::ALT, 'left', '2026-12-29 10:00:00'),
+        ]);
+        $this->members();
+
+        $this->assertSame([], $this->presence()->accountsInCorp(self::CORP));
+    }
+
+    public function test_a_member_list_that_still_moves_names_people_seat_places_elsewhere(): void
+    {
+        $this->account([self::MAIN => [3000, null]]);
+        $this->roster([self::MAIN], true);
+        $this->assertSame([self::MAIN => true], $this->presence()->accountsInCorp(self::CORP)[self::PLAYER] ?? null);
+
+        $this->account([self::MAIN => [3000, null]]);
+        $this->roster([self::MAIN], false);
+        $this->assertSame([], $this->presence()->accountsInCorp(self::CORP), 'an old list says nothing');
+    }
+
     // ---- the 404 ------------------------------------------------------
 
     public function test_a_revoked_token_does_not_take_a_member_out_of_the_corp(): void

@@ -15,6 +15,11 @@ final class Db
         return '';
     }
 
+    public static function raw(string $sql): string
+    {
+        return $sql;
+    }
+
     /** Nothing here fails halfway, so there is nothing to roll back. */
     public static function transaction(\Closure $work)
     {

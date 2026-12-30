@@ -68,7 +68,7 @@ class BlacklistProposalTest extends TestCase
                 return array_intersect_key($this->known, array_flip($ids));
             }
 
-            public function resolveNamesToEntities(array $names): array
+            public function resolveNamesToEntities(array $names, array $types = []): array
             {
                 return [];
             }

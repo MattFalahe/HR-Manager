@@ -42,6 +42,16 @@ class NotificationTypesTest extends TestCase
         $this->assertSame($keys, $grouped);
     }
 
+    public function test_every_group_has_a_heading_and_an_icon(): void
+    {
+        $words = require self::SRC . 'Resources/lang/en/settings.php';
+        $page = self::read('Resources/views/settings/index.blade.php');
+        foreach (array_keys(NotificationCatalog::groups()) as $group) {
+            $this->assertArrayHasKey("notif_group_{$group}", $words);
+            $this->assertMatchesRegularExpression("/'{$group}'\s+=> 'fa-/", $page, $group);
+        }
+    }
+
     public function test_every_type_has_a_column_the_model_can_write(): void
     {
         $migrations = implode('', array_map('file_get_contents', glob(self::SRC . 'Database/migrations/*.php')));
@@ -84,6 +94,16 @@ class NotificationTypesTest extends TestCase
         }
     }
 
+    /** Every one the leave service sends, read from its code. @return string[] */
+    private static function leaveEvents(): array
+    {
+        preg_match_all("/'(leave_[a-z]+)'/", self::read('Services/LeaveService.php'), $m);
+        $events = array_values(array_diff(array_unique($m[1]), ['leave_requested', 'leave_id']));
+        self::assertCount(10, $events, implode(', ', $events));
+
+        return $events;
+    }
+
     /** Without one the title is the event's own name, "Issue reported" at best. */
     public function test_every_event_that_is_sent_has_a_title_and_a_colour(): void
     {
@@ -93,7 +113,7 @@ class NotificationTypesTest extends TestCase
         $events = array_unique(array_merge($m[1], [
             'issue_reported', 'technical_reported', 'incident_reported', 'report_answered', 'report_closed', 'report_reopened', 'ship_accepted',
             'proposal_made', 'proposal_approved', 'proposal_declined', 'proposal_withdrawn',
-        ]));
+        ], self::leaveEvents()));
         $this->assertContains('survey_opened', $events);
         $this->assertContains('alt_invited', $events);
         $this->assertContains('ship_contract', $events);
@@ -106,7 +126,7 @@ class NotificationTypesTest extends TestCase
             'survey_opened', 'survey_closed', 'issue_reported', 'technical_reported', 'incident_reported',
             'alt_requested', 'alt_invited', 'alt_unrequested', 'hostile_transfer', 'ship_contract', 'survey_closing', 'alt_declined', 'alt_withdrawn',
             'report_answered', 'report_closed', 'report_reopened', 'ship_accepted',
-            'proposal_made', 'proposal_approved', 'proposal_declined', 'proposal_withdrawn',
+            'proposal_made', 'proposal_approved', 'proposal_declined', 'proposal_withdrawn', ...self::leaveEvents(),
         ]) as $event) {
             $this->assertSame(2, preg_match_all("/^\s+'{$event}'\s*=> (?:0x[0-9a-f]{6}|'.+'),$/m", str_replace("\r", '', $webhooks)), $event);
         }

@@ -3,6 +3,7 @@
 namespace HrManager\Http\Controllers;
 
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
+use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Models\AltRequest;
 use HrManager\Models\MembershipEvent;
 use HrManager\Services\AltJoinService;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 class AltRequestController extends Controller
 {
     use ScopesCorporationAccess;
+    use SharesMenuEntry;
 
     private const FILTERS = ['open', 'closed', 'all'];
 
@@ -84,6 +86,7 @@ class AltRequestController extends Controller
             'facts'        => $facts,
             'joined'       => $service->joinedAt($requests->items()),
             'filter'       => $filter,
+            'pageTabs'     => $this->requestTabs('alts'),
             'names'        => $resolver->getCharacterNames(array_values(array_unique(array_filter($characterIds)))),
             'corporations' => array_map(fn ($e) => $e['name'], $resolver->resolveEntityNames(array_filter($corporationIds))),
             'blacklisted'  => $this->blacklisted($requests->items(), $watchlist),

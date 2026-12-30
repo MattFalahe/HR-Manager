@@ -44,6 +44,9 @@
         'notify_technical_reported'         => false,
         'notify_incident_reported'          => false,
         'notify_alt_requested'              => false,
+        'notify_leave_requested'            => false,
+        'notify_board_post'                 => false,
+        'notify_recruiter_post'             => false,
         'notify_hostile_transfer'           => false,
         'notify_ship_contract'              => false,
         'notify_blacklist_proposed'         => false,
@@ -86,9 +89,14 @@
             'keys'  => ['notify_survey_opened', 'notify_survey_closed'],
         ],
         [
+            'title' => trans('hr-manager::settings.webhook_box_board'),
+            'icon'  => 'fa-newspaper',
+            'keys'  => ['notify_board_post', 'notify_recruiter_post'],
+        ],
+        [
             'title' => trans('hr-manager::settings.webhook_box_reports'),
             'icon'  => 'fa-inbox',
-            'keys'  => ['notify_issue_reported', 'notify_technical_reported', 'notify_incident_reported', 'notify_alt_requested'],
+            'keys'  => ['notify_issue_reported', 'notify_technical_reported', 'notify_incident_reported', 'notify_alt_requested', 'notify_leave_requested'],
         ],
     ];
 
@@ -104,6 +112,9 @@
         'notify_technical_reported'     => trans('hr-manager::settings.notify_technical_reported_help'),
         'notify_incident_reported'      => trans('hr-manager::settings.notify_incident_reported_help'),
         'notify_alt_requested'          => trans('hr-manager::settings.notify_alt_requested_help'),
+        'notify_leave_requested'        => trans('hr-manager::settings.notify_leave_requested_help'),
+        'notify_board_post'             => trans('hr-manager::settings.notify_board_post_help'),
+        'notify_recruiter_post'         => trans('hr-manager::settings.notify_recruiter_post_help'),
         'notify_hostile_transfer'       => trans('hr-manager::settings.notify_hostile_transfer_help'),
         'notify_ship_contract'          => trans('hr-manager::settings.notify_ship_contract_help'),
         'notify_blacklist_proposed'     => trans('hr-manager::settings.notify_blacklist_proposed_help'),

@@ -31,7 +31,7 @@ class MemberAreaService
     /** Months the all-time chart shows. Older months still count in the totals. */
     public const CHART_MONTHS = 24;
 
-    public const TABS = ['overview', 'activity', 'year', 'history', 'characters', 'squads', 'surveys', 'reports'];
+    public const TABS = ['overview', 'board', 'activity', 'year', 'history', 'characters', 'squads', 'surveys', 'leave', 'reports'];
 
     private ?array $stintsMemo = null;
     private ?int $stintsUser = null;
@@ -86,17 +86,20 @@ class MemberAreaService
 
     /**
      * The account's characters, main first, with whether each is in the
-     * corporation now and whether SeAT still holds a working token for it.
+     * corporation now, whether SeAT still holds a working token for it, and
+     * which of the required scopes a working one lacks.
      *
-     * @return array<int, array{character_id:int, name:string, main:bool, in_corp:bool, corporation_id:?int, token_ok:bool}>
+     * @return array<int, array{character_id:int, name:string, main:bool, in_corp:bool, corporation_id:?int, token_ok:bool, missing:array<int,string>}>
      */
     public function characters(int $userId, int $corporationId): array
     {
-        $tokens = DB::table('refresh_tokens')->where('user_id', $userId)->get(['character_id', 'deleted_at']);
+        $tokens = DB::table('refresh_tokens')->where('user_id', $userId)->get(['character_id', 'scopes', 'deleted_at']);
         if ($tokens->isEmpty()) {
             return [];
         }
 
+        $health = app(TokenHealthService::class);
+        $required = $health->requiredScopes();
         $ids = $tokens->pluck('character_id')->map(fn ($c) => (int) $c)->all();
         $names = app(NameResolutionService::class)->getCharacterNames($ids);
         $corps = Schema::hasTable('character_affiliations')
@@ -115,12 +118,32 @@ class MemberAreaService
                 'in_corp'        => $corp === $corporationId,
                 'corporation_id' => $corp,
                 'token_ok'       => $token->deleted_at === null,
+                'missing'        => $health->classify($token, $required)['missing'],
             ];
         }
 
         usort($out, fn ($a, $b) => [!$a['main'], !$a['in_corp'], $a['name']] <=> [!$b['main'], !$b['in_corp'], $b['name']]);
 
         return $out;
+    }
+
+    /**
+     * Whether linking a character again brings its missing scopes. SeAT asks
+     * for the ones the main's key has now, so with a main that lacks some
+     * itself every new link comes back just as short. Without a working key on
+     * the main it goes by the profile. Pure.
+     *
+     * @param array $characters as characters() returns them
+     */
+    public static function relinkBringsScopes(array $characters): bool
+    {
+        foreach ($characters as $c) {
+            if ($c['main'] && $c['token_ok'] && !empty($c['missing'])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function stints(int $userId): array
@@ -153,11 +176,11 @@ class MemberAreaService
      * Which tab to show. A link that names a year but no tab means the year
      * tab, and a tab with nothing on it does not exist.
      */
-    public static function tab(?string $asked, bool $namesYear, bool $hasSurveys, bool $hasReports = true, bool $hasSquads = true): string
+    public static function tab(?string $asked, bool $namesYear, bool $hasSurveys, bool $hasReports = true, bool $hasSquads = true, bool $hasLeave = true, bool $hasBoard = true): string
     {
         $tab = $asked ?? ($namesYear ? 'year' : 'overview');
 
-        $there = ['surveys' => $hasSurveys, 'reports' => $hasReports, 'squads' => $hasSquads];
+        $there = ['surveys' => $hasSurveys, 'reports' => $hasReports, 'squads' => $hasSquads, 'leave' => $hasLeave, 'board' => $hasBoard];
 
         return in_array($tab, self::TABS, true) && ($there[$tab] ?? true) ? $tab : 'overview';
     }

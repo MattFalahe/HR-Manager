@@ -98,7 +98,7 @@ class CorpStatusService
     // Section → tab assignment. The controller passes the active tab;
     // only its sections build. Keeping this as a map (not hardcoded per
     // builder) makes it trivial to move a section between tabs later.
-    public const TABS = ['overview', 'composition', 'economy', 'structure-compliance', 'membership', 'alignment', 'access', 'recruitment', 'purge'];
+    public const TABS = ['overview', 'composition', 'economy', 'structure-compliance', 'membership', 'alignment', 'access', 'security', 'recruitment', 'purge'];
 
     /**
      * Build ONLY the sections belonging to one tab. Cached per
@@ -170,6 +170,8 @@ class CorpStatusService
             // Title/role alignment is built separately (RoleAlignmentService) — no
             // $corpStatus sections here, so don't fall through to the overview build.
             'alignment' => [],
+            // And so are the security figures (SecurityIssueService).
+            'security' => [],
             default => [ // overview
                 'overview'                => $this->overview($corporationId),
                 'tier_distribution'       => $this->tierDistribution($corporationId),
@@ -2375,22 +2377,26 @@ class CorpStatusService
             }
         }
 
-        // Top recruiters by decisions made (last 90d).
+        // Top recruiters by applications decided in the last 90 days. Each
+        // counts for its main handler, whoever made the decision, and for the
+        // one who decided where nobody is on the handler list any more.
         $topRecruiters = [];
         if ($hasDecidedBy && $hasDecidedAt) {
-            $rows = $base()
+            $decided = $base()
                 ->whereNotNull('decided_by')
                 ->where('decided_at', '>=', $since90)
-                ->selectRaw('decided_by, COUNT(*) as c')
-                ->groupBy('decided_by')
-                ->orderByDesc('c')
-                ->limit(5)
-                ->get();
-            foreach ($rows as $r) {
-                $topRecruiters[] = [
-                    'name'  => $this->resolveUserName((int) $r->decided_by),
-                    'count' => (int) $r->c,
-                ];
+                ->pluck('decided_by', 'id')->all();
+            $main = Schema::hasTable('hr_manager_application_handlers')
+                ? app(HandlerService::class)->mainHandlers(array_keys($decided))
+                : [];
+            $counts = [];
+            foreach ($decided as $applicationId => $decidedBy) {
+                $userId = $main[$applicationId] ?? (int) $decidedBy;
+                $counts[$userId] = ($counts[$userId] ?? 0) + 1;
+            }
+            arsort($counts);
+            foreach (array_slice($counts, 0, 5, true) as $userId => $count) {
+                $topRecruiters[] = ['name' => $this->resolveUserName($userId), 'count' => $count];
             }
         }
 

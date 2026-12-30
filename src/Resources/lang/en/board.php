@@ -1,0 +1,62 @@
+<?php
+
+return [
+    // The page HR writes on
+    'title'        => 'Info Board',
+    'intro_label'  => 'News for the members',
+    'intro_body'   => 'What you post here is on the Info board tab of My Corp for everybody in the corporation. A post has a date, members see which ones are new to them, and it can have a last day. Overview only shows the ones you mark for it. For a text that always stays there, use the message on the Message & Squads tab.',
+    'no_corp'      => 'HR Manager does not look after any corporation you can see.',
+    'new_title'    => 'New post',
+    'edit_title'   => 'Change a post',
+    'field_title'  => 'Title',
+    'field_text'   => 'Text',
+    'text_help'    => 'A new line stays a new line. HTML is removed.',
+    'field_pinned' => 'Pin it to the top',
+    'pinned_help'  => 'It stays above the other posts on the board.',
+    'field_featured' => 'Show it on Overview too',
+    'featured_help'  => 'The whole post, under the message from HR, until its last day or until you take the tick off.',
+    'field_until'  => 'Last day (optional)',
+    'until_help'   => 'Members see it up to the end of this day, in EVE time. Left empty, it stays until you delete it.',
+    'field_discord' => 'Also tell Discord',
+    'discord_help' => 'The title, the first lines and a link, once. Changing the post later sends nothing.',
+    'discord_nobody' => 'This post only shows on My Corp: no Discord webhook takes info board posts yet. An HR admin can tick Info board on one, under Settings.',
+    'publish'      => 'Post it',
+    'save'         => 'Save',
+    'cancel'       => 'Cancel',
+
+    // The list
+    'list_title'   => 'On the board',
+    'none'         => 'Nothing posted yet. Members get the Info board tab with the first post.',
+    'pinned'       => 'Pinned',
+    'featured'     => 'On Overview',
+    'over'         => 'No longer shown',
+    'by'           => 'By :name, :date',
+    'on'           => ':date',
+    'edited'       => 'changed :date',
+    'edited_by'    => 'changed :date by :name',
+    'shows_until'  => 'Shown until :date',
+    'showed_until' => 'Shown until :date, members no longer see it',
+    'show_text'    => 'Read it',
+    'edit'         => 'Change',
+    'delete'       => 'Delete',
+    'delete_confirm' => 'Delete ":title" for good? Members no longer see it, and it can\'t be brought back.',
+
+    // What came of it
+    'posted'          => 'Posted. Members see it on My Corp.',
+    'posted_told'     => 'Posted, and Discord has been told.',
+    'posted_not_told' => 'Posted, and members see it on My Corp. Discord did not take the message, so nobody was told there.',
+    'already_there'   => 'This post is on the board already, so it was not posted twice.',
+    'saved'           => 'Saved. Members see the new version.',
+    'saved_over'      => 'Saved. Its last day has passed, so members don\'t see it.',
+    'deleted'         => 'The post is deleted.',
+    'need_title'      => 'Not saved: a post needs a title.',
+    'need_text'       => 'Not saved: a post needs a text.',
+    'title_too_long'  => 'Not saved: a title can be at most :n characters.',
+    'text_too_long'   => 'Not saved: a text can be at most :n characters.',
+    'bad_day'         => 'Not saved: the last day is not a date.',
+    'day_passed'      => 'Not saved: the last day has passed already.',
+
+    // My Corp
+    'member_title' => 'Info board',
+    'new'          => 'New',
+];

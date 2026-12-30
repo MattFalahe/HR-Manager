@@ -209,6 +209,13 @@ class SettingsController extends Controller
                     ['key' => 'notify_survey_closed', 'label' => trans('hr-manager::settings.notify_survey_closed')],
                 ],
             ],
+            'board' => [
+                'label' => trans('hr-manager::settings.routing_group_board'),
+                'items' => [
+                    ['key' => 'notify_board_post', 'label' => trans('hr-manager::settings.notify_board_post')],
+                    ['key' => 'notify_recruiter_post', 'label' => trans('hr-manager::settings.notify_recruiter_post')],
+                ],
+            ],
             'reports' => [
                 'label' => trans('hr-manager::settings.routing_group_reports'),
                 'items' => [
@@ -216,6 +223,7 @@ class SettingsController extends Controller
                     ['key' => 'notify_technical_reported', 'label' => trans('hr-manager::settings.notify_technical_reported')],
                     ['key' => 'notify_incident_reported', 'label' => trans('hr-manager::settings.notify_incident_reported')],
                     ['key' => 'notify_alt_requested',     'label' => trans('hr-manager::settings.notify_alt_requested')],
+                    ['key' => 'notify_leave_requested',   'label' => trans('hr-manager::settings.notify_leave_requested')],
                 ],
             ],
         ];
@@ -248,10 +256,9 @@ class SettingsController extends Controller
         // Alliance-tax exempt character IDs (textarea content for the Features
         // tab) + their resolved names for an at-a-glance confirmation line.
         $allianceTaxExemptIds  = (array) (Setting::getValue('alliance_tax_exempt_chars', []) ?: []);
-        $allianceTaxExemptText = implode("\n", array_map('intval', $allianceTaxExemptIds));
-        $allianceTaxExemptNames = empty($allianceTaxExemptIds)
-            ? []
-            : app(\HrManager\Services\NameResolutionService::class)->getCharacterNamesWithFallback(array_map('intval', $allianceTaxExemptIds));
+        $allianceTaxExemptText = app(\HrManager\Services\StandingsAdminService::class)->asLines(
+            app(\HrManager\Services\StandingsAdminService::class)->entriesFor($allianceTaxExemptIds)
+        );
 
         // Applicant assessment criteria — the operator-tunable thresholds the
         // ApplicantAssessmentService scores against. Seeded from the service's
@@ -395,7 +402,7 @@ class SettingsController extends Controller
             'routingCategories', 'corpNameLookup',
             'accessSettings', 'connectorAccessSettings',
             'ssoProfiles', 'ssoSelectedProfile', 'ssoAnalysis', 'ssoScopesLost',
-            'allianceTaxExemptText', 'allianceTaxExemptNames',
+            'allianceTaxExemptText',
             'assessmentCriteria', 'assessmentDefaults', 'standingsSettings', 'donationSettings', 'shipSettings', 'purgeSquads',
             'tokenRequiredProfile', 'tokenReqStale', 'tokenRequiredScopes', 'tokenTracked', 'pluginScopes',
             'buybackProgrammes', 'buybackTiers', 'walletAlertRepeatHours', 'inactiveDirectorRepeatDays',
@@ -636,19 +643,17 @@ class SettingsController extends Controller
                 'boolean'
             );
 
-            // Alliance-tax exempt character IDs (textarea, one per line / comma
-            // separated). We keep only the numeric tokens. Suppresses the
-            // corp-tax compliance anomaly flags for members who pay the
-            // alliance instead of the corp.
-            $exemptRaw = (string) $request->input('alliance_tax_exempt_chars', '');
-            $exemptIds = [];
-            foreach (preg_split('/[\s,]+/', $exemptRaw) as $tok) {
-                $tok = trim($tok);
-                if ($tok !== '' && ctype_digit($tok)) {
-                    $exemptIds[] = (int) $tok;
-                }
-            }
-            Setting::setValue('alliance_tax_exempt_chars', array_values(array_unique($exemptIds)), 'json');
+            // Alliance-tax exempt characters, one name or ID per line and kept
+            // as IDs. Suppresses the corp-tax compliance anomaly flags for
+            // members who pay the alliance instead of the corp.
+            $admin = app(\HrManager\Services\StandingsAdminService::class);
+            $list = $admin->identify(
+                (string) $request->input('alliance_tax_exempt_chars', ''),
+                $admin->entriesFor((array) (Setting::getValue('alliance_tax_exempt_chars', []) ?: [])),
+                [\HrManager\Models\StandingEntry::TYPE_CHARACTER]
+            );
+            Setting::setValue('alliance_tax_exempt_chars', array_column($list['entities'], 'id'), 'json');
+            $unknown = $list['unresolved'];
         }
 
         // SSO & Scopes tab (id=sso) — which SeAT SSO scope profile the
@@ -1078,6 +1083,9 @@ class SettingsController extends Controller
             'notify_technical_reported'    => 'nullable|boolean',
             'notify_incident_reported'     => 'nullable|boolean',
             'notify_alt_requested'         => 'nullable|boolean',
+            'notify_leave_requested'       => 'nullable|boolean',
+            'notify_board_post'            => 'nullable|boolean',
+            'notify_recruiter_post'        => 'nullable|boolean',
             'notify_hostile_transfer'      => 'nullable|boolean',
             'notify_ship_contract'         => 'nullable|boolean',
             'notify_blacklist_proposed'    => 'nullable|boolean',
@@ -1126,6 +1134,9 @@ class SettingsController extends Controller
             'notify_technical_reported'    => (bool) $request->input('notify_technical_reported', false),
             'notify_incident_reported'     => (bool) $request->input('notify_incident_reported', false),
             'notify_alt_requested'         => (bool) $request->input('notify_alt_requested', false),
+            'notify_leave_requested'       => (bool) $request->input('notify_leave_requested', false),
+            'notify_board_post'            => (bool) $request->input('notify_board_post', false),
+            'notify_recruiter_post'        => (bool) $request->input('notify_recruiter_post', false),
             'notify_hostile_transfer'      => (bool) $request->input('notify_hostile_transfer', false),
             'notify_ship_contract'         => (bool) $request->input('notify_ship_contract', false),
             'notify_blacklist_proposed'    => (bool) $request->input('notify_blacklist_proposed', false),
@@ -1177,6 +1188,9 @@ class SettingsController extends Controller
             'notify_technical_reported'    => 'nullable|boolean',
             'notify_incident_reported'     => 'nullable|boolean',
             'notify_alt_requested'         => 'nullable|boolean',
+            'notify_leave_requested'       => 'nullable|boolean',
+            'notify_board_post'            => 'nullable|boolean',
+            'notify_recruiter_post'        => 'nullable|boolean',
             'notify_hostile_transfer'      => 'nullable|boolean',
             'notify_ship_contract'         => 'nullable|boolean',
             'notify_blacklist_proposed'    => 'nullable|boolean',
@@ -1229,6 +1243,9 @@ class SettingsController extends Controller
             'notify_technical_reported'    => (bool) $request->input('notify_technical_reported', false),
             'notify_incident_reported'     => (bool) $request->input('notify_incident_reported', false),
             'notify_alt_requested'         => (bool) $request->input('notify_alt_requested', false),
+            'notify_leave_requested'       => (bool) $request->input('notify_leave_requested', false),
+            'notify_board_post'            => (bool) $request->input('notify_board_post', false),
+            'notify_recruiter_post'        => (bool) $request->input('notify_recruiter_post', false),
             'notify_hostile_transfer'      => (bool) $request->input('notify_hostile_transfer', false),
             'notify_ship_contract'         => (bool) $request->input('notify_ship_contract', false),
             'notify_blacklist_proposed'    => (bool) $request->input('notify_blacklist_proposed', false),

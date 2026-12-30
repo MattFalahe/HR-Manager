@@ -52,7 +52,7 @@ class DiagnosticController extends Controller
         'hr_manager_surveys', 'hr_manager_survey_questions', 'hr_manager_survey_responses',
         'hr_manager_survey_participants',
         'hr_manager_reports', 'hr_manager_report_messages', 'hr_manager_alt_requests', 'hr_manager_member_squads',
-        'hr_manager_blacklist_proposals',
+        'hr_manager_blacklist_proposals', 'hr_manager_leaves', 'hr_manager_board_posts', 'hr_manager_board_reads',
         'hr_manager_timeline',
         'hr_manager_application_handlers', 'hr_manager_corp_members', 'hr_manager_membership_events',
         'hr_manager_member_archives', 'hr_manager_external_roster', 'hr_manager_standings',
@@ -134,7 +134,7 @@ class DiagnosticController extends Controller
         'hr-manager:reconcile-suspected-alts', 'hr-manager:warm-player-profiles',
         'hr-manager:sync-external-rosters', 'hr-manager:scan-donations', 'hr-manager:scan-contracts',
         'hr-manager:record-eve-sessions', 'hr-manager:poll-voice',
-        'hr-manager:member-stats', 'hr-manager:surveys',
+        'hr-manager:member-stats', 'hr-manager:surveys', 'hr-manager:leaves',
     ];
 
     private const VALID_TABS = ['health', 'master', 'validation', 'ecosystem', 'settings', 'integrity', 'notifications', 'trace'];
@@ -725,6 +725,46 @@ class DiagnosticController extends Controller
             );
         }
 
+        if (Schema::hasTable('hr_manager_leaves')) {
+            $new = DB::table('hr_manager_leaves')->where('status', 'new')->count();
+            $on = DB::table('hr_manager_leaves')->where('status', 'running')->count();
+            $late = DB::table('hr_manager_leaves')->where('status', 'new')->where('starts_on', '<', now()->toDateString())->count();
+            // A day's grace: the run after midnight ends them.
+            $stuck = DB::table('hr_manager_leaves')->where('status', 'running')->where('ends_on', '<', now()->subDay()->toDateString())->count();
+            $missing = array_filter([
+                !$this->inARole('hr-manager.leave') ? 'No role has Handle leave requests, so only HR and SeAT admins can answer them' : null,
+                $this->nobodyListens('notify_leave_requested') ? 'No webhook is bound to Leave requests, so nobody finds out about one without opening the list' : null,
+            ]);
+            $out[] = $this->result(
+                'Leave requests',
+                $late + $stuck > 0 ? 'warn' : ($missing ? 'info' : 'ok'),
+                implode('. ', array_merge(array_filter([
+                    $stuck > 0 ? ($stuck . ' past the last day and still running: is hr-manager:leaves on the schedule?') : null,
+                    $late > 0 ? ($late . ' not answered, though the first day has passed') : null,
+                    $late + $stuck === 0 ? ($new . ' waiting, ' . $on . ' on leave') : null,
+                ]), $missing))
+            );
+        }
+
+        if (Schema::hasTable('hr_manager_board_posts')) {
+            $split = Schema::hasColumn('hr_manager_board_posts', 'audience');
+            foreach ($split ? ['members', 'recruiters'] : ['members'] as $audience) {
+                $mine = fn () => DB::table('hr_manager_board_posts')->when($split, fn ($q) => $q->where('audience', $audience));
+                $posts = $mine()->count();
+                $gone = $mine()->where('shows_until', '<', now()->toDateString())->count();
+                [$board, $box, $where] = $audience === 'members'
+                    ? ['Info board', 'notify_board_post', 'My Corp']
+                    : ['Recruiter board', 'notify_recruiter_post', 'the HR Dashboard'];
+                $out[] = $this->result(
+                    $board,
+                    $split ? 'ok' : 'warn',
+                    ($posts - $gone) . ' post(s) ' . $audience . ' can read' . ($gone > 0 ? ', ' . $gone . ' past the last day' : '')
+                        . ($this->nobodyListens($box) ? '. No webhook is bound to ' . $board . ', so posts only show on ' . $where : '')
+                        . ($split ? '' : '. Restart SeAT to run the pending migration, until then the board is closed')
+                );
+            }
+        }
+
         if (Schema::hasTable('hr_manager_member_squads')) {
             $picked = DB::table('hr_manager_member_squads')->count();
             $stale = app(\HrManager\Services\MemberSquadService::class)->stale();
@@ -732,7 +772,7 @@ class DiagnosticController extends Controller
                 'Squads on My Corp',
                 $stale > 0 ? 'warn' : 'ok',
                 $stale > 0
-                    ? ($stale . ' picked but gone, automatic or hidden in SeAT now, so members do not see them. Save the list on HR Manager > My Corp Page again to clear them')
+                    ? ($stale . ' picked but gone, automatic or hidden in SeAT now, so members do not see them. Save the list on HR Manager > Member Content > Message & Squads again to clear them')
                     : ($picked . ' picked')
             );
         }
@@ -819,7 +859,7 @@ class DiagnosticController extends Controller
 
         // Handlers
         $handlerRows = Schema::hasTable('hr_manager_application_handlers')
-            ? DB::table('hr_manager_application_handlers')->where('application_id', $applicationId)->orderBy('joined_at')->get() : collect();
+            ? DB::table('hr_manager_application_handlers')->where('application_id', $applicationId)->orderBy('id')->get() : collect();
         $steps[] = ['label' => 'Assigned recruiters', 'status' => 'ok', 'detail' => $handlerRows->count() . ' handler(s)'];
 
         // Status history

@@ -27,16 +27,23 @@
         $tabLink = fn (string $to, array $more = []) => route('hr-manager.my-corp.index', ['corp' => $corporationId, 'tab' => $to] + $more);
         $tabs = [
             'overview'   => ['icon' => 'fa-home',      'count' => 0],
+            'board'      => ['icon' => 'fa-newspaper', 'count' => $postsNew->count()],
             'activity'   => ['icon' => 'fa-bolt',      'count' => 0],
             'year'       => ['icon' => 'fa-star',      'count' => 0],
             'history'    => ['icon' => 'fa-chart-bar', 'count' => 0],
-            'characters' => ['icon' => 'fa-users',     'count' => count($keysLost) + count($altsAnswered)],
+            'characters' => ['icon' => 'fa-users',     'count' => count($keysLost) + count($keysShort) + count($altsAnswered)],
         ];
+        if (!$showBoard) {
+            unset($tabs['board']);
+        }
         if ($showSquads) {
             $tabs['squads'] = ['icon' => 'fa-user-friends', 'count' => 0];
         }
         if (!empty($surveyList)) {
             $tabs['surveys'] = ['icon' => 'fa-poll', 'count' => count($surveysWaiting)];
+        }
+        if ($takesLeave) {
+            $tabs['leave'] = ['icon' => 'fa-umbrella-beach', 'count' => $leavesAnswered->count()];
         }
         if ($takesReports) {
             $tabs['reports'] = ['icon' => 'fa-inbox', 'count' => $reportsUnread->count()];

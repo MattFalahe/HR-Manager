@@ -88,6 +88,12 @@ final class ModelQuery
         return $this->add('and', fn (array $row) => in_array($row[$column] ?? null, $values));
     }
 
+    public function whereNotIn(string $column, array $values): self
+    {
+        // As in SQL, nothing is not outside a list either.
+        return $this->add('and', fn (array $row) => ($row[$column] ?? null) !== null && !in_array($row[$column], $values));
+    }
+
     public function orWhereIn(string $column, array $values): self
     {
         return $this->add('or', fn (array $row) => in_array($row[$column] ?? null, $values));

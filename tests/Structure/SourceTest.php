@@ -636,7 +636,7 @@ class SourceTest extends TestCase
     public function test_form_templates_are_a_tab_on_recruitment_pages(): void
     {
         $routes = array_column((require self::SRC . 'Config/Menu/package.sidebar.php')['hr-manager']['entries'], 'route');
-        $this->assertContains('hr-manager.landings.index', $routes);
+        $this->assertContains('hr-manager.recruitment', $routes);
         $this->assertNotContains('hr-manager.templates.index', $routes);
 
         foreach (['.php', '.blade.php'] as $kind) {
@@ -645,6 +645,29 @@ class SourceTest extends TestCase
             }
         }
         $this->assertStringContainsString("'hr-manager.templates.index'", file_get_contents(self::SRC . 'Http/routes.php'), 'bookmarks still work');
+    }
+
+    /** Nine tabs behind three menu entries, each page still at the address it had. */
+    public function test_pages_that_share_a_menu_entry_have_its_tabs(): void
+    {
+        $entries = array_column((require self::SRC . 'Config/Menu/package.sidebar.php')['hr-manager']['entries'], 'permission', 'route');
+        $tabs = file_get_contents(self::SRC . 'Http/Controllers/Traits/SharesMenuEntry.php');
+        $words = require self::SRC . 'Resources/lang/en/menu.php';
+
+        foreach (['member-page' => 'content', 'board' => 'content', 'surveys' => 'content', 'alt-requests' => 'requests', 'leave' => 'requests', 'reports' => 'requests'] as $page => $entry) {
+            $this->assertArrayNotHasKey("hr-manager.{$page}.index", $entries);
+            $this->assertArrayHasKey("hr-manager.member-{$entry}", $entries);
+            $this->assertStringContainsString("self::tab('{$page}'", $tabs);
+            $this->assertStringContainsString("@include('hr-manager::partials._page_tabs')", file_get_contents(self::SRC . "Resources/views/{$page}/index.blade.php"), $page);
+        }
+        $this->assertArrayHasKey('hr-manager.recruitment', $entries);
+        $this->assertStringContainsString("@include('hr-manager::partials._page_tabs_list')", file_get_contents(self::SRC . 'Resources/views/landings/index.blade.php'));
+
+        preg_match_all("/^ +'(\w+)' *=> .*(?:self::tab|mayHandle|kinds)/m", $tabs, $keys);
+        $this->assertCount(9, $keys[1]);
+        foreach ($keys[1] as $key) {
+            $this->assertArrayHasKey('tab_' . $key, $words);
+        }
     }
 
     /** A link of its own would need its version typed by hand, and that gets forgotten. */

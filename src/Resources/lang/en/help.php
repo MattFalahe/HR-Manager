@@ -74,7 +74,7 @@ return [
     'performance_watch_pages' => '<strong>The pages you use most</strong>, at a quiet hour and at a busy one, compared with how they were before.',
     'performance_watch_back' => 'If the server gets into trouble or nothing gets better, go a step lower or take the lines out again, and start SeAT once more. Your data is the same either way.',
 
-    'new_badge'          => 'New in 1.1.1',
+    'new_badge'          => 'New in 1.1.2',
 
     'permissions'        => 'Permissions',
     'commands'           => 'Commands',
@@ -166,9 +166,9 @@ return [
 
     'first_run_title'         => 'First-run checklist',
     'step_template_title'     => 'Create at least one form template',
-    'step_template_body'      => 'Go to <strong>Recruitment Pages &rarr; Form Templates</strong> and create a recruitment form. Tie it to your corp so applications are routed to your recruiters.',
+    'step_template_body'      => 'Go to <strong>Recruitment Pages &amp; Info &rarr; Form Templates</strong> and create a recruitment form. Tie it to your corp so applications are routed to your recruiters.',
     'step_landing_title'      => 'Create a recruitment landing',
-    'step_landing_body'       => 'Open <strong>Recruitment Pages</strong>, create a page, pick a visual template, set eligibility (sec status, SP, age, blacklists, etc.), and publish. The public URL becomes <code>/recruit/{ticker}/{slug}</code>.',
+    'step_landing_body'       => 'Open <strong>Recruitment Pages &amp; Info</strong>, create a page, pick a visual template, set eligibility (sec status, SP, age, blacklists, etc.), and publish. The public URL becomes <code>/recruit/{ticker}/{slug}</code>.',
     'step_tiers_title'        => 'Map your activity tiers',
     'step_tiers_body'         => 'Go to <strong>Tiers</strong> and pick the default thresholds for L0 / L1 / L2 / L3, or override them per corp. These thresholds drive Corp Health classification.',
     'step_webhooks_title'     => 'Wire up Discord webhooks',
@@ -227,13 +227,13 @@ return [
     'feat_rf_cap_4' => '<strong>Four post-submission modes</strong>: show a Discord invite, hand off to SeAT Connector for auto-roling, render custom Markdown, or a deliberate None (show nothing extra). Pair any of them with the always-visible <em>Next steps notes</em> field for free-form director-authored messages.',
     'feat_rf_cap_5' => '<strong>IP-hashed analytics</strong> dashboard per landing: visits, conversion to apply-click, conversion to submission, top referrers. No raw IPs stored; analytics survive privacy audits.',
     'feat_rf_cap_6' => '<strong>Register-all-characters on the apply form</strong>: the applicant sees which characters recruiters will review and is told to link <em>every</em> character and alt (not just their main) via SeAT\'s add-character SSO. A <strong>returning member</strong> who has characters HR already knows (from the player-identity record) but has not re-authed gets a blinking red warning listing the missing ones, so they re-add everything before submitting. A warning, never a hard gate.',
-    'feat_rf_where' => 'Sidebar &rarr; <strong>Recruitment Pages</strong> for the pages, and its <strong>Form Templates</strong> tab for the application forms they use. The public URL is shown at the top of every landing edit page.',
+    'feat_rf_where' => 'Sidebar &rarr; <strong>Recruitment Pages &amp; Info</strong> for the pages, and its <strong>Form Templates</strong> tab for the application forms they use. The public URL is shown at the top of every landing edit page.',
 
     // 2. Application workflow
     'feat_app_workflow'      => 'Application Workflow',
     'feat_app_workflow_desc' => 'Submitted applications enter a six-state lifecycle (Applied &rarr; Under Review &rarr; Interview &rarr; Accepted / Rejected / Withdrawn) with a full audit trail. Multi-handler tracking lets several recruiters collaborate on one application, re-applicant detection surfaces prior history, and watchlist matches flag known good or bad actors on arrival.',
     'feat_aw_cap_1' => '<strong>Status state machine</strong> with role-gated transitions. Recruiters can move to Under Review / Interview; directors can Accept / Reject. Every transition is logged with actor, timestamp, and optional comment.',
-    'feat_aw_cap_2' => '<strong>Multi-handler tracking</strong>: any recruiter can <em>Join as handler</em> on an application. Auto-tracks anyone who changes status. Optional role labels ("Reviewer", "Interviewer", "Background check"). The applications index shows handler avatars + a green check if you\'re one.',
+    'feat_aw_cap_2' => '<strong>Multi-handler tracking</strong>: any recruiter can <em>Join as handler</em> on an application. Auto-tracks anyone who changes status. Optional role labels ("Reviewer", "Interviewer", "Background check"). Whoever joins first is the <strong>main handler</strong>, the others help. The applications index shows both, + a green check if you\'re one, and <em>Handled by me</em> lists only yours.',
     'feat_aw_cap_3' => '<strong>Re-applicant prior history</strong>: when an applicant has a previously accepted application to the same corp, a card surfaces above the answers showing prior accepted apps + lifetime contribution + percentile rank via CWM (when installed). Helps recruiters judge "should we accept this person back".',
     'feat_aw_cap_4' => '<strong>Watchlist banners</strong> at the top of the detail page: red for blacklist match, green for whitelist match. Carries the reason, severity, and added-by info inline so the recruiter sees it before reading any answers.',
     'feat_aw_cap_5' => '<strong>URL auto-linkification</strong> in answers: when applicants paste zKill / Discord / forum URLs into text or textarea answers, they render as clickable links automatically. Same goes for the public tracking page.',
@@ -250,7 +250,7 @@ return [
     'feat_mpv_titles_heading' => 'In-game titles + roles surfacing',
     'feat_mpv_titles_body'    => 'When SeAT has director-scope sync data, member and player profiles show the in-game corp titles and direct corporation roles each character holds. High-impact roles (Director / Personnel Manager / Accountant / Junior Accountant / Diplomat / Security Officer) get a red warning tint and an exclamation icon so they stand out for the purge role-strip checklist.',
     'feat_mpv_token_heading'  => 'Token + scope compliance',
-    'feat_mpv_token_body'     => 'Each member row carries a token-health badge: <strong>Token OK</strong>, <strong>Missing scopes</strong>, <strong>Token lost</strong>, or <strong>Never linked</strong>. Pick a SeAT SSO scope profile as your corp requirement under <em>Settings &rarr; SSO &amp; Scopes &rarr; Member token requirement</em> and HR measures every member token against it (the Missing scopes badge names the exact scopes a token lacks). The corp-wide rollup, with a coverage bar and the lost / never-linked lists, lives on the <em>Corp Health &rarr; Overview</em> Token &amp; scope coverage card, and an opt-in weekly digest (<code>hr-manager:token-coverage-digest</code>) can post the summary to a webhook. Leave the profile as None to check only that a token exists.',
+    'feat_mpv_token_body'     => 'Each member row carries a token-health badge: <strong>Token OK</strong>, <strong>Missing scopes</strong>, <strong>Token lost</strong>, or <strong>Never linked</strong>. Pick a SeAT SSO scope profile as your corp requirement under <em>Settings &rarr; SSO &amp; Scopes &rarr; Member token requirement</em> and HR measures every member token against it (the Missing scopes badge names the exact scopes a token lacks). Members see the same on My Corp, with the way to fix it. The corp-wide rollup, with a coverage bar and the lost / never-linked lists, lives on the <em>Corp Health &rarr; Overview</em> Token &amp; scope coverage card, and an opt-in weekly digest (<code>hr-manager:token-coverage-digest</code>) can post the summary to a webhook. Leave the profile as None to check only that a token exists.',
     'feat_mpv_where' => 'Sidebar &rarr; <strong>Members</strong> (per-character). Sidebar &rarr; <strong>Players</strong> (per-human). Both pages have a corporation picker dropdown that defaults to your main\'s corp.',
 
     // 4. Corp Health & classification
@@ -300,7 +300,7 @@ return [
 
     // 6. Watchlist (blacklist + whitelist)
     'feat_watchlist'      => 'Watchlist — Blacklist & Whitelist',
-    'feat_watchlist_desc' => 'A two-sided watchlist that surfaces during application review. Add characters by NAME or character ID even when they\'ve never authed in SeAT — the plugin resolves the other half via SeAT\'s cache and CCP ESI. Visible to recruiters; managed by directors. Entries can be scoped per-corporation or set global for cross-corp lists.',
+    'feat_watchlist_desc' => 'A two-sided watchlist that surfaces during application review. Add characters by NAME or character ID even when they\'ve never authed in SeAT — start typing to search by name, and the plugin resolves the other half via SeAT\'s cache and CCP ESI. Visible to recruiters; managed by directors. Entries can be scoped per-corporation or set global for cross-corp lists.',
     'feat_w_blacklist_heading' => 'Blacklist',
     'feat_w_blacklist_body'    => 'Known troublemakers, spies, scammers, bad-faith applicants. When an applicant matches a blacklist entry, a <strong>red gradient banner</strong> renders at the top of the application detail page with the reason, severity (low / medium / high), and added-by info. A <strong>HIGH</strong>-severity entry also <strong>guards acceptance</strong>: the applicant cannot be moved to Accepted until a director clears the entry or overrides with a written justification (folded into the timeline + sent to your security channel). The application still flows in either way, so you keep gathering intel; the guard toggles in Settings &rarr; General. Add by character name or ID, attach a free-text reason, optional auto-expiry date. <strong>Screening runs automatically on submit</strong>: every new application is checked against the blacklist + intel across the WHOLE applying account (main + registered alts), so a blacklisted alt added under a clean main is caught. A hit fires the <strong>Flagged applicant</strong> notification, records it on the history timeline, and &mdash; with the opt-in auto-flag setting (Settings &rarr; General, off by default) &mdash; also blacklists the account\'s other characters so a later corp/alliance scan catches every alt. Those auto-created entries are attributed to <strong>HR Counter-Intelligence</strong> (with a bot icon), not a blank User #0.',
     'feat_w_dossier_heading' => 'Character dossier',
@@ -400,10 +400,11 @@ return [
     'elig_sec_status'      => '<strong>Security status</strong> minimum / maximum',
     'elig_total_sp'        => '<strong>Total SP</strong> minimum (pulled from the applicant\'s registered character)',
     'elig_age_days'        => '<strong>Character age</strong> minimum in days',
-    'elig_blacklist_corps' => '<strong>Blacklist</strong> corp IDs (applications from these corps are blocked)',
-    'elig_whitelist_alliances' => '<strong>Whitelist</strong> alliance IDs (only applicants from these alliances allowed)',
+    'elig_blacklist_corps' => '<strong>Blacklist</strong> of past corporations (applications from anybody who was in one are blocked)',
+    'elig_whitelist_alliances' => '<strong>Whitelist</strong> of alliances (only applicants from these alliances allowed)',
     'elig_connector'       => '<strong>SeAT Connector</strong> linked-Discord requirement',
 
+    'elig_search' => 'Search for the corporations and alliances by name, or put one name or ID on each line. Part of a name finds whoever SeAT has come across. For anybody else type the whole name and choose <em>Look up in EVE</em>. The same search is on every other field that takes names.',
     'elig_escape_hatch' => 'An escape hatch lets borderline applicants explain why they fail a check. Recruiters see the reason alongside the application.',
 
     // ============================================================
@@ -520,7 +521,7 @@ return [
     'transitions_body' => 'Every status change is logged in the application history with timestamp, actor, and optional note. The applicant receives an in-SeAT notification when their status changes if they have a SeAT account.',
 
     'templates_title' => 'Form Templates',
-    'templates_intro' => 'Form templates define the questions asked in application forms. They are a tab on <strong>Recruitment Pages</strong>, next to the pages that use them. Directors can create custom templates for different recruitment scenarios (PvP, industrial, alliance probationer, etc.).',
+    'templates_intro' => 'Form templates define the questions asked in application forms. They are a tab under <strong>Recruitment Pages &amp; Info</strong>, next to the pages that use them. Directors can create custom templates for different recruitment scenarios (PvP, industrial, alliance probationer, etc.).',
     'template_lock_title' => 'Editing a template that has been used',
     'template_lock_body'  => 'Once a template has collected any application, its <strong>questions lock</strong>. The details (name, active, corp) stay editable, but the questions become read-only. This is deliberate: each answer snapshots its question text at submit time, so past applications always keep their original Q&A no matter what, and locking avoids a confusing record where the live template no longer matches what applicants saw. To change the questions, use <strong>Duplicate</strong> to make a fresh editable copy and point your landing at it. Used templates can\'t be deleted either (deactivate or duplicate instead); a hard delete is also blocked at the database level so it can never remove applications.',
     'question_types_title' => 'Supported question types',
@@ -628,6 +629,7 @@ return [
     'players_summary_2' => '<strong>Health bucket</strong> from the classifier (active / at risk / inactive / dead weight).',
     'players_summary_3' => '<strong>Activity sparkline</strong> for the last 12 weeks of contribution.',
     'players_summary_4' => '<strong>Wallet flags</strong> (when Corp Wallet Manager is installed).',
+    'players_keys' => '<strong>Somebody without a working key stays on the list</strong>, marked <em>No working key</em>, or with how many are lost while some still work. Their notes and history stay on their page. HR follows whether they are still in the corporation without a key, from its member list and EVE\'s public record, so they leave the list when they leave the corporation, and their purge closes then too.',
 
     'members_title' => 'Members View',
     'members_intro' => 'The Members page lists every character (registered or unregistered) visible to ESI corp-member tracking. Use this when you need character-level detail. Director access only (the profile carries sensitive per-character data).',
@@ -742,17 +744,20 @@ return [
     'permission_level'   => 'Permission Level',
     'permission_access'  => 'Access',
     'perm_view_desc'      => 'Help page only.',
-    'perm_member_desc'    => 'My Corp: their own year, time line and characters, the corp\'s surveys, squads to join, their own reports to HR and asking for alt invites. Only ever their own account. Give it to every member role.',
+    'perm_member_desc'    => 'My Corp: their own year, time line and characters, the corp\'s surveys, squads to join, their own reports to HR and asking for leave and for alt invites. Only ever their own account. Give it to every member role.',
     'perm_recruiter_desc' => 'View and process applications (move through interview stages), manage own notes, character checks, watchlist + intel, proposing characters for the blacklist, alt invites. The final accept/reject needs Personnel Manager or Director. (Member + player profiles are director-only.)',
     'perm_personnel_desc' => 'Everything a Recruiter can do, <strong>plus accept / reject applications</strong> — the hire/decline decision. Mirrors EVE\'s in-game <em>Personnel Manager</em> role: no member/player profiles, no kicks, no sensitive data. Grant it <strong>alongside</strong> Recruiter to a senior recruiter who should close applications but doesn\'t need Director.',
     'perm_surveys_desc'   => 'Make surveys, open and close them, and read the results, live while one is open. On a named survey that includes who said what. Works on its own, for somebody who should run surveys but not see applications or player profiles. Deleting a closed one that has answers takes a director.',
+    'perm_board_desc'     => 'Post news for members on the Info board tab of My Corp, change and delete posts, and send them to Discord. Only for corporations they have a character in. Works on its own, without Recruiter. Directors can do it without it.',
+    'perm_recruiter_board_desc' => 'Post news for recruiters at the top of the HR Dashboard, change and delete posts, and send them to Discord. Only for corporations they have a character in. Works on its own, without Recruiter. Directors can do it without it.',
     'perm_issues_desc'    => 'Read the issues members report from My Corp, answer them, change their status and leave notes for the others who handle them. Works on its own. Directors do not have it by themselves.',
     'perm_technical_desc' => 'The same for technical issues: a member needs help setting something up, such as SeAT, Discord, voice or the game. For whoever does your tech support. Works on its own. Directors do not have it by themselves.',
     'perm_incidents_desc' => 'The same for HR incidents, how somebody behaved. Only for people you would trust with a complaint about anybody. Works on its own. Directors do not have it by themselves.',
     'perm_seat_admin_desc' => 'Not a permission you can give: it is the Administrator tick on a SeAT account. It opens everything, and only it opens Diagnostics. Nobody else sees that page, or this row.',
+    'perm_leave_desc'     => 'Approve, decline or end the leave members ask for from My Corp. They read who, when and why, and nothing else about the player. Works on its own. Directors do not have it by themselves.',
     'perm_blacklist_desc' => 'Approve or decline the characters recruiters propose for the blacklist. Works on its own, without Recruiter. Directors do not have it by themselves.',
-    'perm_director_desc'  => 'All recruiter access + member + player profiles (sensitive data), Corp Health, Corp Year, surveys, the message and squads on My Corp, manage templates, assign recruiters, accept/reject applications, schedule purges, Activity Log.',
-    'perm_admin_desc'     => 'Full control: settings, webhooks, every kind of report, delete applications, templates and reports.',
+    'perm_director_desc'  => 'All recruiter access + member + player profiles (sensitive data), Corp Health, Corp Year, surveys, the info board, the recruiter board, the message and squads on My Corp, manage templates, assign recruiters, accept/reject applications, schedule purges, Activity Log.',
+    'perm_admin_desc'     => 'Full control: settings, webhooks, every kind of report, leave requests, delete applications, templates and reports.',
 
     'coherence_recommendation' => 'Recommended: grant <strong>recruiter</strong> to your recruitment team, add <strong>Personnel Manager</strong> to the senior recruiters who close applications, and <strong>director</strong> to corp leadership. Reserve <strong>admin</strong> for SeAT site admins who own the install. HR flags a mismatch on Corp Health when someone can accept applications but lacks the in-game role to complete the invite (or vice-versa).',
 
@@ -783,6 +788,7 @@ return [
     'cmd_backfill_buyback'  => 'One-time seed of historical Buyback Manager offers and completed contracts into HR\'s buyback activity, so the contribution panels have history immediately. It only adds what is missing and never changes a row already recorded. Needs Buyback Manager 1.0.0 or newer. Run by hand after enabling the Buyback integration; live data flows via the EventBus thereafter.',
     'cmd_backfill_member_archives' => 'Rebuilds Former Member records for people who left <strong>before</strong> that page existed, from SeAT\'s corporation histories. Departures from here on are captured on the day they happen and need nothing run by hand. Everything this writes is badged <em>reconstructed</em>, because it holds only what survived in SeAT: contribution figures and the reason somebody left are usually gone, so it is a pointer rather than a full account. It never overwrites a record that was captured properly, and re-running it is safe.',
     'cmd_member_stats'      => 'Builds the figures on My Corp: kills, losses, PvE ISK and mining for each member and corporation, by month. Each account is brought up to date once a day: the last three months are worked out again, and older ones are kept as they are. A run stops starting new accounts after five minutes and the next one carries on, so the first days after installing fill in gradually.',
+    'cmd_leaves'            => 'Begins approved leave on its first day and ends it the day after its last one, in EVE time. Closes requests nobody answered before their last day passed.',
     'cmd_surveys'           => 'Announces surveys whose open date has come, reminds members a day before one closes and closes those past their close date, freezing the corp figures shown above them.',
     'cmd_record_eve_sessions' => 'Copies EVE logins and logouts out of the online status SeAT keeps for each character into HR\'s own session history, which the profile and Corp Health game and comms views read. Makes no ESI calls; SeAT refreshes that status about once an hour, so running this more often than every 15 minutes gains nothing.',
     'cmd_poll_voice'        => 'Asks Discord, through SeAT Connector\'s bot, which linked members are in a voice channel. Each run covers one slice of the members, so everybody is asked once per poll interval, and the actual polling happens on the queue so a slow Discord never holds up SeAT\'s scheduler. Stops early and says why if Discord asks it to slow down.',

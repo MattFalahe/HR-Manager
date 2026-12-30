@@ -12,6 +12,7 @@ use HrManager\Services\CharacterRoleClassifier;
 use HrManager\Services\CharacterTitleService;
 use HrManager\Services\CorpPresenceService;
 use HrManager\Services\HistoryEventService;
+use HrManager\Services\LeaveService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\PlayerIdentityResolver;
 use HrManager\Services\PlayerService;
@@ -119,10 +120,14 @@ class PlayerController extends Controller
             abort(403, 'No accessible character on this player.');
         }
         $playerInCorp = app(CorpPresenceService::class)->isInCorp($userId, $corporationId);
+        $nextLeave = app(LeaveService::class)->upcoming($userId, $corporationId);
 
         $viewerId = auth()->user()->id;
-        $notes = $playerService->notesForPlayer($userId, $characterIds, $viewerId);
-        $history = app(HistoryEventService::class)->timelineForPlayer($userId, $characterIds, 100);
+        // What was written about a character stays with the player after its key
+        // is gone, so these two don't stop at $characterIds, the live ones.
+        $linkedIds = app(CorpPresenceService::class)->linkedCharacterIds($userId);
+        $notes = $playerService->notesForPlayer($userId, $linkedIds, $viewerId);
+        $history = app(HistoryEventService::class)->timelineForPlayer($userId, $linkedIds, 100);
 
         // Resolve the actor (who took each action) on the history timeline to a
         // main-character name. NULL actor = automated (rendered as "HR").
@@ -378,6 +383,9 @@ class PlayerController extends Controller
         // nothing here touches the wallet journal.
         $donationFlags = app(\HrManager\Services\DonationScanService::class)
             ->flagsForCharacters($blCharIds, $allowedCorps);
+        $security = auth()->user()->can('hr-manager.director')
+            ? app(\HrManager\Services\SecurityIssueService::class)->forPlayer($userId, $allowedCorps)
+            : null;
         $shipFlags = app(\HrManager\Services\ShipContractService::class)
             ->flagsForCharacters($blCharIds, $allowedCorps);
 
@@ -413,6 +421,7 @@ class PlayerController extends Controller
             'activeBlacklist',
             'donationFlags',
             'shipFlags',
+            'security',
             'moonMining',
             'intelNotes',
             'intelNoteNames',
@@ -427,7 +436,7 @@ class PlayerController extends Controller
             'noteAuthorNames', 'noteAuthorAdmins', 'historyActorNames',
             'historySubjectNames', 'buyback', 'roleAlignment', 'playerActivity',
             'miningEngagement', 'topPvp', 'discordAccess', 'connectorInstalled',
-            'commsActivity', 'playerInCorp'
+            'commsActivity', 'playerInCorp', 'nextLeave'
         ));
     }
 
@@ -450,20 +459,7 @@ class PlayerController extends Controller
             'reason' => 'nullable|string|max:1000',
         ]);
 
-        $target = trim((string) $request->input('target'));
-        $targetIdentity = null;
-
-        if (ctype_digit($target)) {
-            $targetIdentity = PlayerIdentity::find((int) $target);
-        } elseif (str_starts_with($target, 'u:') && ctype_digit(substr($target, 2))) {
-            $targetIdentity = $resolver->forSeatUser((int) substr($target, 2));
-        } else {
-            $resolved = app(NameResolutionService::class)->getIdFromCharacterName($target);
-            if (!empty($resolved['character_id'])) {
-                $targetIdentity = $resolver->forCharacter((int) $resolved['character_id']);
-            }
-        }
-
+        $targetIdentity = $this->typedIdentity((string) $request->input('target'), $resolver);
         if (!$targetIdentity) {
             return redirect()->back()->with('error', trans('hr-manager::identity.reassign_target_not_found'));
         }
@@ -501,26 +497,29 @@ class PlayerController extends Controller
         }
 
         $request->validate([
-            'from'  => 'required|integer',
+            'from'  => 'required|string|max:96',
             'notes' => 'nullable|string|max:1000',
         ]);
 
         // {id} is the SeAT user_id of THIS player; resolve its identity as
-        // the merge target. `from` is the OTHER identity's id (picked from
-        // the identity selector), a genuine PlayerIdentity.id.
+        // the merge target. `from` is the OTHER identity.
         $userId = $this->resolveUserId($id);
         $into = $resolver->forSeatUser($userId);
         if (!$into) abort(404, 'Identity not found.');
 
         // Guard self-merge here (the old `different:id` rule compared an
         // identity.id against a user_id — different ID spaces, unreliable).
-        if ((int) $request->from === (int) $into->id) {
-            return redirect()->back()->with('error', trans('hr-manager::identity.merge_failed'));
+        $from = $this->typedIdentity((string) $request->input('from'), $resolver);
+        if (!$from) {
+            return redirect()->back()->withInput()->with('error', trans('hr-manager::identity.reassign_target_not_found'));
+        }
+        if ((int) $from->id === (int) $into->id) {
+            return redirect()->back()->with('error', trans('hr-manager::identity.merge_same'));
         }
 
         $ok = $resolver->mergeIdentities(
             (int) $into->id,
-            (int) $request->from,
+            (int) $from->id,
             (int) auth()->user()->id,
             $request->input('notes')
         );
@@ -531,6 +530,22 @@ class PlayerController extends Controller
 
         return redirect()->route('hr-manager.players.show', $this->urlArgs($request, $userId))
             ->with('success', trans('hr-manager::identity.merge_done'));
+    }
+
+    /** The identity somebody named by a character, by its own number or by the SeAT account ("u:42"). */
+    private function typedIdentity(string $typed, PlayerIdentityResolver $resolver): ?PlayerIdentity
+    {
+        $typed = trim($typed);
+        if (ctype_digit($typed)) {
+            return PlayerIdentity::find((int) $typed);
+        }
+        if (str_starts_with($typed, 'u:') && ctype_digit(substr($typed, 2))) {
+            return $resolver->forSeatUser((int) substr($typed, 2));
+        }
+
+        $found = app(NameResolutionService::class)->getIdFromCharacterName($typed);
+
+        return empty($found['character_id']) ? null : $resolver->forCharacter((int) $found['character_id']);
     }
 
     /**
@@ -687,6 +702,8 @@ class PlayerController extends Controller
             ]
         );
 
+        app(LeaveService::class)->setByDirector($status, (int) auth()->user()->id);
+
         app(HistoryEventService::class)->record('hr.player.loa_marked', [
             'loa_until' => $request->loa_until,
             'reason'    => $request->reason,
@@ -816,6 +833,7 @@ class PlayerController extends Controller
         }
 
         $wasPurge = ($status->status === PlayerStatus::STATUS_MARKED_FOR_PURGE);
+        $wasLoa = ($status->status === PlayerStatus::STATUS_LOA);
         $isAutoPurge = $wasPurge && $status->purge_origin === PlayerStatus::ORIGIN_TOKEN_LOSS;
 
         // Cancelling a purge schedule requires director (recruiters can clear LOA).
@@ -871,6 +889,14 @@ class PlayerController extends Controller
         }
 
         $this->notifyStatus($status, 'status_cleared');
+
+        // Clearing a leave ends it. Cancelling a purge brings back the leave it
+        // stood in the way of, if there is one.
+        if ($wasLoa) {
+            app(LeaveService::class)->clearedByDirector($userId, $corporationId, $actorId);
+        } elseif ($wasPurge) {
+            app(LeaveService::class)->carryOnAfterPurge($userId, $corporationId);
+        }
 
         return redirect()->route('hr-manager.players.show', [
             'id' => $id, 'corporation_id' => $corporationId,

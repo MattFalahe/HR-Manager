@@ -204,6 +204,58 @@ class ClassifierService
     }
 
     /**
+     * Drop what is left of people who have gone from corps the run never visits.
+     *
+     * It goes through the corps somebody has a working key in, and tidies up
+     * after each. The last key of a corp takes the corp off that list, and
+     * whoever was on file for it stayed on file for good.
+     *
+     * Only somebody known to be elsewhere goes. A character SeAT cannot place
+     * could still be inside.
+     *
+     * @param  array<int>  $visited  corps this run has been through
+     */
+    public function pruneUnvisited(array $visited): int
+    {
+        // No corps at all means the keys could not be read, not that everybody left.
+        if ($visited === []) {
+            return 0;
+        }
+
+        $presence = app(CorpPresenceService::class);
+        $pruned   = 0;
+
+        try {
+            $onFile = PlayerClassification::whereNotIn('corporation_id', $visited)->get(['id', 'user_id', 'corporation_id']);
+
+            foreach ($onFile->groupBy('corporation_id') as $corporationId => $rows) {
+                $inside = $presence->accountsInCorp((int) $corporationId);
+
+                $gone = $rows->filter(function ($row) use ($presence, $inside) {
+                    if (isset($inside[(int) $row->user_id])) {
+                        return false;
+                    }
+                    $linked = $presence->linkedCharacterIds((int) $row->user_id);
+
+                    return DB::table('character_affiliations')->whereIn('character_id', $linked)->count() === count($linked);
+                });
+
+                if ($gone->isNotEmpty()) {
+                    $pruned += PlayerClassification::whereIn('id', $gone->pluck('id')->all())->delete();
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] could not clear classifications of people who left: ' . $e->getMessage());
+        }
+
+        if ($pruned > 0) {
+            Log::info('[HR Manager] cleared ' . $pruned . ' classification(s) of people who left a corp without a working key.');
+        }
+
+        return $pruned;
+    }
+
+    /**
      * Pre-resolve the activity reads for every character these accounts own.
      * Best-effort: if it fails the pass still works, it just pays per player
      * again.
@@ -231,6 +283,19 @@ class ClassifierService
         } catch (\Throwable $e) {
             Log::info('[HR Manager] activity prefetch skipped for this corp: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Counted from the day they were expected back after a leave, or the first
+     * night after a long one would call them dead weight.
+     */
+    private static function daysInactive(?\Carbon\Carbon $lastActivity, ?\Carbon\Carbon $back): int
+    {
+        $days = $lastActivity
+            ? max(0, (int) $lastActivity->diffInDays(now()))
+            : 9999; // never any activity = treat as very inactive
+
+        return $back === null ? $days : min($days, max(0, (int) $back->diffInDays(now(), false)));
     }
 
     /**
@@ -269,9 +334,8 @@ class ClassifierService
         $lastActivity = $signals['last_activity_at'];
         $characters   = $signals['characters'];
 
-        $daysInactive = $lastActivity
-            ? max(0, (int) $lastActivity->diffInDays(now()))
-            : 9999; // never any activity = treat as very inactive
+        $back = $loaActive ? null : app(LeaveService::class)->backSince($userId, $corporationId);
+        $daysInactive = self::daysInactive($lastActivity, $back);
 
         $baseCategory = $this->categorize($daysInactive, $thresholdDays, $loaActive);
 
@@ -294,7 +358,8 @@ class ClassifierService
                 $corporationId,
                 $characters,
                 $baseCategory,
-                $tierLevel
+                $tierLevel,
+                $back
             );
 
             // One bad night at Corp Wallet Manager is not news about the member.
@@ -705,7 +770,8 @@ class ClassifierService
         int $corporationId,
         $characters,
         string $baseCategory,
-        ?int $tierLevel
+        ?int $tierLevel,
+        ?\Carbon\Carbon $back = null
     ): array {
         $flags = [];
         $category = $baseCategory;
@@ -795,6 +861,11 @@ class ClassifierService
         // contract.
         if (!$cwmReachable) {
             return [$category, []];
+        }
+
+        // Nobody contributes while on leave, so a stall is counted from the end of it.
+        if ($back !== null && $mostRecentContribMonths !== null) {
+            $mostRecentContribMonths = min($mostRecentContribMonths, max(0, (int) $back->diffInMonths(now(), false)));
         }
 
         // Compose the flags into category nudges — evaluated on the ACCOUNT

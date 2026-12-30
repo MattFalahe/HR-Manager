@@ -1,7 +1,7 @@
 @extends('web::layouts.grids.12')
 
 @section('title', trans('hr-manager::reports.title'))
-@section('page_header', trans('hr-manager::reports.title'))
+@section('page_header', trans('hr-manager::menu.member_requests'))
 
 @push('head')
 @include('hr-manager::partials._stylesheet')
@@ -10,6 +10,7 @@
 
 @section('full')
 <div class="hr-manager-wrapper my-corp">
+    @include('hr-manager::partials._page_tabs')
     <div class="page-intro-banner">
         <div class="page-intro-header">
             <div class="page-intro-body">

@@ -10,7 +10,7 @@
 @section('full')
 <div class="hr-manager-wrapper">
 
-    @if($reportsWaiting > 0 || $altsWaiting > 0 || $altsUnexplained > 0 || $proposalsWaiting > 0 || $proposalsAnswered > 0)
+    @if($reportsWaiting > 0 || $altsWaiting > 0 || $altsUnexplained > 0 || $leaveWaiting > 0 || $proposalsWaiting > 0 || $proposalsAnswered > 0)
         <div class="card card-dark">
             <div class="card-body py-2">
                 @if($reportsWaiting > 0)
@@ -31,6 +31,12 @@
                         <a href="{{ route('hr-manager.alt-requests.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::alts.open_list') }}</a>
                     </div>
                 @endif
+                @if($leaveWaiting > 0)
+                    <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
+                        <span><i class="fas fa-umbrella-beach"></i> {{ trans_choice('hr-manager::leave.waiting', $leaveWaiting, ['n' => $leaveWaiting]) }}</span>
+                        <a href="{{ route('hr-manager.leave.index') }}" class="btn btn-sm btn-hr-primary">{{ trans('hr-manager::leave.open_list') }}</a>
+                    </div>
+                @endif
                 @foreach(['waiting' => $proposalsWaiting, 'answered' => $proposalsAnswered] as $what => $n)
                     @if($n > 0)
                         <div class="d-flex justify-content-between align-items-center flex-wrap py-1" style="gap: 8px;">
@@ -41,6 +47,10 @@
                 @endforeach
             </div>
         </div>
+    @endif
+
+    @if($boardPosts->isNotEmpty())
+        @include('hr-manager::dashboard._board')
     @endif
 
     {{-- Stats Row --}}
@@ -87,8 +97,10 @@
     </div>
 
     <div class="row">
-        {{-- Recent Applications --}}
         <div class="col-md-8">
+            @include('hr-manager::dashboard._handled')
+
+            {{-- Recent Applications --}}
             <div class="card card-dark">
                 <div class="card-header">
                     <h3 class="card-title">
@@ -112,6 +124,7 @@
                                     <tr>
                                         <th>{{ trans('hr-manager::applications.applicant') }}</th>
                                         <th>{{ trans('hr-manager::applications.status') }}</th>
+                                        <th>{{ trans('hr-manager::applications.main_handler') }}</th>
                                         <th>{{ trans('hr-manager::applications.submitted') }}</th>
                                         <th>{{ trans('hr-manager::applications.actions') }}</th>
                                     </tr>
@@ -129,6 +142,7 @@
                                                     {{ $app->status_label }}
                                                 </span>
                                             </td>
+                                            <td>@include('hr-manager::applications.partials._handler', ['handler' => $app->mainHandler()])</td>
                                             <td>@hrDate($app->submitted_at)</td>
                                             <td>
                                                 <a href="{{ route('hr-manager.applications.show', $app->id) }}"

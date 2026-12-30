@@ -19,7 +19,7 @@ class TemplateController extends Controller
 {
     use ScopesCorporationAccess;
 
-    /** The list is a tab on Recruitment Pages. This is where it was before, for bookmarks. */
+    /** The list is a tab under Recruitment Pages & Info. This is where it was before, for bookmarks. */
     public function index()
     {
         return $this->toList();

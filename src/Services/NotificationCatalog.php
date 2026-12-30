@@ -36,7 +36,8 @@ class NotificationCatalog
             'wallet'       => ['wallet_stalled', 'wallet_compliance_dropped', 'wallet_milestone'],
             'purge_tokens' => ['purge_reminder', 'token_coverage'],
             'surveys'      => ['survey_opened', 'survey_closed'],
-            'reports'      => ['issue_reported', 'technical_reported', 'incident_reported', 'alt_requested'],
+            'board'        => ['board_post', 'recruiter_post'],
+            'reports'      => ['issue_reported', 'technical_reported', 'incident_reported', 'alt_requested', 'leave_requested'],
         ];
     }
 
@@ -93,11 +94,16 @@ class NotificationCatalog
             'survey_opened'             => ['label' => 'notify_survey_opened',             'desc' => 'notif_desc_survey_opened',             'cadence' => false, 'fast_poll' => false],
             'survey_closed'             => ['label' => 'notify_survey_closed',             'desc' => 'notif_desc_survey_closed',             'cadence' => false, 'fast_poll' => false],
 
+            // Info board, and the one for recruiters
+            'board_post'                => ['label' => 'notify_board_post',                'desc' => 'notif_desc_board_post',                'cadence' => false, 'fast_poll' => false],
+            'recruiter_post'            => ['label' => 'notify_recruiter_post',            'desc' => 'notif_desc_recruiter_post',            'cadence' => false, 'fast_poll' => false],
+
             // From members
             'issue_reported'            => ['label' => 'notify_issue_reported',            'desc' => 'notif_desc_issue_reported',            'cadence' => false, 'fast_poll' => false],
             'technical_reported'        => ['label' => 'notify_technical_reported',        'desc' => 'notif_desc_technical_reported',        'cadence' => false, 'fast_poll' => false],
             'incident_reported'         => ['label' => 'notify_incident_reported',         'desc' => 'notif_desc_incident_reported',         'cadence' => false, 'fast_poll' => false],
             'alt_requested'             => ['label' => 'notify_alt_requested',             'desc' => 'notif_desc_alt_requested',             'cadence' => false, 'fast_poll' => false],
+            'leave_requested'           => ['label' => 'notify_leave_requested',           'desc' => 'notif_desc_leave_requested',           'cadence' => false, 'fast_poll' => false],
         ];
     }
 

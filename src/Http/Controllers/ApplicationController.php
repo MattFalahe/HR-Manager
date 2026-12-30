@@ -33,6 +33,13 @@ class ApplicationController extends Controller
 
         $this->scopeToAllowedCorps($query);
 
+        // Only the ones the viewer is a handler on, from the Dashboard.
+        $mine = $request->boolean('mine');
+        $onlyMine = fn ($q) => $q->whereHas('handlers', fn ($h) => $h->where('user_id', auth()->id()));
+        if ($mine) {
+            $onlyMine($query);
+        }
+
         if ($request->filled('status')) {
             $query->withStatus($request->status);
         }
@@ -48,6 +55,9 @@ class ApplicationController extends Controller
 
         $countQuery = Application::selectRaw('status, count(*) as cnt')->groupBy('status');
         $this->scopeToAllowedCorps($countQuery);
+        if ($mine) {
+            $onlyMine($countQuery);
+        }
         $statusCounts = $countQuery->pluck('cnt', 'status')->toArray();
 
         foreach (['applied', 'under_review', 'interview', 'accepted', 'rejected', 'withdrawn'] as $s) {
@@ -56,7 +66,7 @@ class ApplicationController extends Controller
 
         $staleDays = max(1, (int) Setting::getValue('stale_days', config('hr-manager.applications.stale_days', 7)));
 
-        return view('hr-manager::applications.index', compact('applications', 'statusCounts', 'staleDays'));
+        return view('hr-manager::applications.index', compact('applications', 'statusCounts', 'staleDays', 'mine'));
     }
 
     public function show(int $id)
@@ -538,8 +548,10 @@ class ApplicationController extends Controller
     }
 
     /**
-     * Add the current user as a handler. Idempotent — adding twice is a
-     * no-op. Optional role_label can be supplied (or updated on rejoin).
+     * Add the current user as a handler. Joining again from a page that was
+     * still open keeps their row, and with it their place: whoever joined
+     * first is the main handler. Optional role_label can be supplied, or
+     * updated so.
      */
     public function joinAsHandler(Request $request, int $id)
     {
@@ -551,7 +563,7 @@ class ApplicationController extends Controller
         $this->assertCanAccessCorp($application->corporation_id);
 
         $user = auth()->user();
-        ApplicationHandler::updateOrCreate(
+        $handler = ApplicationHandler::firstOrCreate(
             [
                 'application_id' => $application->id,
                 'user_id'        => $user->id,
@@ -562,6 +574,9 @@ class ApplicationController extends Controller
                 'joined_at'    => now(),
             ]
         );
+        if (!$handler->wasRecentlyCreated && $request->filled('role_label')) {
+            $handler->update(['role_label' => $request->role_label]);
+        }
 
         // Grant temporary SeAT access for the applicant's character
         // data (wallet/mail/skills/etc.) — wrapped in try/catch so a

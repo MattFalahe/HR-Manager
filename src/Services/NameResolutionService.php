@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use HrManager\Models\StandingEntry;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -273,8 +274,8 @@ class NameResolutionService
             return null;
         }
 
-        if (Schema::hasTable('alliance_infos')) {
-            $name = DB::table('alliance_infos')->where('alliance_id', $allianceId)->value('name');
+        if (Schema::hasTable('alliances')) {
+            $name = DB::table('alliances')->where('alliance_id', $allianceId)->value('name');
             if ($name) return (string) $name;
         }
 
@@ -360,7 +361,7 @@ class NameResolutionService
         // is more trustworthy than universe_names — that cache is populated by
         // whoever got there first and its category can be stale.
         $local = [
-            ['alliance_infos',    'alliance_id',    'alliance'],
+            ['alliances',         'alliance_id',    'alliance'],
             ['corporation_infos', 'corporation_id', 'corporation'],
             ['character_infos',   'character_id',   'character'],
         ];
@@ -448,10 +449,14 @@ class NameResolutionService
      * behaviour here — a standings list built from fuzzy matches would be
      * quietly wrong in exactly the way that matters.
      *
+     * A corporation and an alliance can have the same name. $types leaves the
+     * answer to the ones the caller can use.
+     *
      * @param array<string> $names
+     * @param array<string> $types
      * @return array<string, array{id:int, name:string, category:string}>
      */
-    public function resolveNamesToEntities(array $names): array
+    public function resolveNamesToEntities(array $names, array $types = StandingEntry::TYPES): array
     {
         $clean = [];
         foreach ($names as $n) {
@@ -465,82 +470,132 @@ class NameResolutionService
         }
 
         $resolved = [];
-        $needles  = array_values($clean);
 
-        $local = [
-            ['alliance_infos',    'alliance_id',    'alliance'],
+        foreach ([
             ['corporation_infos', 'corporation_id', 'corporation'],
             ['character_infos',   'character_id',   'character'],
-        ];
-        foreach ($local as [$table, $idCol, $category]) {
-            $pending = array_diff_key($clean, $resolved);
-            if (empty($pending) || !Schema::hasTable($table)) {
-                continue;
-            }
-            try {
-                $rows = DB::table($table)
-                    ->whereIn(DB::raw('LOWER(name)'), array_keys($pending))
-                    ->get([$idCol . ' as entity_id', 'name']);
-                foreach ($rows as $row) {
-                    $resolved[mb_strtolower((string) $row->name)] = [
-                        'id'       => (int) $row->entity_id,
-                        'name'     => (string) $row->name,
-                        'category' => $category,
-                    ];
-                }
-            } catch (\Throwable $e) {
-                continue;
+        ] as [$table, $idCol, $category]) {
+            if (in_array($category, $types, true)) {
+                $resolved += $this->storedNames($table, $idCol, $category, array_keys(array_diff_key($clean, $resolved)));
             }
         }
 
-        $pending = array_values(array_diff_key($clean, $resolved));
+        $unanswered = [];
 
         // ESI caps /universe/ids/ at 500 names per call.
-        foreach (array_chunk($pending, 500) as $chunk) {
-            try {
-                $response = Http::timeout(self::HTTP_TIMEOUT)
-                    ->withHeaders(['Accept' => 'application/json', 'User-Agent' => $this->userAgent()])
-                    ->post('https://esi.evetech.net/latest/universe/ids/', array_values($chunk));
-
-                if (!$response->successful()) {
-                    Log::info('[HR Manager] NameResolution: ESI /universe/ids/ returned ' . $response->status());
-                    continue;
-                }
-
-                $data = (array) $response->json();
-                $buckets = [
-                    'alliances'    => 'alliance',
-                    'corporations' => 'corporation',
-                    'characters'   => 'character',
-                ];
-
-                $batch = [];
-                foreach ($buckets as $bucket => $category) {
-                    foreach ((array) ($data[$bucket] ?? []) as $row) {
-                        if (!is_array($row)) {
-                            continue;
-                        }
-                        $id   = (int) ($row['id'] ?? 0);
-                        $name = (string) ($row['name'] ?? '');
-                        if ($id <= 0 || $name === '') {
-                            continue;
-                        }
-                        $resolved[mb_strtolower($name)] = [
-                            'id'       => $id,
-                            'name'     => $name,
-                            'category' => $category,
-                        ];
-                        $batch[$id] = ['name' => $name, 'category' => $category];
-                    }
-                }
-
-                $this->persistBatch($batch);
-            } catch (\Throwable $e) {
-                Log::warning('[HR Manager] NameResolution: name batch failed: ' . $e->getMessage());
+        foreach (array_chunk(array_diff_key($clean, $resolved), 500, true) as $chunk) {
+            $rows = $this->askEveForIds(array_values($chunk));
+            if ($rows === null) {
+                $unanswered += $chunk;
+                continue;
             }
+            foreach ($rows as $row) {
+                if (in_array($row['category'], $types, true)) {
+                    $resolved[mb_strtolower($row['name'])] = $row;
+                }
+            }
+        }
+
+        // The names SeAT has collected can be out of date, and somebody else
+        // can have a name by now. Only good enough while ESI is down. A name
+        // that several have goes to the same one as when ESI answers.
+        foreach (array_reverse(array_intersect(StandingEntry::TYPES, $types)) as $category) {
+            $open = array_keys(array_diff_key($unanswered, $resolved));
+            if ($category === 'alliance') {
+                $resolved += $this->storedNames('alliances', 'alliance_id', $category, $open);
+                $open = array_keys(array_diff_key($unanswered, $resolved));
+            }
+            $resolved += $this->storedNames('universe_names', 'entity_id', $category, $open);
         }
 
         return $resolved;
+    }
+
+    /**
+     * Everybody in EVE with exactly this name, a corporation and an alliance
+     * that share it included.
+     *
+     * @param array<string> $types
+     * @return array<int, array{id:int, name:string, category:string}>|null null when ESI gave no answer
+     */
+    public function lookUpInEve(string $name, array $types = StandingEntry::TYPES): ?array
+    {
+        $rows = $this->askEveForIds([$name]);
+
+        return $rows === null
+            ? null
+            : array_values(array_filter($rows, fn (array $row) => in_array($row['category'], $types, true)));
+    }
+
+    /**
+     * @param array<string> $lowercased
+     * @return array<string, array{id:int, name:string, category:string}> by lowercased name
+     */
+    private function storedNames(string $table, string $idColumn, string $category, array $lowercased): array
+    {
+        if ($lowercased === [] || !Schema::hasTable($table)) {
+            return [];
+        }
+
+        $out = [];
+        try {
+            $query = DB::table($table)->whereIn(DB::raw('LOWER(name)'), $lowercased);
+            if ($table === 'universe_names') {
+                $query->where('category', $category);
+            }
+            foreach ($query->get([$idColumn, 'name']) as $row) {
+                $out[mb_strtolower((string) $row->name)] = [
+                    'id'       => (int) $row->{$idColumn},
+                    'name'     => (string) $row->name,
+                    'category' => $category,
+                ];
+            }
+        } catch (\Throwable $e) {
+            Log::debug('[HR Manager] NameResolution: ' . $table . ' could not be read: ' . $e->getMessage());
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string> $names
+     * @return array<int, array{id:int, name:string, category:string}>|null null when ESI gave no answer
+     */
+    private function askEveForIds(array $names): ?array
+    {
+        try {
+            $response = Http::timeout(self::HTTP_TIMEOUT)
+                ->withHeaders(['Accept' => 'application/json', 'User-Agent' => $this->userAgent()])
+                ->post('https://esi.evetech.net/latest/universe/ids/', $names);
+
+            if (!$response->successful()) {
+                Log::info('[HR Manager] NameResolution: ESI /universe/ids/ returned ' . $response->status());
+
+                return null;
+            }
+
+            $data = (array) $response->json();
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] NameResolution: name batch failed: ' . $e->getMessage());
+
+            return null;
+        }
+
+        $rows = [];
+        $batch = [];
+        foreach (['alliances' => 'alliance', 'corporations' => 'corporation', 'characters' => 'character'] as $bucket => $category) {
+            foreach ((array) ($data[$bucket] ?? []) as $row) {
+                $id   = (int) ($row['id'] ?? 0);
+                $name = (string) ($row['name'] ?? '');
+                if ($id > 0 && $name !== '') {
+                    $rows[] = ['id' => $id, 'name' => $name, 'category' => $category];
+                    $batch[$id] = ['name' => $name, 'category' => $category];
+                }
+            }
+        }
+        $this->persistBatch($batch);
+
+        return $rows;
     }
 
     /**

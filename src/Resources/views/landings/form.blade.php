@@ -63,14 +63,14 @@
                 </div>
                 <div class="form-group">
                     <label>{{ trans('hr-manager::landings.headline') }}</label>
-                    @include('hr-manager::landings.partials.markdown-toolbar', ['target' => 'headline'])
+                    @include('hr-manager::partials._markdown_editor', ['target' => 'headline'])
                     <textarea id="headline" name="headline" class="form-control hr-md-editor" rows="4"
                               maxlength="8000">{{ old('headline', $landing->headline ?? '') }}</textarea>
                     <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::landings.headline_help') }}</small>
                 </div>
                 <div class="form-group">
                     <label>{{ trans('hr-manager::landings.body_markdown') }}</label>
-                    @include('hr-manager::landings.partials.markdown-toolbar', ['target' => 'body_markdown'])
+                    @include('hr-manager::partials._markdown_editor', ['target' => 'body_markdown'])
                     <textarea id="body_markdown" name="body_markdown" class="form-control hr-md-editor" rows="10">{{ old('body_markdown', $landing->body_markdown ?? '') }}</textarea>
                     <small style="color: var(--hr-text-muted);">{{ trans('hr-manager::landings.body_help') }}</small>
                 </div>
@@ -206,6 +206,8 @@
             </div>
         </div>
 
+        @include('hr-manager::partials._find_name')
+
         {{-- Eligibility rules --}}
         <div class="card card-dark mb-3">
             <div class="card-header"><h3 class="card-title"><i class="fas fa-filter"></i> {{ trans('hr-manager::landings.eligibility_heading') }}</h3></div>
@@ -215,7 +217,10 @@
                     @foreach($availableRules as $key => $meta)
                         @php
                             $current = $landing->eligibility_rules_json[$key] ?? '';
-                            if (is_array($current)) $current = implode(', ', $current);
+                            if ($meta['type'] === 'entity_list') {
+                                $lists = app(\HrManager\Services\StandingsAdminService::class);
+                                $current = $lists->asLines($lists->entriesFor((array) $current));
+                            }
                             if (is_bool($current)) $current = $current ? '1' : '';
                         @endphp
                         <div class="col-md-6 mb-3">
@@ -225,6 +230,9 @@
                                     <option value="">(off)</option>
                                     <option value="1" {{ $current === '1' ? 'selected' : '' }}>Required</option>
                                 </select>
+                            @elseif($meta['type'] === 'entity_list')
+                                <textarea name="eligibility_{{ $key }}" class="form-control" rows="3" data-hr-find="{{ $meta['of'] }}">{{ old('eligibility_' . $key, $current) }}</textarea>
+                                <small class="form-text" style="color: var(--hr-text-muted);">{{ trans('hr-manager::landings.eligibility_list_help') }}</small>
                             @else
                                 <input type="text" name="eligibility_{{ $key }}" class="form-control"
                                        value="{{ old('eligibility_' . $key, $current) }}">
