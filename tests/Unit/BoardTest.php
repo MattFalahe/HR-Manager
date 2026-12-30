@@ -5,6 +5,7 @@ namespace HrManager\Tests\Unit;
 use Carbon\Carbon;
 use HrManager\Models\BoardPost;
 use HrManager\Services\BoardService;
+use HrManager\Services\BoardSquadService;
 use HrManager\Services\NotificationService;
 use HrManager\Services\WebhookService;
 use HrManager\Tests\Fake\Rows;
@@ -26,6 +27,9 @@ class BoardTest extends TestCase
         Carbon::setTestNow('2026-12-28 14:00:00');
         Rows::table('hr_manager_board_posts', []);
         Rows::table('hr_manager_board_reads', []);
+        Rows::table('hr_manager_board_post_squads', []);
+        Rows::table('squad_member', []);
+        Rows::table('squads', []);
         Rows::table('users', [['id' => self::WRITER, 'main_character_id' => 70], ['id' => self::MEMBER, 'main_character_id' => 140]]);
     }
 
@@ -38,7 +42,39 @@ class BoardTest extends TestCase
 
     private function board(): BoardService
     {
-        return new BoardService();
+        return new BoardService($this->squads());
+    }
+
+    /** SeAT's own list, without the hidden ones. */
+    private function squads(): BoardSquadService
+    {
+        return new class extends BoardSquadService {
+            protected function shownToWriter(): array
+            {
+                return array_column(array_filter(Rows::all('squads'), fn ($squad) => $squad['type'] !== 'hidden'), 'name', 'id');
+            }
+        };
+    }
+
+    private const DIRECTORS = 3;
+    private const MINERS = 4;
+    private const SPIES = 5;
+
+    /** @param array<int, array<int>> $members user ids by squad */
+    private function withSquads(array $members = []): void
+    {
+        Rows::table('squads', [
+            ['id' => self::DIRECTORS, 'name' => 'Directors', 'type' => 'manual'],
+            ['id' => self::MINERS, 'name' => 'Moon miners', 'type' => 'auto'],
+            ['id' => self::SPIES, 'name' => 'Counter intel', 'type' => 'hidden'],
+        ]);
+        $rows = [];
+        foreach ($members as $squad => $users) {
+            foreach ($users as $user) {
+                $rows[] = ['squad_id' => $squad, 'user_id' => $user];
+            }
+        }
+        Rows::table('squad_member', $rows);
     }
 
     private function write(array $typed = [], int $corporation = self::CORP): ?string
@@ -94,14 +130,14 @@ class BoardTest extends TestCase
         $this->assertNull($this->board()->post(self::WRITER, self::CORP, $typed, $made, BoardService::RECRUITERS));
         $this->assertSame([BoardService::RECRUITERS, false], [$made->audience, $this->stored()->featured], 'there is no Overview for them');
 
-        $this->assertFalse($this->board()->hasAny(self::CORP));
-        $this->assertSame([], $this->board()->featured(self::CORP)->all());
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
+        $this->assertSame([], $this->board()->featured(self::MEMBER, self::CORP)->all());
         $this->assertSame([], $this->newTo());
 
         // Changing it keeps it where it is, whatever the form sends.
         $this->assertNull($this->board()->change($this->stored(), self::WRITER, ['audience' => 'members', 'body' => 'Changed'] + $typed));
         $this->assertSame([BoardService::RECRUITERS, false, 'Changed'], [$this->stored()->audience, $this->stored()->featured, $this->stored()->body]);
-        $this->assertFalse($this->board()->hasAny(self::CORP));
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
 
         // The same words for the members are another post, not a double click.
         $this->assertNull($this->write(['body' => 'Changed'] + $typed));
@@ -204,18 +240,18 @@ class BoardTest extends TestCase
 
     public function test_members_see_a_post_up_to_the_end_of_its_last_day(): void
     {
-        $this->assertFalse($this->board()->hasAny(self::CORP));
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
         $this->write(['shows_until' => '2026-12-31', 'featured' => '1']);
 
         Carbon::setTestNow('2026-12-31 23:59:59');
-        $this->assertTrue($this->board()->hasAny(self::CORP));
-        $this->assertSame(['Move op'], $this->board()->featured(self::CORP)->pluck('title')->all());
+        $this->assertTrue($this->board()->hasAny(self::MEMBER, self::CORP));
+        $this->assertSame(['Move op'], $this->board()->featured(self::MEMBER, self::CORP)->pluck('title')->all());
         $this->assertFalse($this->stored()->isOver());
-        $this->assertFalse($this->board()->hasAny(self::OTHER));
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::OTHER));
 
         Carbon::setTestNow('2027-01-01 00:00:00');
-        $this->assertFalse($this->board()->hasAny(self::CORP));
-        $this->assertSame([], $this->board()->featured(self::CORP)->all());
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
+        $this->assertSame([], $this->board()->featured(self::MEMBER, self::CORP)->all());
         $this->assertSame([], $this->newTo());
         $this->assertTrue($this->stored()->isOver());
     }
@@ -226,13 +262,13 @@ class BoardTest extends TestCase
         $this->write(['title' => 'Rules', 'pinned' => '1']);
         $this->write(['title' => 'Fleet doctrine', 'featured' => '1']);
         $this->write(['title' => 'Elsewhere', 'featured' => '1'], self::OTHER);
-        $this->assertSame(['Fleet doctrine'], $this->board()->featured(self::CORP)->pluck('title')->all());
+        $this->assertSame(['Fleet doctrine'], $this->board()->featured(self::MEMBER, self::CORP)->pluck('title')->all());
 
         Carbon::setTestNow('2026-12-29 10:00:00');
         $this->assertNull($this->board()->change($this->stored(2), self::WRITER, ['title' => 'Rules', 'body' => 'Sunday 19:00', 'pinned' => '1', 'featured' => '1']));
         $this->assertNull($this->stored(2)->edited_at, 'it says the same as before');
         $this->assertNull($this->board()->change($this->stored(3), self::WRITER, ['title' => 'Fleet doctrine', 'body' => 'Sunday 19:00']));
-        $this->assertSame(['Rules'], $this->board()->featured(self::CORP)->pluck('title')->all());
+        $this->assertSame(['Rules'], $this->board()->featured(self::MEMBER, self::CORP)->pluck('title')->all());
     }
 
     public function test_a_post_is_new_until_the_board_was_open(): void
@@ -273,9 +309,9 @@ class BoardTest extends TestCase
     {
         Rows::reset();
 
-        $this->assertFalse($this->board()->hasAny(self::CORP));
+        $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
         $this->assertSame([], $this->newTo());
-        $this->assertSame([], $this->board()->featured(self::CORP)->all());
+        $this->assertSame([], $this->board()->featured(self::MEMBER, self::CORP)->all());
     }
 
     public function test_the_board_waits_for_the_columns_of_the_last_migration(): void
@@ -285,11 +321,184 @@ class BoardTest extends TestCase
 
         try {
             $this->assertFalse($this->board()->available());
-            $this->assertFalse($this->board()->hasAny(self::CORP));
-            $this->assertSame([], $this->board()->featured(self::CORP)->all());
+            $this->assertFalse($this->board()->hasAny(self::MEMBER, self::CORP));
+            $this->assertSame([], $this->board()->featured(self::MEMBER, self::CORP)->all());
         } finally {
             unset(Schema::$missingColumns['hr_manager_board_posts.audience']);
         }
+    }
+
+    /** @return array<int, string> titles of everything My Corp would show them */
+    private function sees(int $user, int $corporation = self::CORP): array
+    {
+        $new = $this->board()->unread($user, $corporation)->pluck('title')->all();
+        $top = $this->board()->featured($user, $corporation)->pluck('title')->all();
+        $this->assertSame($new, $top, 'the count and Overview agree');
+        $this->assertSame($new !== [], $this->board()->hasAny($user, $corporation), 'and so does the tab');
+
+        return $new;
+    }
+
+    public function test_a_post_for_a_squad_is_read_by_its_members_only(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER], self::MINERS => [21, 22]]);
+        $this->assertNull($this->write(['title' => 'Vote on Friday', 'featured' => '1', 'squads' => [(string) self::DIRECTORS]]));
+        $this->assertSame(['Vote on Friday'], $this->sees(self::MEMBER));
+        $this->assertSame([], $this->sees(21), 'in another squad');
+        $this->assertSame([], $this->sees(30), 'in none');
+
+        $this->write(['title' => 'Both', 'featured' => '1', 'squads' => [self::MINERS, self::DIRECTORS]]);
+        $this->write(['title' => 'Everybody', 'featured' => '1']);
+        $this->assertSame(['Everybody', 'Both', 'Vote on Friday'], $this->sees(self::MEMBER));
+        $this->assertSame(['Everybody', 'Both'], $this->sees(21));
+        $this->assertSame(['Everybody'], $this->sees(30));
+    }
+
+    /** SeAT's squads reach across corporations. The board does not. */
+    public function test_the_same_squad_in_another_corporation_reads_nothing(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER, 21]]);
+        $this->write(['title' => 'Ours', 'featured' => '1', 'squads' => [self::DIRECTORS]]);
+        $this->write(['title' => 'Theirs', 'featured' => '1', 'squads' => [self::DIRECTORS]], self::OTHER);
+
+        $this->assertSame(['Ours'], $this->sees(self::MEMBER, self::CORP));
+        $this->assertSame(['Theirs'], $this->sees(21, self::OTHER));
+    }
+
+    public function test_leaving_the_squad_or_losing_it_closes_the_post(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER]]);
+        $this->write(['featured' => '1', 'squads' => [self::DIRECTORS]]);
+        $this->assertSame(0, $this->squads()->unreadable());
+
+        Rows::table('squad_member', []);
+        $this->assertSame([], $this->sees(self::MEMBER));
+
+        // Deleted in SeAT, which takes its members along but knows nothing of ours.
+        Rows::table('squads', []);
+        $this->assertSame([], $this->sees(self::MEMBER));
+        $this->assertSame(1, $this->squads()->unreadable());
+        $this->assertTrue($this->squads()->badgesForWriter([$this->stored()])[1]['nobody']);
+
+        // Even without a trace of which squads they were.
+        Rows::table('hr_manager_board_post_squads', []);
+        $this->assertSame([], $this->sees(self::MEMBER));
+        $this->assertSame(1, $this->squads()->unreadable());
+        $this->assertTrue($this->squads()->badgesForWriter([$this->stored()])[1]['nobody']);
+    }
+
+    /** @return array<string, array{0: mixed}> */
+    public static function badSquads(): array
+    {
+        return ['no such squad' => [['99']], 'one of them is gone' => [['3', '99']], 'hidden from the writer' => [['5']], 'words' => [['x']], 'a list in a list' => [[['3']]], 'not a list' => ['3']];
+    }
+
+    /** Leaving the bad one out would show the post to more people than was meant.
+     *  @dataProvider badSquads */
+    public function test_a_squad_that_cannot_be_picked_stops_the_post($squads): void
+    {
+        $this->withSquads();
+        $this->assertSame('bad_squad', $this->write(['squads' => $squads]));
+        $this->assertSame([], Rows::all('hr_manager_board_posts'));
+    }
+
+    public function test_changing_who_reads_it_is_no_change_to_the_words(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER]]);
+        $this->write();
+        $change = fn (array $more) => $this->board()->change($this->stored(), self::WRITER, $more + ['title' => 'Move op', 'body' => 'Sunday 19:00', 'featured' => '1']);
+        Carbon::setTestNow('2026-12-29 10:00:00');
+
+        $this->assertNull($change(['squads' => [self::MINERS], 'squads_were' => '']));
+        $this->assertSame([], $this->sees(self::MEMBER));
+        $this->assertNull($change(['squads' => [self::MINERS, self::DIRECTORS], 'squads_were' => '4']));
+        $this->assertSame(['Move op'], $this->sees(self::MEMBER));
+        $this->assertNull($this->stored()->edited_at);
+
+        $this->assertNull($change(['squads_were' => '3,4']));
+        $this->assertSame(['Move op'], $this->sees(30));
+        $this->assertSame([], Rows::all('hr_manager_board_post_squads'));
+    }
+
+    public function test_a_form_opened_before_the_squads_changed_does_not_undo_them(): void
+    {
+        $this->withSquads();
+        $this->write(['featured' => '1', 'squads' => [self::DIRECTORS]]);
+        $old = ['title' => 'Move op', 'body' => 'Sunday 20:00'];
+
+        $this->assertSame('squads_changed', $this->board()->change($this->stored(), self::WRITER, $old));
+        $this->assertSame('squads_changed', $this->board()->change($this->stored(), self::WRITER, $old + ['squads' => [self::MINERS], 'squads_were' => '4']));
+        $this->assertSame('squads_changed', $this->board()->change($this->stored(), self::WRITER, ['title' => ''] + $old), 'before anything else, or the form comes back with the old ticks');
+        $this->assertSame(['Sunday 19:00', true], [$this->stored()->body, $this->stored()->squads_only]);
+        $this->assertSame([], $this->sees(self::MEMBER));
+    }
+
+    /** Somebody who can't see a squad must not drop it by correcting a typo. */
+    public function test_a_squad_the_writer_cannot_see_stays_on_the_post(): void
+    {
+        $this->withSquads([self::SPIES => [self::MEMBER]]);
+        $this->write(['featured' => '1', 'squads' => [self::DIRECTORS]]);
+        $this->squads()->set(1, [self::DIRECTORS, self::SPIES, 99]);
+
+        $choices = $this->squads()->choices([self::DIRECTORS, self::SPIES, 99]);
+        $this->assertSame([self::DIRECTORS, self::MINERS, self::SPIES, 99], array_keys($choices));
+        $this->assertStringNotContainsString('Counter intel', implode(' ', $choices));
+
+        $this->assertNull($this->board()->change($this->stored(), self::WRITER, [
+            'title' => 'Move op', 'body' => 'Sunday 20:00', 'featured' => '1', 'squads' => ['3', '5', '99'], 'squads_were' => '3,5,99',
+        ]));
+        $this->assertSame([1 => [3, 5, 99]], $this->squads()->of([1]));
+        $this->assertSame(['Move op'], $this->sees(self::MEMBER));
+    }
+
+    public function test_the_badge_names_a_hidden_squad_to_its_members_only(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER, 21], self::SPIES => [21]]);
+        $this->write(['squads' => [self::DIRECTORS]]);
+        $this->write(['title' => 'Everybody']);
+        $this->squads()->set(1, [self::DIRECTORS, self::SPIES]);
+        $posts = [$this->stored(), $this->stored(2)];
+
+        $this->assertSame([1 => ['Directors']], $this->squads()->badgesFor($posts, self::MEMBER));
+        $this->assertEqualsCanonicalizing(['Directors', 'Counter intel'], $this->squads()->badgesFor($posts, 21)[1]);
+        $writer = $this->squads()->badgesForWriter($posts);
+        $this->assertSame([1], array_keys($writer));
+        $this->assertFalse($writer[1]['nobody']);
+        $this->assertNotContains('Counter intel', $writer[1]['names']);
+        $this->assertCount(2, $writer[1]['names'], 'they are told that there is another');
+    }
+
+    public function test_the_same_words_for_another_squad_are_another_post(): void
+    {
+        $this->withSquads();
+        $this->assertNull($this->write(['squads' => [self::DIRECTORS]]));
+        $this->assertSame('already_there', $this->write(['squads' => [self::DIRECTORS]]));
+        $this->assertNull($this->write(['squads' => [self::MINERS]]));
+        $this->assertNull($this->write());
+        $this->assertSame('already_there', $this->write());
+        $this->assertCount(3, Rows::all('hr_manager_board_posts'));
+    }
+
+    public function test_deleting_a_post_takes_its_squads_along(): void
+    {
+        $this->withSquads();
+        $this->write(['squads' => [self::DIRECTORS, self::MINERS]]);
+        $this->write(['title' => 'Other', 'squads' => [self::DIRECTORS]]);
+        $this->board()->delete($this->stored());
+
+        $this->assertSame([2 => [self::DIRECTORS]], $this->squads()->of([1, 2]));
+    }
+
+    public function test_recruiters_posts_have_no_squads(): void
+    {
+        $this->withSquads();
+        $typed = ['title' => 'Watch for spies', 'body' => 'x', 'squads' => [self::DIRECTORS]];
+        $this->assertNull($this->board()->post(self::WRITER, self::CORP, $typed, $made, BoardService::RECRUITERS));
+        $this->assertNull($this->board()->change($this->stored(), self::WRITER, $typed));
+
+        $this->assertFalse($this->stored()->squads_only);
+        $this->assertSame([], Rows::all('hr_manager_board_post_squads'));
+        $this->assertCount(1, $this->board()->forRecruiters([self::CORP]));
     }
 
     private function saying(string $html, string $audience = BoardService::MEMBERS): BoardPost

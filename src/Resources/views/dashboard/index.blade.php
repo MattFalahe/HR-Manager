@@ -5,6 +5,7 @@
 
 @push('head')
 @include('hr-manager::partials._stylesheet')
+@include('hr-manager::dashboard._chart_styles')
 @endpush
 
 @section('full')
@@ -93,6 +94,15 @@
                     <span class="info-box-number">{{ $templateCount }}</span>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-6 d-flex">
+            @include('hr-manager::dashboard._flow')
+        </div>
+        <div class="col-lg-6 d-flex">
+            @include('hr-manager::dashboard._my_stats')
         </div>
     </div>
 
@@ -187,3 +197,24 @@
 
 </div>
 @endsection
+
+@push('javascript')
+<script>
+    // Both ways of counting are on the page already, so switching asks for nothing.
+    document.querySelectorAll('[data-flow-switch]').forEach(function (group) {
+        group.addEventListener('click', function (event) {
+            var button = event.target.closest('[data-flow-show]');
+            if (!button) {
+                return;
+            }
+            group.querySelectorAll('[data-flow-show]').forEach(function (other) {
+                var on = other === button;
+                other.classList.toggle('btn-hr-primary', on);
+                other.classList.toggle('btn-hr-secondary', !on);
+                other.setAttribute('aria-pressed', on ? 'true' : 'false');
+                document.querySelector('[data-flow-panel="' + group.dataset.flowSwitch + ':' + other.dataset.flowShow + '"]').hidden = !on;
+            });
+        });
+    });
+</script>
+@endpush

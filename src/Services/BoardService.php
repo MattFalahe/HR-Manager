@@ -43,11 +43,15 @@ class BoardService
      */
     public const NEW_DAYS = 30;
 
+    public function __construct(private BoardSquadService $squads)
+    {
+    }
+
     /** False between an update and the restart that migrates it. */
     public function available(): bool
     {
         return Schema::hasTable('hr_manager_board_posts') && Schema::hasTable('hr_manager_board_reads')
-            && Schema::hasColumn('hr_manager_board_posts', 'audience');
+            && Schema::hasColumn('hr_manager_board_posts', 'audience') && Schema::hasColumn('hr_manager_board_posts', 'squads_only');
     }
 
     /** An add-on like surveys: directors and admins can write without it. */
@@ -57,23 +61,23 @@ class BoardService
             && ($user->can(self::PERMISSIONS[$audience]) || $user->can('hr-manager.director') || $user->can('hr-manager.admin'));
     }
 
-    /** Whether members of this corporation have anything to read. */
-    public function hasAny(int $corporationId): bool
+    /** Whether this member has anything to read in this corporation. */
+    public function hasAny(int $userId, int $corporationId): bool
     {
-        return $this->available() && $this->visible($corporationId)->exists();
+        return $this->available() && $this->visible($userId, $corporationId)->exists();
     }
 
-    /** What members see, pinned posts first. */
-    public function forMembers(int $corporationId)
+    /** What a member sees, pinned posts first. */
+    public function forMember(int $userId, int $corporationId)
     {
-        return $this->visible($corporationId)->orderByDesc('pinned')->orderByDesc('id')->paginate(self::PER_PAGE);
+        return $this->visible($userId, $corporationId)->orderByDesc('pinned')->orderByDesc('id')->paginate(self::PER_PAGE);
     }
 
     /** The ones marked for the Overview tab. Every other post stays on the board. */
-    public function featured(int $corporationId): Collection
+    public function featured(int $userId, int $corporationId): Collection
     {
         return $this->available()
-            ? $this->visible($corporationId)->where('featured', true)->orderByDesc('pinned')->orderByDesc('id')->limit(self::PER_PAGE)->get()
+            ? $this->visible($userId, $corporationId)->where('featured', true)->orderByDesc('pinned')->orderByDesc('id')->limit(self::PER_PAGE)->get()
             : collect();
     }
 
@@ -106,7 +110,7 @@ class BoardService
             ->where('corporation_id', $corporationId)->value('last_post_id');
         $since = Carbon::now()->subDays(self::NEW_DAYS);
 
-        return $this->visible($corporationId)->where('id', '>', $seen)->orderByDesc('id')
+        return $this->visible($userId, $corporationId)->where('id', '>', $seen)->orderByDesc('id')
             ->get(['id', 'title', 'pinned', 'created_by_user_id', 'created_at'])
             ->filter(fn ($post) => $post->created_by_user_id !== $userId && ($post->pinned || $post->created_at->gte($since)))
             ->values();
@@ -131,27 +135,36 @@ class BoardService
     public function post(int $userId, int $corporationId, array $typed, ?BoardPost &$made = null, string $audience = self::MEMBERS): ?string
     {
         [$values, $problem] = self::read($typed, $audience);
+        $squads = $audience === self::MEMBERS ? $this->squads->ticked($typed['squads'] ?? null) : [];
+        $problem ??= $squads === null ? 'bad_squad' : null;
         if ($problem !== null) {
             return $problem;
         }
 
-        return DB::transaction(function () use ($userId, $corporationId, $values, $audience, &$made) {
+        return DB::transaction(function () use ($userId, $corporationId, $values, $audience, $squads, &$made) {
             // Two clicks on the button arrive together, and each post can ping
             // a Discord role. The second waits here and finds the first.
             $main = (int) DB::table('users')->where('id', $userId)->lockForUpdate()->value('main_character_id');
-            $twin = BoardPost::where('corporation_id', $corporationId)->where('audience', $audience)->where('created_by_user_id', $userId)
+            $twins = BoardPost::where('corporation_id', $corporationId)->where('audience', $audience)->where('created_by_user_id', $userId)
                 ->where('title', $values['title'])->where('body', $values['body'])
-                ->where('created_at', '>=', Carbon::now()->subMinutes(5)->format('Y-m-d H:i:s'))->exists();
-            if ($twin) {
+                ->where('created_at', '>=', Carbon::now()->subMinutes(5)->format('Y-m-d H:i:s'))
+                ->get(['id'])->map(fn ($post) => (int) $post->id)->all();
+            // The same words for another squad are meant.
+            $for = $this->squads->of($twins);
+            if (array_filter($twins, fn (int $id) => ($for[$id] ?? []) === $squads) !== []) {
                 return 'already_there';
             }
 
             $made = BoardPost::create($values + [
                 'corporation_id'          => $corporationId,
                 'audience'                => $audience,
+                'squads_only'             => $squads !== [],
                 'created_by_user_id'      => $userId,
                 'created_by_character_id' => $main > 0 ? $main : null,
             ]);
+            if ($squads !== []) {
+                $this->squads->set((int) $made->id, $squads);
+            }
 
             return null;
         });
@@ -161,23 +174,51 @@ class BoardService
     public function change(BoardPost $post, int $userId, array $typed): ?string
     {
         [$values, $problem] = self::read($typed, $post->audience, $post->shows_until?->toDateString());
+        $now = $this->squads->of([$post->id])[$post->id] ?? [];
+        $squads = $post->audience === self::MEMBERS ? $this->squads->ticked($typed['squads'] ?? null, $now) : [];
+        // Somebody else can have picked squads since this form was opened, and
+        // it would open the post to everybody again without a word.
+        $stale = $now !== [] && self::text($typed['squads_were'] ?? null) !== implode(',', $now);
+        $problem = $stale ? 'squads_changed' : ($problem ?? ($squads === null ? 'bad_squad' : null));
         if ($problem !== null) {
             return $problem;
         }
-        // Pinning it, putting it on Overview or giving it another last day is
-        // no change to what it says.
+        // Pinning it, putting it on Overview, giving it another last day or
+        // other squads is no change to what it says.
         if ($values['title'] !== $post->title || $values['body'] !== $post->body) {
             $main = (int) DB::table('users')->where('id', $userId)->value('main_character_id');
             $values += ['edited_at' => Carbon::now(), 'edited_by_character_id' => $main > 0 ? $main : null];
         }
-        $post->update($values);
+        DB::transaction(function () use ($post, $values, $squads, $now) {
+            if ($squads !== $now) {
+                $this->squads->set((int) $post->id, $squads);
+            }
+            $post->update($values + ['squads_only' => $squads !== []]);
+        });
 
         return null;
     }
 
-    private function visible(int $corporationId)
+    public function delete(BoardPost $post): void
     {
-        return self::current(self::MEMBERS)->where('corporation_id', $corporationId);
+        DB::transaction(function () use ($post) {
+            if ($post->squads_only) {
+                $this->squads->set((int) $post->id, []);
+            }
+            $post->delete();
+        });
+    }
+
+    /**
+     * Both have to fit, the corporation and the squad. Who is in the
+     * corporation is for the caller to know.
+     */
+    private function visible(int $userId, int $corporationId)
+    {
+        $mine = $this->squads->postsFor($userId);
+
+        return self::current(self::MEMBERS)->where('corporation_id', $corporationId)
+            ->where(fn ($q) => $q->where('squads_only', false)->orWhereIn('id', $mine));
     }
 
     /** Posts for them whose last day has not passed. */

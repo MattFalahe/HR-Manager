@@ -1199,7 +1199,8 @@ class NotificationService
     public function notifyBoardPost(\HrManager\Models\BoardPost $post, ?string $writer): bool
     {
         $type = self::POST_TYPES[$post->audience];
-        if (!$this->typeActive($type)) {
+        // More people read a channel than are in a squad.
+        if ($post->squads_only || !$this->typeActive($type)) {
             return false;
         }
         $forMembers = $post->audience === BoardService::MEMBERS;

@@ -49,7 +49,6 @@ class SecurityIssueService
     public const LISTED = 100;
 
     private const TOGETHER_HOURS = 24;
-    private const CHUNK = 1000;
 
     private const HISTORY = [
         TokenLossService::HISTORY_EVENT => self::KEY_LOST,
@@ -104,7 +103,7 @@ class SecurityIssueService
             'people'  => count(array_unique(array_filter(array_column($shown, 'person')))),
             'top'     => $this->top($shown, $corporationId),
             'latest'  => $this->described(array_slice(array_reverse($shown), 0, self::TOP)),
-            'since'   => $this->watchingSince($corporationId, $from),
+            'since'   => $this->presence->followedSince($corporationId, $from),
         ];
     }
 
@@ -149,7 +148,7 @@ class SecurityIssueService
         foreach ($events as $event) {
             $key = $event['person'] . '|' . $event['kind'];
             if ($event['person'] !== null && isset($open[$key])
-                && Carbon::parse($issues[$open[$key]]['at'])->addHours(self::TOGETHER_HOURS)->gt(Carbon::parse($event['at']))) {
+                && strtotime($issues[$open[$key]]['at']) + self::TOGETHER_HOURS * 3600 > strtotime($event['at'])) {
                 $issues[$open[$key]]['events'][] = $event;
                 continue;
             }
@@ -233,7 +232,8 @@ class SecurityIssueService
 
         $who    = $this->who(array_keys($people));
         $inCorp = $this->presence->accountsInCorp($corporationId);
-        $gone   = array_flip($this->presence->departedIds($corporationId));
+        $alone  = array_filter(array_keys($people), fn (string $person) => $person[0] === 'c');
+        $gone   = array_flip($this->presence->departedIds($corporationId, array_map(fn (string $person) => (int) substr($person, 1), array_values($alone))));
 
         $rows = [];
         foreach ($people as $person => $theirs) {
@@ -333,22 +333,6 @@ class SecurityIssueService
         }
 
         return implode(', ', array_map(fn (string $detail) => trans('hr-manager::security.what_' . $detail), $details));
-    }
-
-    /**
-     * When HR started keeping track of this corp, if that is recent enough to
-     * explain empty months.
-     */
-    private function watchingSince(int $corporationId, Carbon $from): ?Carbon
-    {
-        if (!Schema::hasTable('hr_manager_corp_members')) {
-            return null;
-        }
-
-        $first = DB::table('hr_manager_corp_members')->where('corporation_id', $corporationId)
-            ->orderBy('first_seen_at')->limit(1)->value('first_seen_at');
-
-        return $first !== null && Carbon::parse($first)->gt($from) ? Carbon::parse($first) : null;
     }
 
     // -----------------------------------------------------------------
@@ -474,17 +458,10 @@ class SecurityIssueService
      */
     private function withPeople(array $events): array
     {
-        $characters = array_values(array_unique(array_filter(array_column($events, 'character_id'))));
-
-        $owner = [];
-        if (Schema::hasTable('refresh_tokens')) {
-            foreach (array_chunk($characters, self::CHUNK) as $chunk) {
-                $owner += DB::table('refresh_tokens')->whereIn('character_id', $chunk)->pluck('user_id', 'character_id')->all();
-            }
-        }
+        $owner = $this->presence->accountsFor(array_column($events, 'character_id'));
 
         return array_map(function (array $event) use ($owner) {
-            $user = $event['user_id'] ?: (int) ($owner[$event['character_id']] ?? 0);
+            $user = $event['user_id'] ?: ($owner[$event['character_id']] ?? 0);
 
             return ['person' => $user > 0 ? 'u' . $user : ($event['character_id'] > 0 ? 'c' . $event['character_id'] : null)] + $event;
         }, $events);

@@ -60,6 +60,12 @@
     .hr-manager-wrapper .mc-post h5 { font-size: 1.05rem; margin-bottom: 2px; overflow-wrap: anywhere; }
     .hr-manager-wrapper .mc-post small { display: block; }
     .hr-manager-wrapper .mc-post .mc-message { margin-top: 10px; }
+    .hr-manager-wrapper .mc-for-squads { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+    .hr-manager-wrapper .mc-for-squad { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px; border: 1px solid #667eea; border-radius: 12px; background: rgba(102, 126, 234, 0.18); color: #c3ccff; font-size: 0.78rem; font-weight: 600; overflow-wrap: anywhere; }
+    .hr-manager-wrapper .mc-post small.mc-for-gone { color: #ffc107 !important; }
+    .hr-manager-wrapper .mc-for-pick legend { font-size: 1rem; font-weight: 700; margin-bottom: 0.5rem; }
+    .hr-manager-wrapper .mc-for-list { display: flex; flex-wrap: wrap; gap: 4px 20px; max-height: 150px; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--hr-border); border-radius: 4px; }
+    .hr-manager-wrapper .mc-for-list label { margin: 0; font-weight: 400; }
     .hr-manager-wrapper .mc-post.over .mc-message { opacity: 0.6; }
     .hr-manager-wrapper .mc-post-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
     .hr-manager-wrapper .mc-post-top > div:first-child { flex: 1 1 260px; min-width: 0; }

@@ -12,12 +12,13 @@ class BoardPost extends Model
     protected $table = 'hr_manager_board_posts';
 
     protected $fillable = [
-        'corporation_id', 'audience', 'title', 'body', 'pinned', 'featured', 'shows_until',
+        'corporation_id', 'audience', 'squads_only', 'title', 'body', 'pinned', 'featured', 'shows_until',
         'created_by_user_id', 'created_by_character_id', 'edited_at', 'edited_by_character_id',
     ];
 
     protected $casts = [
         'corporation_id'          => 'integer',
+        'squads_only'             => 'boolean',
         'pinned'                  => 'boolean',
         'featured'                => 'boolean',
         'shows_until'             => 'date',

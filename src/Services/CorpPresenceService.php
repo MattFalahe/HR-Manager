@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use HrManager\Support\Schema;
@@ -55,6 +56,30 @@ class CorpPresenceService
         $userId = DB::table('refresh_tokens')->where('character_id', $characterId)->pluck('user_id')->first();
 
         return (int) $userId > 0 ? (int) $userId : null;
+    }
+
+    /**
+     * accountFor() for many characters at once.
+     *
+     * @param  array<int>  $characterIds
+     * @return array<int, int>  user id by character id, without the ones that have none
+     */
+    public function accountsFor(array $characterIds): array
+    {
+        if (!Schema::hasTable('refresh_tokens')) {
+            return [];
+        }
+
+        $out = [];
+        foreach (array_chunk($this->ids($characterIds), self::CHUNK) as $chunk) {
+            foreach (DB::table('refresh_tokens')->whereIn('character_id', $chunk)->pluck('user_id', 'character_id') as $characterId => $userId) {
+                if ((int) $userId > 0) {
+                    $out[(int) $characterId] = (int) $userId;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -283,6 +308,22 @@ class CorpPresenceService
         }
 
         return $left;
+    }
+
+    /**
+     * When HR started keeping track of this corp, if that is after a date and
+     * so explains why there is nothing before it.
+     */
+    public function followedSince(int $corporationId, Carbon $from): ?Carbon
+    {
+        if (!Schema::hasTable('hr_manager_corp_members')) {
+            return null;
+        }
+
+        $first = DB::table('hr_manager_corp_members')->where('corporation_id', $corporationId)
+            ->orderBy('first_seen_at')->limit(1)->value('first_seen_at');
+
+        return $first !== null && Carbon::parse($first)->gt($from) ? Carbon::parse($first) : null;
     }
 
     /**

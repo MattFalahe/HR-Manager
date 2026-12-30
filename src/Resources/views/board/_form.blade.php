@@ -1,6 +1,6 @@
-{{-- What a post consists of. Takes $post, null for a new one, and $page for
-     whose board it is. After a refused save it shows what was typed rather than
-     what is stored. --}}
+{{-- What a post consists of. Takes $post, null for a new one, $page for whose
+     board it is, and $squadChoices, $squadsNow and $squadCorp for who reads it.
+     After a refused save it shows what was typed rather than what is stored. --}}
 @php
     $typed = old('title') !== null || old('body') !== null;
     $shown = fn (string $field, ?string $stored) => is_string(old($field)) ? old($field) : $stored;
@@ -16,6 +16,19 @@
     <textarea id="board-body" name="body" class="form-control hr-md-editor" rows="{{ $post ? 14 : 8 }}" required maxlength="{{ \HrManager\Services\BoardService::MAX_TEXT }}">{{ $shown('body', $post?->body) }}</textarea>
     <small class="form-text text-muted">{{ trans("hr-manager::$page.text_help") }}</small>
 </div>
+@if(!empty($squadChoices))
+    @php $ticks = array_map('intval', array_filter($typed ? (array) old('squads') : $squadsNow, 'is_scalar')); @endphp
+    <fieldset class="form-group mc-for-pick">
+        <legend>{{ trans('hr-manager::board.field_squads') }}</legend>
+        <input type="hidden" name="squads_were" value="{{ implode(',', $squadsNow) }}">
+        <div class="mc-for-list">
+            @foreach($squadChoices as $id => $squad)
+                <label><input type="checkbox" name="squads[]" value="{{ $id }}" {{ in_array($id, $ticks, true) ? 'checked' : '' }}> {{ $squad }}</label>
+            @endforeach
+        </div>
+        <small class="form-text text-muted">{{ trans('hr-manager::board.squads_help', ['corp' => $squadCorp]) }}</small>
+    </fieldset>
+@endif
 <div class="form-row">
     <div class="form-group col-md-6">
         <label for="board-until">{{ trans("hr-manager::$page.field_until") }}</label>
@@ -32,7 +45,7 @@
         @if(!$post)
             @if($discordHears)
                 <label class="mb-0"><input type="checkbox" name="discord" value="1" {{ !$typed || old('discord') ? 'checked' : '' }}> {{ trans("hr-manager::$page.field_discord") }}</label>
-                <small class="form-text text-muted mt-0">{{ trans("hr-manager::$page.discord_help") }}</small>
+                <small class="form-text text-muted mt-0">{{ trans("hr-manager::$page.discord_help") }}@if(!empty($squadChoices)) {{ trans('hr-manager::board.discord_squads') }}@endif</small>
             @else
                 <small class="form-text text-muted mt-0"><i class="fab fa-discord"></i> {{ trans("hr-manager::$page.discord_nobody") }}</small>
             @endif

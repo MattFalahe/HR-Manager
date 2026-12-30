@@ -90,6 +90,7 @@
                 <span class="badge badge-danger">{{ trans('hr-manager::board.new') }}</span>
             @endif
         </h5>
+        @include('hr-manager::board._squads', ['squadNames' => $postSquads[$post->id] ?? []])
         <small>@include('hr-manager::board._byline')</small>
         <div class="mc-message">{!! $post->html() !!}</div>
     </article>

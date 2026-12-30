@@ -4,6 +4,7 @@ namespace HrManager\Tests\Unit;
 
 use HrManager\Services\AltRequestService;
 use HrManager\Services\BoardService;
+use HrManager\Services\BoardSquadService;
 use HrManager\Services\LeaveService;
 use HrManager\Services\MemberInboxService;
 use HrManager\Services\ReportService;
@@ -29,7 +30,7 @@ class MemberInboxTest extends TestCase
 
     private function inbox(): MemberInboxService
     {
-        return new MemberInboxService(new SurveyService(), new ReportService(), new AltRequestService(), new LeaveService(), new BoardService());
+        return new MemberInboxService(new SurveyService(), new ReportService(), new AltRequestService(), new LeaveService(), new BoardService(new BoardSquadService()));
     }
 
     /** Main in one corporation, an alt in the other. */
@@ -115,7 +116,7 @@ class MemberInboxTest extends TestCase
     public function test_a_post_on_the_board_waits_until_it_was_on_screen(): void
     {
         Rows::table('hr_manager_board_posts', [[
-            'id' => 5, 'corporation_id' => self::THERE, 'audience' => 'members', 'title' => 'Move op', 'pinned' => 0, 'shows_until' => null,
+            'id' => 5, 'corporation_id' => self::THERE, 'audience' => 'members', 'squads_only' => 0, 'title' => 'Move op', 'pinned' => 0, 'shows_until' => null,
             'created_by_user_id' => 1, 'created_at' => date('Y-m-d H:i:s'),
         ]]);
         $this->assertSame([self::THERE => ['posts' => 1, 'surveys' => 0, 'reports' => 0, 'alts' => 0, 'leave' => 0]], $this->waiting());

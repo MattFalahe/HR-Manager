@@ -2,6 +2,7 @@
 
 namespace HrManager\Http\Controllers;
 
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use HrManager\Http\Controllers\Traits\ScopesCorporationAccess;
 use HrManager\Models\Application;
@@ -14,7 +15,9 @@ use HrManager\Services\BoardService;
 use HrManager\Services\HandlerService;
 use HrManager\Services\LeaveService;
 use HrManager\Services\MemberAreaService;
+use HrManager\Services\MembershipFlowService;
 use HrManager\Services\NameResolutionService;
+use HrManager\Services\RecruitOutcomeService;
 use HrManager\Services\ReportService;
 
 class DashboardController extends Controller
@@ -24,7 +27,7 @@ class DashboardController extends Controller
     /** How many past applications of the viewer the page lists. The rest are one click away. */
     private const PAST_SHOWN = 10;
 
-    public function index()
+    public function index(Request $request)
     {
         // Scoped stats — only counts apps in user's accessible corps
         $stats = [
@@ -50,7 +53,7 @@ class DashboardController extends Controller
         $proposalsAnswered = $proposals->unread((int) auth()->id());
 
         return view('hr-manager::dashboard.index', compact('stats', 'recentApplications', 'templateCount', 'reportsWaiting', 'altsWaiting', 'altsUnexplained', 'leaveWaiting', 'proposalsWaiting', 'proposalsAnswered')
-            + $this->board() + $this->handled());
+            + $this->board() + $this->charts($request) + $this->handled());
     }
 
     /** What the recruiters' board says, for the corporations the viewer belongs to. */
@@ -64,6 +67,27 @@ class DashboardController extends Controller
             'boardNames'        => $people === [] ? [] : app(NameResolutionService::class)->getCharacterNames($people),
             'boardCorporations' => $posts->isEmpty() ? [] : app(MemberAreaService::class)->corporationNames($posts->pluck('corporation_id')->unique()->values()->all()),
             'mayWriteBoard'     => BoardService::mayWrite(auth()->user(), BoardService::RECRUITERS),
+        ];
+    }
+
+    /** Who came and went in one corp, and what became of the viewer's own recruits. */
+    private function charts(Request $request): array
+    {
+        $flow  = app(MembershipFlowService::class);
+        $ids   = $flow->corporations($this->getAllowedCorpIds());
+        $names = $ids === [] ? [] : app(MemberAreaService::class)->corporationNames($ids);
+        $corporations = [];
+        foreach ($ids as $id) {
+            $corporations[$id] = $names[$id] ?? ('#' . $id);
+        }
+        asort($corporations);
+        $picked = $this->pickedCorporation($request, $corporations);
+
+        return [
+            'flowCorporations' => $corporations,
+            'flowCorp'         => $picked,
+            'flow'             => $picked === null ? null : $flow->forCorporation($picked),
+            'myStats'          => app(RecruitOutcomeService::class)->forHandler((int) auth()->id(), $this->getAllowedCorpIds()),
         ];
     }
 

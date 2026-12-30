@@ -8,6 +8,7 @@ use HrManager\Models\Report;
 use HrManager\Models\Survey;
 use HrManager\Services\AltRequestService;
 use HrManager\Services\BoardService;
+use HrManager\Services\BoardSquadService;
 use HrManager\Services\CorpFiguresService;
 use HrManager\Services\LeaveService;
 use HrManager\Services\MemberActivityService;
@@ -60,7 +61,7 @@ class MyCorpController extends Controller
         $showSquads = $squads->hasAny($corporationId);
         $takesLeave = $leaves->available();
         // Nor an empty board: it comes with the first post.
-        $showBoard = $board->hasAny($corporationId);
+        $showBoard = $board->hasAny($userId, $corporationId);
         $tab = MemberAreaService::tab(is_string($asked) ? $asked : null, $request->filled('year'), !empty($inbox['surveyList']), $takesReports, $showSquads, $takesLeave, $showBoard);
         $data = $inbox + [
             'corporations'   => $corporations,
@@ -92,9 +93,10 @@ class MyCorpController extends Controller
         }
 
         if ($tab === 'board') {
-            $posts = $board->forMembers($corporationId);
+            $posts = $board->forMember($userId, $corporationId);
             $data['posts'] = $posts;
             $data['names'] = self::postNames($posts->items());
+            $data['postSquads'] = app(BoardSquadService::class)->badgesFor($posts->items(), $userId);
             // The new ones are on the first page, still marked as new this once.
             if ($inbox['postsNew']->isNotEmpty() && $posts->onFirstPage()) {
                 $board->markRead($userId, $corporationId, (int) $inbox['postsNew']->max('id'));
@@ -121,8 +123,9 @@ class MyCorpController extends Controller
         if ($tab === 'overview') {
             $data['otherCorps'] = $box->waitingIn($userId, array_values(array_diff(array_keys($corporations), [$corporationId])), $characters);
             $data['message'] = $area->message($corporationId);
-            $data['postsFeatured'] = $board->featured($corporationId);
+            $data['postsFeatured'] = $board->featured($userId, $corporationId);
             $data['names'] = self::postNames($data['postsFeatured']->all());
+            $data['postSquads'] = app(BoardSquadService::class)->badgesFor($data['postsFeatured'], $userId);
         }
 
         if ($tab === 'characters') {

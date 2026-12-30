@@ -52,7 +52,7 @@ class DiagnosticController extends Controller
         'hr_manager_surveys', 'hr_manager_survey_questions', 'hr_manager_survey_responses',
         'hr_manager_survey_participants',
         'hr_manager_reports', 'hr_manager_report_messages', 'hr_manager_alt_requests', 'hr_manager_member_squads',
-        'hr_manager_blacklist_proposals', 'hr_manager_leaves', 'hr_manager_board_posts', 'hr_manager_board_reads',
+        'hr_manager_blacklist_proposals', 'hr_manager_leaves', 'hr_manager_board_posts', 'hr_manager_board_reads', 'hr_manager_board_post_squads',
         'hr_manager_timeline',
         'hr_manager_application_handlers', 'hr_manager_corp_members', 'hr_manager_membership_events',
         'hr_manager_member_archives', 'hr_manager_external_roster', 'hr_manager_standings',
@@ -748,6 +748,9 @@ class DiagnosticController extends Controller
 
         if (Schema::hasTable('hr_manager_board_posts')) {
             $split = Schema::hasColumn('hr_manager_board_posts', 'audience');
+            $ready = $split && Schema::hasColumn('hr_manager_board_posts', 'squads_only');
+            $squads = $ready ? DB::table('hr_manager_board_posts')->where('squads_only', true)->count() : 0;
+            $unreadable = $squads > 0 ? app(\HrManager\Services\BoardSquadService::class)->unreadable() : 0;
             foreach ($split ? ['members', 'recruiters'] : ['members'] as $audience) {
                 $mine = fn () => DB::table('hr_manager_board_posts')->when($split, fn ($q) => $q->where('audience', $audience));
                 $posts = $mine()->count();
@@ -757,10 +760,12 @@ class DiagnosticController extends Controller
                     : ['Recruiter board', 'notify_recruiter_post', 'the HR Dashboard'];
                 $out[] = $this->result(
                     $board,
-                    $split ? 'ok' : 'warn',
-                    ($posts - $gone) . ' post(s) ' . $audience . ' can read' . ($gone > 0 ? ', ' . $gone . ' past the last day' : '')
+                    $ready && ($audience !== 'members' || $unreadable === 0) ? 'ok' : 'warn',
+                    ($posts - $gone) . ' post(s) up for ' . $audience . ($gone > 0 ? ', ' . $gone . ' past the last day' : '')
+                        . ($audience === 'members' && $squads > 0 ? ', ' . $squads . ' of all posts only for some squads' : '')
+                        . ($audience === 'members' && $unreadable > 0 ? '. Nobody sees ' . $unreadable . ' of them, because SeAT no longer has their squads: pick others on HR Manager > Member Content > Info Board' : '')
                         . ($this->nobodyListens($box) ? '. No webhook is bound to ' . $board . ', so posts only show on ' . $where : '')
-                        . ($split ? '' : '. Restart SeAT to run the pending migration, until then the board is closed')
+                        . ($ready ? '' : '. Restart SeAT to run the pending migration, until then the board is closed')
                 );
             }
         }

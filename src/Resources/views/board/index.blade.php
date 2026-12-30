@@ -64,6 +64,10 @@
                                         <span class="badge badge-info">{{ trans("hr-manager::$page.featured") }}</span>
                                     @endif
                                 </h5>
+                                @include('hr-manager::board._squads', ['squadNames' => $squadBadges[$post->id]['names'] ?? []])
+                                @if($squadBadges[$post->id]['nobody'] ?? false)
+                                    <small class="mc-for-gone"><i class="fas fa-exclamation-triangle"></i> {{ trans('hr-manager::board.squads_gone') }}</small>
+                                @endif
                                 <small>@include('hr-manager::board._byline')</small>
                                 @if($post->shows_until)
                                     <small><i class="fas fa-hourglass-half"></i> {{ trans("hr-manager::$page." . ($post->isOver() ? 'showed_until' : 'shows_until'), ['date' => $post->shows_until->format('j F Y')]) }}</small>

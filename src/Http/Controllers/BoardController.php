@@ -8,6 +8,7 @@ use HrManager\Http\Controllers\Traits\SharesMenuEntry;
 use HrManager\Models\BoardPost;
 use HrManager\Services\AuditService;
 use HrManager\Services\BoardService;
+use HrManager\Services\BoardSquadService;
 use HrManager\Services\NameResolutionService;
 use HrManager\Services\NotificationService;
 use HrManager\Support\MemberText;
@@ -59,8 +60,9 @@ class BoardController extends Controller
             'posts'         => $posts,
             'names'         => $resolver->getCharacterNames(self::writers($posts->items())),
             'discordHears'  => $notifications->boardPostsHeard($corporationId, static::AUDIENCE),
+            'squadBadges'   => app(BoardSquadService::class)->badgesForWriter($posts->items()),
             'pageTabs'      => $this->tabs($corporationId),
-        ]);
+        ] + $this->squads($corporations[$corporationId]));
     }
 
     public function store(Request $request, BoardService $board, NotificationService $notifications, NameResolutionService $resolver)
@@ -77,8 +79,8 @@ class BoardController extends Controller
             return $this->toList($corporationId)->withInput()->with('error', self::says($problem));
         }
 
-        $said = 'posted';
-        if ($request->boolean('discord') && $notifications->boardPostsHeard($corporationId, static::AUDIENCE)) {
+        $said = $post->squads_only ? 'posted_squads' : 'posted';
+        if (!$post->squads_only && $request->boolean('discord') && $notifications->boardPostsHeard($corporationId, static::AUDIENCE)) {
             $writer = $resolver->getCharacterNames(self::writers([$post]))[$post->created_by_character_id] ?? null;
             $said = $notifications->notifyBoardPost($post, $writer) ? 'posted_told' : 'posted_not_told';
         }
@@ -98,13 +100,14 @@ class BoardController extends Controller
     public function edit(int $id)
     {
         $post = $this->wanted($id);
+        $name = $this->managedCorporations()[$post->corporation_id] ?? ('#' . $post->corporation_id);
 
         return view('hr-manager::board.edit', [
             'page'            => static::PAGE,
             'post'            => $post,
             'corporationId'   => $post->corporation_id,
-            'corporationName' => $this->managedCorporations()[$post->corporation_id] ?? ('#' . $post->corporation_id),
-        ]);
+            'corporationName' => $name,
+        ] + $this->squads($name, $post));
     }
 
     public function update(Request $request, int $id, BoardService $board)
@@ -112,15 +115,23 @@ class BoardController extends Controller
         $post = $this->wanted($id);
         $problem = $board->change($post, (int) auth()->id(), $request->all());
 
-        return $problem === null
-            ? $this->toList($post->corporation_id)->with('success', self::says($post->isOver() ? 'saved_over' : 'saved'))
-            : redirect()->route('hr-manager.' . static::PAGE . '.edit', $post->id)->withInput()->with('error', self::says($problem));
+        if ($problem === null) {
+            $said = $post->isOver() ? 'saved_over' : ($post->squads_only ? 'saved_squads' : 'saved');
+
+            return $this->toList($post->corporation_id)->with('success', self::says($said));
+        }
+        $typed = $request->all();
+        if ($problem === 'squads_changed') {
+            $typed['squads'] = app(BoardSquadService::class)->of([$post->id])[$post->id] ?? [];
+        }
+
+        return redirect()->route('hr-manager.' . static::PAGE . '.edit', $post->id)->withInput($typed)->with('error', self::says($problem));
     }
 
     public function destroy(int $id)
     {
         $post = $this->wanted($id);
-        $post->delete();
+        app(BoardService::class)->delete($post);
 
         app(AuditService::class)->action(static::PAGE . '.destroy', AuditService::CAT_DECISION, [
             'target_type'    => static::PAGE,
@@ -131,6 +142,18 @@ class BoardController extends Controller
         ]);
 
         return $this->toList($post->corporation_id)->with('success', self::says('deleted'));
+    }
+
+    /** What the form needs to offer squads. Recruiters' posts have none. */
+    private function squads(string $corporationName, ?BoardPost $post = null): array
+    {
+        if (static::AUDIENCE !== BoardService::MEMBERS) {
+            return ['squadChoices' => [], 'squadsNow' => [], 'squadCorp' => $corporationName];
+        }
+        $squads = app(BoardSquadService::class);
+        $now = $post === null ? [] : ($squads->of([$post->id])[$post->id] ?? []);
+
+        return ['squadChoices' => $squads->choices($now), 'squadsNow' => $now, 'squadCorp' => $corporationName];
     }
 
     private function wanted(int $id): BoardPost

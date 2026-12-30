@@ -4,7 +4,7 @@ All notable changes to HR Manager will be documented in this file.
 
 ## [1.1.2] - 2026-12-28 - Year in Review: Notice Board
 
-**Compatibility: backwards compatible.** Three migrations: 000078 for leave, 000079 and 000080 for the info board and the recruiter board, with tables of their own and tick boxes on webhooks. They change nothing you have, and leave that is set today stays as it is. Six entries in the menu are tabs of two now, and their old addresses still open them. Give somebody the new *Handle leave requests* permission, and tick *Leave requests*, *Info board* and *Recruiter board* on a webhook if you want those in Discord. If you require a scope profile under Settings → SSO & Scopes, members see from this version on which of its scopes their keys are missing, so check that it only holds what you really need.
+**Compatibility: backwards compatible.** Four migrations: 000078 for leave, 000079 to 000081 for the info board and the recruiter board, with tables of their own, tick boxes on webhooks and two indexes. They change nothing you have, and leave that is set today stays as it is. Six entries in the menu are tabs of two now, and their old addresses still open them. Give somebody the new *Handle leave requests* permission, and tick *Leave requests*, *Info board* and *Recruiter board* on a webhook if you want those in Discord. If you require a scope profile under Settings → SSO & Scopes, members see from this version on which of its scopes their keys are missing, so check that it only holds what you really need.
 
 ### Info board
 
@@ -12,6 +12,9 @@ All notable changes to HR Manager will be documented in this file.
 - **Members see what is new to them**: a count on the tab, a line on Overview, and a mark on the post until they have had the board open. Somebody with characters in two corporations hears about the other one as well. A post nobody opened stops counting as new after 30 days, so whoever joins later does not start with a pile of old news.
 - **Posts are on the board only.** Tick *Show it on Overview too* and the whole post is on Overview as well, under the message from HR, until its last day has passed or you take the mark off.
 - **Pin a post** and it stays at the top of the board. **Give it a last day** and members no longer see it after that, in EVE time. You still have it, so you can change it or give it another day.
+- **A post can be for some squads only.** Tick them under *Only for these squads*, and only people who are in one of them see the post, for example your directors. For everybody else it isn't there: not on the board, not on Overview, not in the count. A badge on the post says which squads it is for.
+- **Squads never open it to another corporation.** A post belongs to the one you wrote it for, so whoever is in the same squad but has no character there doesn't see it.
+- **A post for squads is never sent to Discord**, because everybody in the channel could read it. If its squads are deleted in SeAT nobody sees it any more, rather than everybody, and your list and Diagnostics say so. Hidden squads are only named to the people in them.
 - **HR Manager → Member Content → Info Board** is where you write, for one corporation at a time. Correct a post later and members read when it was changed.
 - **New permission, *Write on the info board*** (`hr-manager.board`), for somebody who should post news and nothing else. Directors and admins can write without it. Everybody only writes for corporations they have a character in, admins for all.
 - **New webhook category, *Info board***: the title, the first lines and a link. Off until you tick it, and each post has a box *Also tell Discord* on top of that. It goes out once and mentions the role on the webhook. A correction sends nothing.
@@ -23,6 +26,12 @@ All notable changes to HR Manager will be documented in this file.
 - **It works like the info board**: pin a post, give it a last day, correct it later. The Dashboard shows the first three in full and folds the rest.
 - **HR Manager → Recruitment Pages & Info → Recruiter Board** is where you write. Directors and admins can, and so can anybody with the new permission *Write on the recruiter board* (`hr-manager.recruiter_board`), for a head recruiter who is not a director.
 - **New webhook category, *Recruiter board***, apart from *Info board*, so nothing for recruiters ends up in the members' channel. Off until you tick it, and each post has the box *Also tell Discord*.
+
+### Dashboard
+
+- **Joined and left**: how many came and went in the last 12 months, month by month, by character or by player. A player joins with their first character and leaves with their last, so alts change nothing there. With several corporations you pick one, and for a corporation HR hasn't followed for that long it says since when.
+- **My stats**: what became of the people you got in, as main handler or counting the ones you helped with as well. How many are still here, how many left again, how many never joined, and how many percent of those who joined stayed. Somebody stays as long as one of their characters does.
+- **It covers what HR already has on record**, and nothing new is stored for either. Both have the figures as a table underneath.
 
 ### Text editor
 
@@ -98,6 +107,10 @@ All notable changes to HR Manager will be documented in this file.
 - **Members see which scopes a key is missing.** A key that worked but lacked scopes you require said *Working* on My Corp, and only HR knew better. Now it says how many are missing and names them, on the Characters tab, with a line on Overview and in the count on the tab. It goes by the same profile as the Members page and Corp Health. Characters outside the corp are left alone, and with no profile required nothing is said.
 - **It says how to fix it, in the way that works.** While somebody is signed in, SeAT asks EVE for the scopes their main has, so with a main that is missing some, linking a character again brings back the same gap. The page then says to sign out and in again with the main first, has a button for it and brings them back. With all of them on the main, linking again is enough.
 - If SeAT's own login asks for less than you require, the button and *Re-link a character* use the profile you require instead.
+
+### Speed
+
+- **Less to read for the Players list, Corp Health and the charts.** To know who has left a corporation, HR read every join and leave it ever had, and for the Security tab the ISK flags of all years. Both have an index of their own now, so a big corporation on a small server doesn't wait for rows nobody asked about.
 
 ### Updating
 
