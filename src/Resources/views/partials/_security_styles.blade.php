@@ -31,7 +31,7 @@
     .hr-manager-wrapper .sec-bar.near-start:hover::after { left: 0; transform: none; }
     .hr-manager-wrapper .sec-bar.near-end:hover::after { left: auto; right: 0; transform: none; }
     .hr-manager-wrapper .sec-months { display: flex; gap: 4px; margin-top: 4px; }
-    .hr-manager-wrapper .sec-months span { flex: 1; min-width: 0; text-align: center; font-size: 0.7rem; line-height: 1.25; color: var(--hr-text-muted); }
+    .hr-manager-wrapper .sec-months span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; font-size: 0.7rem; line-height: 1.25; color: var(--hr-text-muted); }
 
     .hr-manager-wrapper .sec-issue { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hr-border); }
     .hr-manager-wrapper .sec-issue:first-child { border-top: 0; padding-top: 0; }

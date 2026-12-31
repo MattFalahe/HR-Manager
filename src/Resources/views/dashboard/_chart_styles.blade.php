@@ -27,7 +27,7 @@
     .hr-manager-wrapper .flow-bar.near-start:hover::after { left: 0; transform: translateY(-50%); }
     .hr-manager-wrapper .flow-bar.near-end:hover::after { left: auto; right: 0; transform: translateY(-50%); }
     .hr-manager-wrapper .flow-months { display: flex; gap: 4px; margin-top: 4px; }
-    .hr-manager-wrapper .flow-months span { flex: 1; min-width: 0; text-align: center; font-size: 0.7rem; line-height: 1.25; color: var(--hr-text-muted); }
+    .hr-manager-wrapper .flow-months span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; font-size: 0.7rem; line-height: 1.25; color: var(--hr-text-muted); }
 
     .hr-manager-wrapper .flow-figures summary { color: var(--hr-text-muted); font-size: 0.85rem; cursor: pointer; }
     .hr-manager-wrapper .flow-figures .table { margin-top: 8px; }
