@@ -411,6 +411,9 @@ class SecurityIssueService
                         $rows[(int) $row->id] = $row;
                     }
                 }
+                if ($table === 'hr_manager_donation_flags') {
+                    $rows = app(AccountCharacterResolver::class)->betweenDifferentPeople($rows);
+                }
             } catch (\Throwable $e) {
                 Log::warning('[HR Manager] security issues could not be read from ' . $table . ': ' . $e->getMessage());
                 continue;

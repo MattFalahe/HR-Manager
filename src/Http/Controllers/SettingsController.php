@@ -296,18 +296,10 @@ class SettingsController extends Controller
             'max_standing' => $donationSvc->maxStanding(),
             'scope'        => $donationSvc->scope(),
             'excluded'     => $donationSvc->excluded(),
-            'suspect'      => 0,
-            'neutral'      => 0,
             'last_scan'    => null,
             'pending'      => 0,
-        ];
+        ] + $donationSvc->tierCounts();
 
-        if (\HrManager\Support\Schema::hasTable('hr_manager_donation_flags')) {
-            $tierCounts = \HrManager\Models\DonationFlag::selectRaw('tier, COUNT(*) as c')
-                ->groupBy('tier')->pluck('c', 'tier')->toArray();
-            $donationSettings['suspect'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_SUSPECT] ?? 0);
-            $donationSettings['neutral'] = (int) ($tierCounts[\HrManager\Models\DonationFlag::TIER_NEUTRAL] ?? 0);
-        }
 
         if (\HrManager\Support\Schema::hasTable('hr_manager_donation_scan_state')) {
             $donationSettings['last_scan'] = \Illuminate\Support\Facades\DB::table('hr_manager_donation_scan_state')

@@ -188,6 +188,98 @@ class TransferFlagTest extends TestCase
         $this->assertSame([], $this->flagged());
     }
 
+    /** @param array<int, array{0:int, 1:string}> $mapped character => [identity, why] */
+    private function identities(array $mapped, array $people = [[7, 500, null]]): void
+    {
+        Rows::table('hr_manager_character_identity_mappings', array_map(fn (int $id) => [
+            'character_id' => $id, 'player_identity_id' => $mapped[$id][0], 'reason' => $mapped[$id][1], 'effective_to' => null,
+        ], array_keys($mapped)));
+        Rows::table('hr_manager_player_identities', array_map(fn (array $p) => [
+            'id' => $p[0], 'seat_user_id' => $p[1], 'merged_into_id' => $p[2], 'deleted_at' => null,
+        ], $people));
+    }
+
+    /** Between the member and their character outside the alliance, both ways. */
+    private function flaggedBetweenOwn(): array
+    {
+        foreach (['hr_manager_donation_flags', 'hr_manager_donation_scan_state'] as $table) {
+            Rows::table($table, []);
+        }
+        $this->journal([[self::MEMBER, self::AWAY, -900e6], [self::ALT, self::AWAY, 900e6, 'player_trading']]);
+        $this->set(['donation_flags_scope' => 'outside']);
+        $this->service()->scan();
+
+        return $this->flagged();
+    }
+
+    public function test_an_own_character_outside_the_alliance_counts_as_own_whatever_hr_wrote_down_about_it(): void
+    {
+        $this->world();
+
+        // HR's own record is only made once somebody opens the character, so it can know one and not the other.
+        foreach ([[self::MEMBER, self::ALT], [self::AWAY], [self::MEMBER, self::ALT, self::AWAY]] as $opened) {
+            $this->identities(array_fill_keys($opened, [7, 'auto_seat']));
+            $this->assertSame([], $this->flaggedBetweenOwn(), 'known to HR: ' . implode(', ', $opened));
+        }
+
+        // Seen before it was linked to the account, or while it was on another one.
+        $this->identities([self::MEMBER => [7, 'auto_seat'], self::AWAY => [9, 'ghost_unregistered']], [[7, 500, null], [9, null, null]]);
+        $this->assertSame([], $this->flaggedBetweenOwn());
+        $this->identities([self::MEMBER => [7, 'auto_seat'], self::AWAY => [9, 'auto_seat']], [[7, 500, null], [9, 600, null]]);
+        $this->assertSame([], $this->flaggedBetweenOwn());
+
+        // A key that was taken back still says whose it was.
+        Rows::table('refresh_tokens', array_map(fn (array $token) => ['deleted_at' => $token['character_id'] === self::AWAY ? '2026-10-01 00:00:00' : null] + $token, Rows::all('refresh_tokens')));
+        $this->assertSame([], $this->flaggedBetweenOwn());
+    }
+
+    public function test_what_a_director_said_about_a_character_comes_first(): void
+    {
+        $this->world();
+        Rows::table('refresh_tokens', [
+            ['character_id' => self::MEMBER, 'user_id' => 500, 'deleted_at' => null],
+            ['character_id' => self::ALT, 'user_id' => 500, 'deleted_at' => null],
+            ['character_id' => self::AWAY, 'user_id' => 600, 'deleted_at' => null],
+        ]);
+
+        // Two accounts of one person, merged by hand. The second in two steps, and nobody has opened the character since.
+        $this->identities([self::MEMBER => [7, 'auto_seat']], [[7, 500, null], [8, null, 7], [9, 600, 8]]);
+        $this->assertSame([], $this->flaggedBetweenOwn());
+
+        $this->identities([self::MEMBER => [7, 'auto_seat']], [[7, 500, null], [9, 600, null]]);
+        $this->assertSame([self::AWAY, self::AWAY], $this->flaggedBetweenOwn());
+
+        // Sold to somebody else, and its old key is still on the seller's account.
+        $this->world();
+        $this->identities([self::MEMBER => [7, 'auto_seat'], self::AWAY => [9, 'account_takeover']], [[7, 500, null], [9, 600, null]]);
+        $this->assertSame([self::AWAY, self::AWAY], $this->flaggedBetweenOwn());
+    }
+
+    public function test_a_flag_from_before_hr_knew_it_was_their_own_character_is_kept_but_not_shown_or_sent(): void
+    {
+        $this->world();
+        $everybody = Rows::all('refresh_tokens');
+        Rows::table('refresh_tokens', array_values(array_filter($everybody, fn (array $token) => $token['character_id'] !== self::AWAY)));
+        Rows::table('hr_manager_webhook_configurations', [$this->webhook(1, Carbon::now()->subDays(5)->toDateTimeString())]);
+        $this->journal([[self::MEMBER, self::AWAY, 900e6], [self::MEMBER, self::STRANGER, 800e6]]);
+        $this->set(['donation_flags_scope' => 'outside']);
+        $this->service()->scan();
+
+        $shown = fn () => array_map(fn ($flag) => (int) $flag->counterparty_id, $this->service()->flagsForCharacters([self::MEMBER, self::ALT])['rows']);
+        $count = fn () => array_sum($this->service()->tierCounts());
+        $this->assertEqualsCanonicalizing([self::AWAY, self::STRANGER], $shown());
+        $this->assertSame(2, $count());
+
+        // They link it the next day.
+        Rows::table('refresh_tokens', $everybody);
+        $this->assertSame([self::STRANGER], $shown());
+        $this->assertSame(1, $count());
+        $this->assertSame(1, $this->service()->flagsForCharacters([self::MEMBER, self::ALT])['total']);
+        $this->assertSame(1, $this->announce());
+        $this->assertStringNotContainsString('Name ' . self::AWAY, $this->sent[0][1]);
+        $this->assertSame([self::AWAY, self::STRANGER], $this->flagged());
+    }
+
     public function test_isk_in_a_trade_window_counts_and_a_market_sale_does_not(): void
     {
         $this->world();

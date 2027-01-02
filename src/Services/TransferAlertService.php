@@ -119,7 +119,8 @@ class TransferAlertService
     /** @return array<int, object> */
     private function unannounced(Carbon $since): array
     {
-        $flags = DonationFlag::where('occurred_at', '>=', $since)->orderBy('occurred_at')->get()->all();
+        // An alt can be linked between the scan that flagged it and the message.
+        $flags = $this->accounts->betweenDifferentPeople(DonationFlag::where('occurred_at', '>=', $since)->orderBy('occurred_at')->get());
         if ($flags === []) {
             return [];
         }

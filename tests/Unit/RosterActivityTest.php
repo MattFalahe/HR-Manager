@@ -35,8 +35,14 @@ class RosterActivityTest extends TestCase
         ], array_keys($accounts), $accounts));
         Rows::table('users', array_map(fn (int $user, int $main) => ['id' => $user, 'main_character_id' => $main], array_keys($mains), $mains));
         Rows::table('hr_manager_character_identity_mappings', array_map(fn (int $id, int $who) => [
-            'character_id' => $id, 'player_identity_id' => $who, 'effective_to' => null,
+            'character_id' => $id, 'player_identity_id' => $who, 'reason' => isset($accounts[$id]) ? 'auto_seat' : 'account_takeover', 'effective_to' => null,
         ], array_keys($identities), $identities));
+        // HR's record of a person names the SeAT account it was made from.
+        $people = [];
+        foreach ($identities as $id => $who) {
+            $people[$who] = ['id' => $who, 'seat_user_id' => $accounts[$id] ?? $people[$who]['seat_user_id'] ?? null, 'merged_into_id' => null, 'deleted_at' => null];
+        }
+        Rows::table('hr_manager_player_identities', array_values($people));
 
         Container::bind(AccountCharacterResolver::class, new AccountCharacterResolver());
         Container::bind(CorpPresenceService::class, new class extends CorpPresenceService {

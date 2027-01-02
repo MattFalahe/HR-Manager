@@ -826,32 +826,44 @@ class DonationScanService
         };
 
         try {
-            $counts = $scoped(DonationFlag::query())
-                ->selectRaw('tier, COUNT(*) as c')
-                ->groupBy('tier')
-                ->pluck('c', 'tier')
-                ->toArray();
-
-            // Suspect first, then most recent: the ordering a director reads in.
-            $rows = $scoped(DonationFlag::query())
-                ->orderByRaw("CASE WHEN tier = ? THEN 0 ELSE 1 END", [DonationFlag::TIER_SUSPECT])
-                ->orderByDesc('occurred_at')
-                ->limit($limit)
-                ->get();
+            $rows = $this->accounts->betweenDifferentPeople(
+                $scoped(DonationFlag::query())->orderByDesc('occurred_at')->get()
+            );
         } catch (\Throwable $e) {
             Log::warning('[HR Manager] donation flag read failed: ' . $e->getMessage());
             return $empty;
         }
 
-        $suspect = (int) ($counts[DonationFlag::TIER_SUSPECT] ?? 0);
-        $neutral = (int) ($counts[DonationFlag::TIER_NEUTRAL] ?? 0);
+        // Suspect first, then most recent: the ordering a director reads in.
+        $isSuspect = fn (object $row) => $row->tier === DonationFlag::TIER_SUSPECT;
+        $suspect   = array_values(array_filter($rows, $isSuspect));
+        $neutral   = array_values(array_filter($rows, fn (object $row) => !$isSuspect($row)));
 
         return [
             'available' => true,
-            'rows'      => $rows,
-            'suspect'   => $suspect,
-            'neutral'   => $neutral,
-            'total'     => $suspect + $neutral,
+            'rows'      => array_slice(array_merge($suspect, $neutral), 0, $limit),
+            'suspect'   => count($suspect),
+            'neutral'   => count($neutral),
+            'total'     => count($rows),
         ];
+    }
+
+    /** @return array{suspect:int, neutral:int} every flag on record, for Settings */
+    public function tierCounts(): array
+    {
+        $out = [DonationFlag::TIER_SUSPECT => 0, DonationFlag::TIER_NEUTRAL => 0];
+        if (!Schema::hasTable('hr_manager_donation_flags')) {
+            return $out;
+        }
+
+        $pairs = DB::table('hr_manager_donation_flags')
+            ->selectRaw('tier, character_id, counterparty_id, COUNT(*) as transfers')
+            ->groupBy('tier', 'character_id', 'counterparty_id')
+            ->get();
+        foreach ($this->accounts->betweenDifferentPeople($pairs) as $pair) {
+            $out[$pair->tier] = ($out[$pair->tier] ?? 0) + (int) $pair->transfers;
+        }
+
+        return $out;
     }
 }

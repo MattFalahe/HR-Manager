@@ -2,6 +2,7 @@
 
 namespace HrManager\Services;
 
+use HrManager\Models\CharacterIdentityMapping;
 use HrManager\Models\PlayerIdentity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +30,13 @@ use HrManager\Support\Schema;
  */
 class AccountCharacterResolver
 {
+    /** Mappings a director made by hand, as opposed to those HR keeps by itself. */
+    private const DIRECTOR_DECIDED = [
+        CharacterIdentityMapping::REASON_MANUAL,
+        CharacterIdentityMapping::REASON_ACCOUNT_TAKEOVER,
+        CharacterIdentityMapping::REASON_MERGE,
+    ];
+
     /**
      * Every character belonging to the same human as $characterId, INCLUDING
      * the character itself. Names resolved in bulk.
@@ -101,60 +109,139 @@ class AccountCharacterResolver
             return [];
         }
 
-        // Start everyone in their own group, then merge.
-        $keys = [];
-        foreach ($characterIds as $cid) {
-            $keys[$cid] = 'char:' . $cid;
-        }
-
-        // SeAT accounts. Revoked tokens still count: someone who delinked an
-        // alt is still the same human.
-        if (Schema::hasTable('refresh_tokens')) {
-            try {
-                foreach (array_chunk($characterIds, 1000) as $chunk) {
-                    $rows = DB::table('refresh_tokens')
-                        ->whereIn('character_id', $chunk)
-                        ->get(['character_id', 'user_id']);
-                    foreach ($rows as $r) {
-                        if ($r->user_id !== null) {
-                            $keys[(int) $r->character_id] = 'user:' . (int) $r->user_id;
-                        }
-                    }
-                }
-            } catch (\Throwable $e) {
-                Log::warning('[HR Manager] AccountCharacterResolver batch account lookup failed: ' . $e->getMessage());
+        // Revoked tokens still count: someone who delinked an alt is still the
+        // same human.
+        $accounts = [];
+        foreach ($this->batched('refresh_tokens', 'character_id', $characterIds, ['character_id', 'user_id']) as $row) {
+            if ($row->user_id !== null) {
+                $accounts[(int) $row->character_id] = (int) $row->user_id;
             }
         }
 
-        // HR identities outrank the SeAT account: a director who has merged two
-        // accounts into one human has stated that they are one human, and that
-        // judgement is the whole point of the identity layer.
-        if (Schema::hasTable('hr_manager_character_identity_mappings')) {
-            try {
-                foreach (array_chunk($characterIds, 1000) as $chunk) {
-                    // effective_to IS NULL is what CharacterIdentityMapping's
-                    // current() scope means: a mapping that has not been
-                    // superseded. Historical rows would drag in characters
-                    // reassigned away in an account takeover, who are now a
-                    // different human.
-                    $rows = DB::table('hr_manager_character_identity_mappings')
-                        ->whereIn('character_id', $chunk)
-                        ->whereNull('effective_to')
-                        ->get(['character_id', 'player_identity_id']);
-                    foreach ($rows as $r) {
-                        if ($r->player_identity_id !== null) {
-                            $keys[(int) $r->character_id] = 'identity:' . (int) $r->player_identity_id;
-                        }
-                    }
-                }
-            } catch (\Throwable $e) {
-                Log::warning('[HR Manager] AccountCharacterResolver batch identity lookup failed: ' . $e->getMessage());
+        // Only the mapping that holds now. An older one would drag in a
+        // character that was reassigned away, who is a different human today.
+        $identities = $decided = [];
+        foreach ($this->batched('hr_manager_character_identity_mappings', 'character_id', $characterIds,
+            ['character_id', 'player_identity_id', 'reason'], 'effective_to') as $row) {
+            if ($row->player_identity_id !== null) {
+                $identities[(int) $row->character_id] = (int) $row->player_identity_id;
+                $decided[(int) $row->character_id] = in_array($row->reason, self::DIRECTOR_DECIDED, true);
+            }
+        }
+
+        $ofAccount = $this->identitiesOfAccounts(array_values(array_unique($accounts)));
+
+        // What a director said about a character comes first, then the SeAT
+        // account it is on. A mapping HR made by itself comes last: it is only
+        // written once somebody opens the character, so one alt can have it and
+        // the next one not, and it stays behind when a character is linked to
+        // an account later on.
+        $keys = [];
+        foreach ($characterIds as $cid) {
+            $identity = $identities[$cid] ?? null;
+            $account  = $accounts[$cid] ?? null;
+
+            if ($account !== null && !($decided[$cid] ?? false)) {
+                $keys[$cid] = isset($ofAccount[$account]) ? 'identity:' . $ofAccount[$account] : 'user:' . $account;
+            } else {
+                $keys[$cid] = $identity !== null ? 'identity:' . $identity : 'char:' . $cid;
             }
         }
 
         return $keys;
     }
 
+    /**
+     * Leaves out the rows where both sides are the same human.
+     *
+     * For findings that were written down when HR did not know that yet: an alt
+     * linked since, or two accounts a director merged. The rows stay as they
+     * are, and count again if the character ever turns out to be somebody else's.
+     *
+     * @param  iterable<object> $rows each with a character_id and a counterparty_id
+     * @return array<int, object>
+     */
+    public function betweenDifferentPeople(iterable $rows): array
+    {
+        $rows = is_array($rows) ? $rows : iterator_to_array($rows, false);
+        $ids  = [];
+        foreach ($rows as $row) {
+            $ids[(int) $row->character_id] = $ids[(int) $row->counterparty_id] = true;
+        }
+        $keys = $this->accountKeysFor(array_keys($ids));
+
+        return array_values(array_filter($rows, function (object $row) use ($keys) {
+            $member = $keys[(int) $row->character_id] ?? null;
+
+            return $member === null || $member !== ($keys[(int) $row->counterparty_id] ?? null);
+        }));
+    }
+
+    /**
+     * The identity behind each SeAT account, following merges to the one that
+     * holds the characters now.
+     *
+     * @param  array<int> $userIds
+     * @return array<int, int> user_id => identity id
+     */
+    private function identitiesOfAccounts(array $userIds): array
+    {
+        $out = $mergedInto = [];
+        foreach ($this->batched('hr_manager_player_identities', 'seat_user_id', $userIds, ['id', 'seat_user_id', 'merged_into_id'], 'deleted_at') as $row) {
+            $out[(int) $row->seat_user_id] ??= (int) $row->id;
+            $mergedInto[(int) $row->id] = (int) $row->merged_into_id;
+        }
+
+        // Capped like the single lookup, so a loop made by hand ends here too.
+        for ($hops = 0; $hops < 10; $hops++) {
+            $next = array_filter(array_map(fn (int $id) => $mergedInto[$id] ?? 0, $out));
+            if ($next === []) {
+                break;
+            }
+            $unknown = array_values(array_diff(array_unique($next), array_keys($mergedInto)));
+            foreach ($this->batched('hr_manager_player_identities', 'id', $unknown, ['id', 'merged_into_id'], 'deleted_at') as $row) {
+                $mergedInto[(int) $row->id] = (int) $row->merged_into_id;
+            }
+            foreach ($next as $user => $id) {
+                if (isset($mergedInto[$id])) {
+                    $out[$user] = $id;
+                } else {
+                    // Merged into one that is gone, so this is as far as it leads.
+                    $mergedInto[$out[$user]] = 0;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<int> $ids
+     * @return array<int, object>
+     */
+    private function batched(string $table, string $column, array $ids, array $columns, ?string $mustBeNull = null): array
+    {
+        if ($ids === [] || !Schema::hasTable($table)) {
+            return [];
+        }
+
+        $rows = [];
+        try {
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                $query = DB::table($table)->whereIn($column, $chunk);
+                if ($mustBeNull !== null) {
+                    $query->whereNull($mustBeNull);
+                }
+                foreach ($query->get($columns) as $row) {
+                    $rows[] = $row;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HR Manager] AccountCharacterResolver could not read ' . $table . ': ' . $e->getMessage());
+        }
+
+        return $rows;
+    }
     /** Characters sharing this character's SeAT account. */
     private function viaSeatAccount(int $characterId): array
     {

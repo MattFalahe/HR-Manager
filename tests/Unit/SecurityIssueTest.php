@@ -2,6 +2,7 @@
 
 namespace HrManager\Tests\Unit;
 
+use HrManager\Services\AccountCharacterResolver;
 use HrManager\Services\CorpPresenceService;
 use HrManager\Services\DonationScanService;
 use HrManager\Services\NameResolutionService;
@@ -54,6 +55,7 @@ class SecurityIssueTest extends TestCase
                 return array_column(Rows::all('users'), 'name', 'id');
             }
         });
+        Container::bind(AccountCharacterResolver::class, new AccountCharacterResolver());
         // Only their settings are asked for here.
         foreach ([DonationScanService::class, ShipContractService::class] as $service) {
             Container::bind($service, (new \ReflectionClass($service))->newInstanceWithoutConstructor());
@@ -84,12 +86,12 @@ class SecurityIssueTest extends TestCase
         Rows::table('hr_manager_member_history_events', $rows);
     }
 
-    private function transfer(int $character, string $at, string $for, string $tier = 'suspect', float $isk = 1000000): void
+    private function transfer(int $character, string $at, string $for, string $tier = 'suspect', float $isk = 1000000, int $with = 9): void
     {
         $rows   = Rows::all('hr_manager_donation_flags');
         $rows[] = [
             'id' => count($rows) + 1, 'character_id' => $character, 'corporation_id' => self::CORP, 'occurred_at' => $at,
-            'flagged_for' => $for, 'tier' => $tier, 'counterparty_id' => 9, 'counterparty_name' => 'Bad Guys', 'amount' => $isk,
+            'flagged_for' => $for, 'tier' => $tier, 'counterparty_id' => $with, 'counterparty_name' => 'Bad Guys', 'amount' => $isk,
         ];
         Rows::table('hr_manager_donation_flags', $rows);
     }
@@ -123,6 +125,17 @@ class SecurityIssueTest extends TestCase
         $this->assertCount(10, $corp['latest'][0]['characters']);
         $this->assertSame('10', $corp['latest'][0]['what']);
         $this->assertSame(1, $this->issues()->forPlayer(1, null)['total']);
+    }
+
+    public function test_isk_between_two_characters_of_one_person_is_no_issue(): void
+    {
+        $this->transfer(101, '2026-10-20 12:00:00', 'outside', 'suspect', 5e8, 112);
+        $this->transfer(112, '2026-10-22 12:00:00', 'standing', 'suspect', 5e8, 101);
+        $this->assertSame(0, $this->corp('outside_isk,hostile_isk')['total']);
+        $this->assertSame(0, $this->issues()->forPlayer(1, null)['total']);
+
+        $this->transfer(101, '2026-10-24 12:00:00', 'standing', 'suspect', 5e8, 201);
+        $this->assertSame(1, $this->corp('outside_isk,hostile_isk')['total']);
     }
 
     public function test_the_next_day_is_another_one(): void
