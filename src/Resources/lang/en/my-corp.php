@@ -66,6 +66,8 @@ return [
     // Year card
     'year_title'          => 'Your :year in :corp',
     'year_nothing'        => 'Nothing recorded for :year yet. Kills and losses, PvE income and mining show here once SeAT has them for your characters.',
+    'year_over'           => ':year is over, and this is how it came out.',
+    'year_new'            => 'See your :year so far',
     'days_in_corp'        => 'Days in the corp',
     'kills'               => 'Kills',
     'final_blows'         => '{1} :n final blow|[0,*] :n final blows',
@@ -91,8 +93,8 @@ return [
     'ratted_most'         => 'Ratting',
     'mined_most'          => 'Mining',
     'with_us_since'       => 'With us since :date',
-    'anniversary'         => ':n year in the corp this year|:n years in the corp this year',
-    'joined_this_year'    => 'Joined this year',
+    'anniversary'         => ':n year in the corp on :date|:n years in the corp on :date',
+    'joined_in_year'      => 'Joined in :year',
 
     // By character
     'by_character'        => 'By character',

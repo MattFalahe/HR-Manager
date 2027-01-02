@@ -26,9 +26,9 @@ class CorpYearController extends Controller
         }
 
         $years = $area->corporationYears($corporationId);
-        $year = (int) $request->input('year', $years[0]);
+        $year = (int) $request->input('year');
         if (!in_array($year, $years, true)) {
-            $year = $years[0];
+            $year = MemberAreaService::openingYear($years);
         }
         $other = MemberAreaService::otherYear($years, $year, $request->input('against'));
 

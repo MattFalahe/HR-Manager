@@ -55,6 +55,28 @@ class CorporationOptionsTest extends TestCase
         $this->assertSame([98000001 => false, self::OURS => true, 98000003 => false, self::ALSO_OURS => true], $this->offered(null));
     }
 
+    /** @return array<int> */
+    private function withFigures(?array $allowed, int $onScreen): array
+    {
+        $page = new class {
+            use ScopesCorporationAccess;
+
+            public function options(?array $allowed, int $onScreen)
+            {
+                return $this->corporationsWithFigures($allowed, $onScreen);
+            }
+        };
+
+        return $page->options($allowed, $onScreen)->pluck('corporation_id')->all();
+    }
+
+    public function test_a_page_of_figures_offers_an_admin_only_ours_and_the_one_on_screen(): void
+    {
+        $this->assertSame([self::OURS, self::ALSO_OURS], $this->withFigures(null, self::OURS));
+        $this->assertSame([self::OURS, 98000003, self::ALSO_OURS], $this->withFigures(null, 98000003));
+        $this->assertSame([98000001, self::OURS], $this->withFigures([98000001, self::OURS], self::OURS));
+    }
+
     public function test_anybody_else_gets_only_the_ones_they_may_see(): void
     {
         $this->assertSame([98000001 => false, self::OURS => true], $this->offered([98000001, self::OURS]));

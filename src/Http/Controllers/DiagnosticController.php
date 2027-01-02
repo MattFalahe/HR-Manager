@@ -615,19 +615,26 @@ class DiagnosticController extends Controller
         }
 
         // My Corp reads only what the hourly build wrote. Accounts left behind
-        // mean the five-minute budget no longer covers the server.
+        // mean the five-minute budget no longer covers the server. People who
+        // left are not built any more, and their figures are kept as they are.
         if (Schema::hasTable('hr_manager_member_summaries')) {
-            $built = DB::table('hr_manager_member_summaries')->count();
+            $here = array_keys(app(\HrManager\Services\MemberStatsService::class)->memberAccounts(
+                app(\HrManager\Services\MembershipChangeService::class)->monitoredCorporations()
+            ));
+            $total = DB::table('hr_manager_member_summaries')->count();
+            $built = DB::table('hr_manager_member_summaries')->whereIn('user_id', $here)->count();
+            $left = $total - $built;
             $latest = DB::table('hr_manager_member_summaries')->max('computed_at');
-            $behind = DB::table('hr_manager_member_summaries')->where('computed_at', '<', now()->subDays(2))->count();
+            $behind = DB::table('hr_manager_member_summaries')->whereIn('user_id', $here)->where('computed_at', '<', now()->subDays(2))->count();
             $out[] = $this->result(
                 'My Corp figures',
-                $built === 0 || $behind > 0 ? 'warn' : 'ok',
-                $built === 0
+                $total === 0 || $behind > 0 ? 'warn' : 'ok',
+                $total === 0
                     ? 'not built yet. hr-manager:member-stats builds them every hour, a few hundred accounts at a time'
                     : ($behind > 0
                         ? ($behind . ' of ' . $built . ' accounts not brought up to date for over two days. Each run stops after five minutes; run hr-manager:member-stats --minutes=30 once to catch up')
-                        : ($built . ' accounts, last built ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans()))
+                        : ($built . ' accounts, last built ' . \Illuminate\Support\Carbon::parse($latest)->diffForHumans()
+                            . ($left > 0 ? '. ' . $left . ' more left, and their figures are kept' : '')))
             );
         }
 

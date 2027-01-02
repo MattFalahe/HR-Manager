@@ -100,6 +100,9 @@
     <h4><i class="fas fa-star"></i> {{ trans('hr-manager::my-corp.year_title', ['year' => $year, 'corp' => $corpName]) }}</h4>
     <a href="{{ $tabLink('year') }}">{{ trans('hr-manager::my-corp.see_year') }} <i class="fas fa-arrow-right"></i></a>
 </div>
+@if($year !== $years[0])
+    <p class="text-muted">{{ trans('hr-manager::my-corp.year_over', ['year' => $year]) }} <a href="{{ $tabLink('year', ['year' => $years[0]]) }}">{{ trans('hr-manager::my-corp.year_new', ['year' => $years[0]]) }}</a></p>
+@endif
 @if(!$card['has_any'] && $card['days_in_corp'] === 0)
     <p class="text-muted mb-0">{{ trans('hr-manager::my-corp.year_nothing', ['year' => $year]) }}</p>
 @else

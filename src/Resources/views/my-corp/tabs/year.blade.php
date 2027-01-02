@@ -75,12 +75,12 @@
                 <ul class="mc-highlights">
                     @if($card['anniversary'])
                         <li>
-                            <span class="mc-hl-value"><i class="fas fa-birthday-cake mc-accent"></i> {{ trans_choice('hr-manager::my-corp.anniversary', $card['anniversary'], ['n' => $card['anniversary']]) }}</span>
+                            <span class="mc-hl-value"><i class="fas fa-birthday-cake mc-accent"></i> {{ trans_choice('hr-manager::my-corp.anniversary', $card['anniversary'], ['n' => $card['anniversary'], 'date' => $card['anniversary_on']->format('j F')]) }}</span>
                         </li>
                     @endif
                     @foreach($card['joined_this_year'] as $j)
                         <li>
-                            <span class="mc-hl-label">{{ $loop->first ? trans('hr-manager::my-corp.joined_this_year') : '' }}</span>
+                            <span class="mc-hl-label">{{ $loop->first ? trans('hr-manager::my-corp.joined_in_year', ['year' => $year]) : '' }}</span>
                             <span class="mc-hl-value">{{ $j['name'] }} <small class="text-muted">{{ $j['at']->format('j M') }}</small></span>
                         </li>
                     @endforeach

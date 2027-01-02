@@ -173,6 +173,20 @@ class MemberAreaService
     }
 
     /**
+     * The year to show when nobody asked for one. The new year has next to
+     * nothing in it through January, which is when people want to see how the
+     * old one came out.
+     *
+     * @param int[] $years newest first, the running one included
+     */
+    public static function openingYear(array $years): int
+    {
+        $last = Carbon::now()->year - 1;
+
+        return Carbon::now()->month === 1 && in_array($last, $years, true) ? $last : $years[0];
+    }
+
+    /**
      * Which tab to show. A link that names a year but no tab means the year
      * tab, and a tab with nothing on it does not exist.
      */
@@ -221,6 +235,7 @@ class MemberAreaService
         $card['with_us_since'] = self::currentSince($presence);
         $card['first_joined'] = $presence[0]['start'] ?? null;
         $card['anniversary'] = self::anniversary($card['with_us_since'], $year);
+        $card['anniversary_on'] = $card['with_us_since']?->copy()->addYears($card['anniversary'] ?? 0);
         $card['joined_this_year'] = $this->joinedIn($userId, $corporationId, $start, $end);
         $card['computed_at'] = $rows->max('computed_at');
 
@@ -599,7 +614,6 @@ class MemberAreaService
         ];
     }
 
-    /** The message HR leaves for a corporation's members, as typed. */
     /** Years a corporation has figures for, newest first, always with this one. */
     public function corporationYears(int $corporationId): array
     {

@@ -189,11 +189,11 @@ It has ten tabs:
 
 Kills and losses go by the corporation on the killmail. PvE ISK and mining go by the character's corporation history, so ratting done in a previous corp never counts for this one. With Ratting Manager and Mining Manager installed, ratting and the value of ore are theirs, so they match what people see there. Without them every figure comes from SeAT's own tables, and nothing else has to be installed. Each says how far back SeAT's data goes for you, so a short history is not read as a quiet one. Ship hulls, and ore Mining Manager has no price for, are valued at SeAT's own average prices, so those values are estimates.
 
-The figures are built once a day per account by `hr-manager:member-stats` and pages only read them, so a member opening My Corp never sums anybody's history. Each pass works out the last three months again. Older months are finished and kept for good, at the prices of their time, even if SeAT later loses what they were made from; a new alt only adds its own past to them. That is at most twelve small rows a year for each member.
+The figures are built once a day per account by `hr-manager:member-stats` and pages only read them, so a member opening My Corp never sums anybody's history. Each pass works out the last three months again. Older months are finished and kept for good, at the prices of their time, even if SeAT later loses what they were made from; a new alt only adds its own past to them. Nothing is deleted when somebody leaves: their last days are still counted, and if they come back they go on from where they were, with a new SeAT account as well. That is at most twelve small rows a year for each member.
 
 ### Corp Year
 
-**HR Manager → Corp Year** shows directors what the corporation did in any year, month by month: kills and losses, ISK in and out of the wallet, PvE ISK and mining by members, and how many people were active. One year can be held against another. Only months both have in full are compared, so a year that is still running is held against the same part of the last one.
+**HR Manager → Corp Year** shows directors what the corporation did in any year, month by month: kills and losses, ISK in and out of the wallet, PvE ISK and mining by members, and how many people were active. One year can be held against another. Only months both have in full are compared, so a year that is still running is held against the same part of the last one. Through January it opens on the year that just ended, and so does My Corp.
 
 ### Surveys
 

@@ -120,7 +120,7 @@ class CorpHealthController extends Controller
         $coherence = $this->personnelManagerCoherence($corporationId);
         $accessMap = $this->buildAccessMap($corporationId);
 
-        $corporations = $this->corporationOptions($allowedCorps);
+        $corporations = $this->corporationsWithFigures($allowedCorps, (int) $corporationId);
         $latestClassifiedAt = $classifications->max('classified_at');
 
         // Tabbed Corp Health. Only the active tab's sections build (lazy)

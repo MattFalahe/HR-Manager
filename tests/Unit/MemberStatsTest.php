@@ -370,6 +370,23 @@ class MemberStatsTest extends TestCase
         $this->assertNull(MemberAreaService::anniversary(null, 2026));
     }
 
+    public function test_january_opens_on_the_year_that_just_ended(): void
+    {
+        foreach ([
+            ['2027-01-01 00:10:00', [2027, 2026, 2025], 2026],
+            ['2027-01-31 23:50:00', [2027, 2026], 2026],
+            ['2027-02-01 00:10:00', [2027, 2026], 2027],
+            // New here, or nothing from last year.
+            ['2027-01-10 12:00:00', [2027], 2027],
+            ['2027-01-10 12:00:00', [2027, 2025], 2027],
+            ['2026-12-31 12:00:00', [2026, 2025], 2026],
+        ] as [$now, $years, $expected]) {
+            Carbon::setTestNow($now);
+            $this->assertSame($expected, MemberAreaService::openingYear($years), $now . ' ' . implode(',', $years));
+        }
+        Carbon::setTestNow();
+    }
+
     public function test_big_numbers_get_short_forms(): void
     {
         $this->assertSame('4.2b', Figures::short(4213550120.17));

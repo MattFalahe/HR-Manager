@@ -26,6 +26,7 @@ class CorpMonthsTest extends TestCase
         parent::setUp();
         Carbon::setTestNow('2026-12-20 12:00:00');
         Rows::table('hr_manager_corp_months', []);
+        Rows::table('hr_manager_member_summaries', []);
         Rows::table('hr_manager_member_months', [
             ['corporation_id' => self::CORP, 'month' => '2026-12-01', 'user_id' => self::ACCOUNT, 'pve_isk' => 100.0, 'mined_m3' => 10.0, 'mined_isk' => 50.0],
         ]);
@@ -131,6 +132,33 @@ class CorpMonthsTest extends TestCase
         $this->service->buildCorporation(self::CORP);
 
         $this->assertSame(550.0, $this->figures('2026-12')[2]);
+    }
+
+    /** What they did stays in their own months, so the corporation's must not add it again. */
+    public function test_somebody_whose_account_is_deleted_in_seat_still_counts_once(): void
+    {
+        $this->ratting([self::MEMBER => ['2026-12' => 100.0]]);
+        Rows::table('hr_manager_member_summaries', [['user_id' => self::ACCOUNT, 'counted_history' => ['characters' => [self::MEMBER], 'corporations' => [self::CORP]]]]);
+        Rows::table('refresh_tokens', []);
+        $this->service->buildCorporation(self::CORP);
+
+        $this->assertSame(100.0, $this->figures('2026-12')[0]);
+    }
+
+    /** Dropped for half a year: what was open at the last pass is finished by now. */
+    public function test_months_that_finished_since_the_last_pass_only_go_up(): void
+    {
+        $month = fn (int $kills, float $in) => ['kills' => $kills, 'losses' => 0, 'isk_in' => $in, 'isk_out' => 0.0, 'pve_isk' => 0.0, 'mined_m3' => 0.0,
+            'mined_isk' => 0.0, 'active_members' => 0, 'details' => ['income' => $in > 0 ? ['bounty_prizes' => $in] : [], 'spending' => []]];
+        $this->service->wallet = ['2026-11-01' => $month(5, 100.0), '2026-12-01' => $month(3, 50.0)];
+        $this->service->buildCorporation(self::CORP);
+
+        Carbon::setTestNow('2027-06-20 12:00:00');
+        $this->service->wallet = ['2026-12-01' => $month(4, 20.0), '2027-01-01' => $month(1, 10.0), '2027-06-01' => $month(2, 10.0)];
+        $this->service->buildCorporation(self::CORP);
+
+        $this->assertSame([5, 4, 1, 2], array_map(fn ($m) => (int) $this->month($m)['kills'], ['2026-11', '2026-12', '2027-01', '2027-06']));
+        $this->assertSame([100.0, 50.0], array_map(fn ($m) => (float) $this->month($m)['isk_in'], ['2026-11', '2026-12']));
     }
 
     /** Signing in brings an account's own past, which is the same ratting. */

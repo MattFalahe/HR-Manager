@@ -207,6 +207,20 @@ trait ScopesCorporationAccess
         });
     }
 
+    /**
+     * The same for a page of figures, where an admin gets the ones HR looks
+     * after: the others have nothing to show. The one on screen stays in the
+     * list, since a link can name any.
+     */
+    protected function corporationsWithFigures(?array $allowedCorps, int $onScreen)
+    {
+        $corporations = $this->corporationOptions($allowedCorps);
+
+        return $allowedCorps !== null ? $corporations : $corporations
+            ->filter(fn ($corp) => $corp->looked_after || (int) $corp->corporation_id === $onScreen)
+            ->values();
+    }
+
     /** The one asked for, else their own, else the first. Null when there is none. */
     protected function pickedCorporation(Request $request, array $corporations): ?int
     {

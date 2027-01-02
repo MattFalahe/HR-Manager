@@ -106,9 +106,9 @@ class MyCorpController extends Controller
         // The rest is read for the open tab only.
         if ($tab === 'overview' || $tab === 'year') {
             $years = $area->years($userId, $corporationId);
-            $year = $tab === 'year' ? (int) $request->input('year', $years[0]) : $years[0];
+            $year = $tab === 'year' ? (int) $request->input('year') : 0;
             if (!in_array($year, $years, true)) {
-                $year = $years[0];
+                $year = MemberAreaService::openingYear($years);
             }
             $data += ['years' => $years, 'year' => $year, 'card' => $area->yearCard($userId, $corporationId, $year), 'coverage' => $area->coverage($userId)];
             if ($tab === 'year') {

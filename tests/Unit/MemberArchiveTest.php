@@ -293,6 +293,74 @@ class MemberArchiveTest extends TestCase
         $this->assertSame(['2026-09' => 1, '2026-10' => 1, '2026-11' => 1, '2026-12' => 1, '2027-02' => 1], $this->kills());
     }
 
+    /** Away for half a year, and SeAT no longer has all of what they did before. */
+    public function test_somebody_who_comes_back_goes_on_from_where_they_were(): void
+    {
+        $this->kill(1, self::MAIN, '2026-08-10');
+        $this->kill(2, self::MAIN, '2026-10-10');
+        $this->kill(3, self::MAIN, '2026-10-11');
+        $this->kill(4, self::MAIN, '2026-11-02');
+        $this->mine(self::MAIN, '2026-10-12', 100);
+        $this->build([self::MAIN]);
+
+        Carbon::setTestNow('2027-05-10 12:00:00');
+        $this->service->mined = [];
+        $this->service->kills = array_values(array_filter($this->service->kills, fn ($k) => $k->killmail_id === 2));
+        $this->kill(5, self::MAIN, '2026-11-09');
+        $this->kill(6, self::MAIN, '2026-11-10');
+        $this->kill(7, self::MAIN, '2027-05-09');
+        $this->build([self::MAIN]);
+
+        $this->assertSame(['2026-08' => 1, '2026-10' => 2, '2026-11' => 2, '2027-05' => 1], $this->kills());
+        $this->assertSame(100.0, $this->months()['2026-10']['mined_m3']);
+    }
+
+    /** Their SeAT account was deleted in between, so they come back with a new one. */
+    public function test_a_new_account_goes_on_from_the_old_one(): void
+    {
+        $this->accounts([self::OLD_ACCOUNT => [self::MAIN]]);
+        $this->kill(1, self::MAIN, '2026-05-10');
+        $this->kill(2, self::MAIN, '2026-11-02');
+        $this->build([self::MAIN], [self::CORP], false, self::OLD_ACCOUNT);
+
+        Carbon::setTestNow('2027-05-10 12:00:00');
+        $this->accounts([self::ME => [self::MAIN]]);
+        $this->service->kills = [];
+        $this->kill(3, self::MAIN, '2027-05-09');
+        $this->build([self::MAIN]);
+
+        $this->assertSame(['2026-05' => 1, '2026-11' => 1, '2027-05' => 1], $this->kills());
+        $this->assertSame([], $this->months(self::OLD_ACCOUNT));
+    }
+
+    public function test_a_corporation_hr_stops_looking_after_keeps_its_last_months(): void
+    {
+        $this->kill(1, self::MAIN, '2026-11-02');
+        $this->kill(2, self::MAIN, '2026-11-03', self::SECOND);
+        $this->build([self::MAIN], [self::CORP, self::SECOND]);
+        $this->build([self::MAIN], [self::CORP]);
+
+        $this->assertSame(['2026-11' => 1, self::SECOND . ' 2026-11' => 1], $this->kills());
+    }
+
+    /** Leaving happens between two passes, so the last days are still to come in. */
+    public function test_somebody_who_just_left_is_still_looked_at(): void
+    {
+        $counted = fn (int $user, int $character) => ['user_id' => $user, 'counted_history' => ['characters' => [$character], 'corporations' => [self::CORP]]];
+        Rows::table('hr_manager_member_summaries', [$counted(1, 11), $counted(2, 12), $counted(3, 13), $counted(4, 14)]);
+        $this->accounts([1 => [11], 2 => [12, 22], 3 => [13], 5 => [15]]);
+        $moved = fn (int $character, string $day) => ['character_id' => $character, 'start_date' => $day . ' 10:00:00', 'corporation_id' => self::ENEMY];
+        Rows::table('character_corporation_histories', [
+            $moved(11, '2026-11-01'), $moved(12, '2026-11-01'), $moved(13, '2026-08-30'), $moved(14, '2026-11-01'), $moved(15, '2026-11-01'),
+        ]);
+        $leavers = fn (?int $only) => (new \ReflectionMethod(MemberStatsService::class, 'recentLeavers'))->invoke($this->service, [1], $only);
+
+        // 1 is still in, 3 left before the open months, 4 is no longer in SeAT and 5 was never counted.
+        $this->assertSame([2 => [12, 22]], $leavers(null));
+        $this->assertSame([2 => [12, 22]], $leavers(2));
+        $this->assertSame([], $leavers(3));
+    }
+
     public function test_looking_again_only_ever_adds(): void
     {
         $this->kill(1, self::MAIN, '2025-03-05');

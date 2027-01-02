@@ -99,7 +99,8 @@ All notable changes to HR Manager will be documented in this file.
 ### Corp Health
 
 - **Nobody stays on file as dead weight in a corporation they left.** Leaving has always taken somebody off, with a working key or without. But the nightly run only goes through corporations somebody has a working key in, so once the last one was gone, whoever was still on file there stayed. They were on no page any more, only in the table. The run clears them now. Somebody SeAT can't place stays until it can.
-- **The page starts like the other ones**, with what it does in a box and the corporation under it. The dropdown lists the corporations you can see, and with only one its name is there instead.
+- **The page starts like the other ones**, with what it does in a box and the corporation under it. With only one corporation its name is there instead of a dropdown.
+- **The dropdown lists the corporations HR looks after**, like the one on Corp Year. Admins had every corporation SeAT ever came across in it, hundreds on a normal install. Directors have their own, as before.
 - The Access tab is easier to read on a phone. Every row was as tall as a column is wide on a desktop.
 
 ### My Corp
@@ -107,6 +108,17 @@ All notable changes to HR Manager will be documented in this file.
 - **Members see which scopes a key is missing.** A key that worked but lacked scopes you require said *Working* on My Corp, and only HR knew better. Now it says how many are missing and names them, on the Characters tab, with a line on Overview and in the count on the tab. It goes by the same profile as the Members page and Corp Health. Characters outside the corp are left alone, and with no profile required nothing is said.
 - **It says how to fix it, in the way that works.** While somebody is signed in, SeAT asks EVE for the scopes their main has, so with a main that is missing some, linking a character again brings back the same gap. The page then says to sign out and in again with the main first, has a button for it and brings them back. With all of them on the main, linking again is enough.
 - If SeAT's own login asks for less than you require, the button and *Re-link a character* use the profile you require instead.
+
+- **January shows the year that just ended.** Overview and *Your year* open on it until February, and so does Corp Year for directors. They opened on a new year with nothing in it yet. The new one is a click away.
+- **A milestone says which day it is on.** From 1 January it said *6 years in the corp this year*, even when that day was in December.
+
+### Years that stay
+
+- **Somebody who leaves keeps their figures, and goes on from there when they come back.** HR keeps a finished month for good in its own tables, and nothing is deleted when somebody leaves. Four gaps in that are closed.
+- **Away for months**: the last months before they left were worked out again on their return, from what SeAT still had by then. They only go up now, and never down.
+- **Their last days**: what somebody did between the nightly count and leaving only came in once they were back. HR looks at them until those months are finished.
+- **A corporation HR stops looking after** keeps its last three months. Members lost those from their year there.
+- **An account deleted in SeAT** still counts once on Corp Year. What that person ratted, and mined at refineries, was added a second time.
 
 ### Speed
 

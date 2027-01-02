@@ -22,7 +22,8 @@ use HrManager\Support\Schema;
  * A month older than that is finished, and this table is the record of it: SeAT
  * may have lost what it was made from, and prices have moved since. So it is
  * never worked out afresh. A character new to the account adds its own past to
- * it, and nothing else touches it.
+ * it, and nothing else touches it. Nothing is deleted when somebody leaves, so
+ * they go on from where they were if they come back.
  *
  * Ratting is Ratting Manager's figure and mining is Mining Manager's wherever
  * they have one, so a member reads the same here as in those plugins. SeAT's
@@ -60,10 +61,10 @@ class MemberStatsService
     /** The current month and the two before it are rebuilt on every pass. Older ones are finished. */
     public const RECENT_MONTHS = 3;
 
-    /** An account built more recently than this is left for the next pass. */
     /** As far back as Ratting Manager names who ratted for a corporation. */
     private const RATTERS_FROM_MONTHS = 12;
 
+    /** An account built more recently than this is left for the next pass. */
     public const REFRESH_AFTER_HOURS = 20;
 
     /** How many systems each month keeps, per kind, for "where you flew". */
@@ -110,6 +111,7 @@ class MemberStatsService
         }
 
         $accounts = $this->memberAccounts($corporations, $onlyUser);
+        $accounts += $this->recentLeavers(array_keys($accounts), $onlyUser);
         $result['accounts'] = count($accounts);
 
         $lastBuilt = MemberSummary::whereIn('user_id', array_keys($accounts))
@@ -180,22 +182,55 @@ class MemberStatsService
             ->map(fn ($u) => (int) $u)
             ->all();
 
-        if (empty($users)) {
+        return $this->charactersOf($users);
+    }
+
+    /**
+     * Accounts HR has counted that are in none of its corporations any more,
+     * and had a character move since the open months began. What they did
+     * between the last pass and leaving, and killmails that turn up late, still
+     * belong in their months.
+     *
+     * @param  int[] $members the accounts that are still in
+     * @return array<int, array<int>> user id => character ids
+     */
+    private function recentLeavers(array $members, ?int $onlyUser): array
+    {
+        $gone = MemberSummary::whereNotNull('counted_history')->pluck('user_id')->map(fn ($u) => (int) $u)->all();
+        $gone = array_values(array_diff($onlyUser === null ? $gone : array_intersect($gone, [$onlyUser]), $members));
+        if (empty($gone) || !Schema::hasTable('character_corporation_histories')) {
             return [];
         }
 
+        $accounts = $this->charactersOf($gone);
+        $moved = [];
+        foreach (array_chunk(array_merge([], ...array_values($accounts)), 1000) as $chunk) {
+            foreach (DB::table('character_corporation_histories')->whereIn('character_id', $chunk)
+                ->where('start_date', '>=', self::openFrom(null)->toDateTimeString())->pluck('character_id') as $id) {
+                $moved[(int) $id] = true;
+            }
+        }
+
+        return array_filter($accounts, fn (array $ids) => !empty(array_intersect_key(array_flip($ids), $moved)));
+    }
+
+    /** @return array<int, array<int>> character ids by user id */
+    private function charactersOf(array $users): array
+    {
         $accounts = [];
-        foreach (DB::table('refresh_tokens')->whereIn('user_id', $users)->get(['user_id', 'character_id']) as $row) {
-            $accounts[(int) $row->user_id][] = (int) $row->character_id;
+        foreach (array_chunk($users, 1000) as $chunk) {
+            foreach (DB::table('refresh_tokens')->whereIn('user_id', $chunk)->get(['user_id', 'character_id']) as $row) {
+                $accounts[(int) $row->user_id][] = (int) $row->character_id;
+            }
         }
 
         return $accounts;
     }
 
     /**
-     * The first month a pass works out again. Counted from the last pass, so
-     * that months which went by while SeAT was off, or while somebody was in
-     * another corporation, are still caught up.
+     * The first month that is still open, or was at the last pass. Counted from
+     * the last pass, so that months which went by while SeAT was off, or while
+     * somebody was in another corporation, are still caught up.
      */
     public static function openFrom($lastPass): Carbon
     {
@@ -226,11 +261,19 @@ class MemberStatsService
         $first = $counted === null;
         $counted ??= ['characters' => [], 'corporations' => []];
 
-        $from = self::openFrom($first ? null : $summary->computed_at);
+        $open = self::openFrom(null);
         $stints = app(CorpStintService::class)->forCharacters($characterIds);
-        $recent = $this->months($characterIds, $corporations, $stints, $from, null);
+        $recent = $this->months($characterIds, $corporations, $stints, $open, null);
 
-        $finished = $stored = $first ? [] : $this->storedMonths($userId, $from);
+        $stored = $first ? [] : $this->storedMonths($userId, $open);
+        $finished = $first ? [] : $this->caughtUp(
+            $stored,
+            array_values(array_intersect($characterIds, $counted['characters'])),
+            array_values(array_intersect($corporations, $counted['corporations'])),
+            $stints,
+            $summary->computed_at,
+            $open
+        );
 
         // A character that came from another account is counted there already.
         // Its past stays with that account while it still has somebody, and
@@ -255,27 +298,36 @@ class MemberStatsService
         $newCorporations = array_values(array_diff($corporations, $counted['corporations']));
         if (!empty($newCorporations)) {
             $counting = $first ? $newcomers : array_values(array_intersect($characterIds, $known));
-            foreach ($this->months($counting, $newCorporations, $stints, null, $from) as $key => $month) {
-                $finished[$key] ??= $month;
+            foreach ($this->months($counting, $newCorporations, $stints, null, $open) as $key => $month) {
+                // Already there if HR looked after it once before.
+                $finished[$key] = isset($finished[$key]) ? self::raise($finished[$key], $month) : $month;
             }
         }
         $oldCorporations = array_values(array_intersect($corporations, $counted['corporations']));
         if (!empty($newcomers) && !empty($oldCorporations)) {
-            $shared = $this->sharedKills($counted['characters'], $newcomers, $oldCorporations, $from);
-            foreach ($this->months($newcomers, $oldCorporations, $stints, null, $from) as $key => $month) {
+            $shared = $this->sharedKills($counted['characters'], $newcomers, $oldCorporations, $open);
+            foreach ($this->months($newcomers, $oldCorporations, $stints, null, $open) as $key => $month) {
                 $finished[$key] = self::add($finished[$key] ?? null, $month, $shared[$key] ?? 0);
             }
         }
         foreach (array_keys($emptied) as $other) {
             $theirs = array_keys($this->countedBy, $other, true);
-            $shared = $this->sharedKills($known, $theirs, $corporations, $from);
-            foreach ($this->storedMonths($other, $from) as $key => $month) {
+            $shared = $this->sharedKills($known, $theirs, $corporations, $open);
+            $months = $this->caughtUp(
+                $this->storedMonths($other, $open),
+                array_values(array_intersect($characterIds, $theirs)),
+                $corporations,
+                $stints,
+                MemberSummary::where('user_id', $other)->first()?->computed_at,
+                $open
+            );
+            foreach ($months as $key => $month) {
                 $finished[$key] = self::add($finished[$key] ?? null, $month, $shared[$key] ?? 0);
             }
             $known = array_merge($known, $theirs);
         }
         if ($again && !$first) {
-            foreach ($this->months(array_values(array_intersect($characterIds, $known)), $corporations, $stints, null, $from) as $key => $month) {
+            foreach ($this->months(array_values(array_intersect($characterIds, $known)), $corporations, $stints, null, $open) as $key => $month) {
                 $finished[$key] = isset($finished[$key]) ? self::raise($finished[$key], $month) : $month;
             }
         }
@@ -289,9 +341,11 @@ class MemberStatsService
         $summary->full_build_at ??= $now;
         $summary->computed_at = $now;
 
-        DB::transaction(function () use ($userId, $first, $from, $finished, $stored, $recent, $emptied, $summary, $now) {
-            DB::table('hr_manager_member_months')->where('user_id', $userId)
-                ->when(!$first, fn ($q) => $q->where('month', '>=', $from->toDateString()))
+        DB::transaction(function () use ($userId, $corporations, $first, $open, $finished, $stored, $recent, $emptied, $summary, $now) {
+            // Only what is written again below: a corporation HR stopped
+            // looking after keeps its last months as they are.
+            DB::table('hr_manager_member_months')->where('user_id', $userId)->whereIn('corporation_id', $corporations)
+                ->when(!$first, fn ($q) => $q->where('month', '>=', $open->toDateString()))
                 ->delete();
 
             $new = array_diff_key($finished, $stored);
@@ -325,20 +379,44 @@ class MemberStatsService
         ];
     }
 
+    /**
+     * An account's finished months, brought up to date for the time since its
+     * last pass. Somebody who was away for months comes back to figures SeAT may
+     * have lost the source of, so they can go up and never down.
+     */
+    private function caughtUp(array $months, array $characterIds, array $corporations, array $stints, $lastPass, Carbon $open): array
+    {
+        $from = self::openFrom($lastPass);
+        if ($from->lt($open)) {
+            foreach ($this->months($characterIds, $corporations, $stints, $from, $open) as $key => $month) {
+                $months[$key] = isset($months[$key]) ? self::raise($months[$key], $month) : $month;
+            }
+        }
+
+        return $months;
+    }
+
     /** The account, other than this one, whose finished months count a character. */
     private function countedBy(int $characterId, int $userId): ?int
+    {
+        $by = $this->counting()[$characterId] ?? null;
+
+        return $by === $userId ? null : $by;
+    }
+
+    /** @return array<int, int> the account whose finished months count each character */
+    private function counting(): array
     {
         if ($this->countedBy === null) {
             $this->countedBy = [];
             foreach (MemberSummary::whereNotNull('counted_history')->get(['user_id', 'counted_history']) as $row) {
                 foreach ($row->counted_history['characters'] ?? [] as $id) {
-                    $this->countedBy[(int) $id] = $row->user_id;
+                    $this->countedBy[(int) $id] = (int) $row->user_id;
                 }
             }
         }
-        $by = $this->countedBy[$characterId] ?? null;
 
-        return $by === $userId ? null : $by;
+        return $this->countedBy;
     }
 
     /**
@@ -789,6 +867,7 @@ class MemberStatsService
     {
         $lastPass = DB::table('hr_manager_corp_months')->where('corporation_id', $corporationId)->max('computed_at');
         $from = self::openFrom($lastPass);
+        $open = self::openFrom(null);
 
         $stored = $this->storedCorporationMonths($corporationId);
         $months = $this->corporationMonths($corporationId, $lastPass === null || $again ? null : $from);
@@ -798,7 +877,7 @@ class MemberStatsService
             $months[$month]['details']['others'] = $people;
         }
         foreach ($stored as $month => $was) {
-            if ($month < $from->toDateString()) {
+            if ($month < $open->toDateString()) {
                 $months[$month] = isset($months[$month]) ? self::raiseCorporation($was, $months[$month]) : $was;
             } elseif (!$others['ratting']) {
                 // Nobody could say this time, which is no reason to forget it.
@@ -832,7 +911,7 @@ class MemberStatsService
         $accounts = $this->accountsOf(array_merge([], ...array_map(fn (array $m) => array_keys($m['details']['others'] ?? []), array_values($months))));
         foreach ($months as $month => $row) {
             foreach ($row['details']['others'] ?? [] as $id => [$pve, $m3, $isk]) {
-                if (!isset($counted[$month][$accounts[$id] ?? 0])) {
+                if (!array_intersect_key($accounts[$id] ?? [], $counted[$month] ?? [])) {
                     $months[$month]['pve_isk'] += $pve;
                     $months[$month]['mined_m3'] += $m3;
                     $months[$month]['mined_isk'] += $isk;
@@ -842,12 +921,12 @@ class MemberStatsService
 
         $now = Carbon::now();
         $written = 0;
-        DB::transaction(function () use ($corporationId, $from, $months, $stored, $now, &$written) {
+        DB::transaction(function () use ($corporationId, $open, $months, $stored, $now, &$written) {
             DB::table('hr_manager_corp_months')->where('corporation_id', $corporationId)
-                ->where('month', '>=', $from->toDateString())->delete();
+                ->where('month', '>=', $open->toDateString())->delete();
 
             foreach ($months as $month => $m) {
-                $finished = isset($stored[$month]) && $month < $from->toDateString();
+                $finished = isset($stored[$month]) && $month < $open->toDateString();
                 if ($finished && $m == $stored[$month]) {
                     continue;
                 }
@@ -971,18 +1050,19 @@ class MemberStatsService
     }
 
     /**
-     * Whose account each character is on, tokens since removed included.
+     * Whose account each character is on, and whose months count it. Once an
+     * account is deleted in SeAT, only its months still say who that was.
      *
      * @param  int[] $characterIds
-     * @return array<int, int> user id by character
+     * @return array<int, array<int, bool>> user ids, as keys, by character
      */
     private function accountsOf(array $characterIds): array
     {
         $characterIds = array_values(array_unique($characterIds));
-        $accounts = [];
+        $accounts = array_map(fn (int $userId) => [$userId => true], array_intersect_key($this->counting(), array_flip($characterIds)));
         foreach (array_chunk($characterIds, 1000) as $chunk) {
             foreach (DB::table('refresh_tokens')->whereIn('character_id', $chunk)->get(['character_id', 'user_id']) as $row) {
-                $accounts[(int) $row->character_id] = (int) $row->user_id;
+                $accounts[(int) $row->character_id][(int) $row->user_id] = true;
             }
         }
 
