@@ -468,6 +468,22 @@ class BoardTest extends TestCase
         $this->assertCount(2, $writer[1]['names'], 'they are told that there is another');
     }
 
+    /** SeAT hides these from the people in them as well. */
+    public function test_the_badge_names_a_hidden_automatic_squad_to_no_reader(): void
+    {
+        $this->withSquads([self::DIRECTORS => [self::MEMBER], self::SPIES => [self::MEMBER]]);
+        Rows::table('squads', array_map(
+            fn ($squad) => $squad['id'] === self::SPIES ? ['type' => 'hidden-auto'] + $squad : $squad,
+            Rows::all('squads')
+        ));
+        $this->write(['squads' => [self::DIRECTORS]]);
+        $this->squads()->set(1, [self::DIRECTORS, self::SPIES]);
+        $this->squads()->set(2, [self::SPIES]);
+
+        $this->assertSame([1 => ['Directors']], $this->squads()->badgesFor([$this->stored()], self::MEMBER));
+        $this->assertContains(2, $this->squads()->postsFor(self::MEMBER), 'they still read what is for them');
+    }
+
     public function test_the_same_words_for_another_squad_are_another_post(): void
     {
         $this->withSquads();

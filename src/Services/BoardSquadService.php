@@ -105,7 +105,9 @@ class BoardSquadService
 
     /**
      * The badges on these posts for somebody reading them. A hidden squad is
-     * only named to the people in it.
+     * only named to the people in it. A hidden automatic one isn't named at
+     * all: SeAT shows those to their moderators and its admins, and not even
+     * to the people in them.
      *
      * @param  iterable<\HrManager\Models\BoardPost>  $posts
      * @return array<int, array<int, string>>  names by post id
@@ -120,7 +122,11 @@ class BoardSquadService
         $mine = self::ids(DB::table('squad_member')->where('user_id', $userId)->whereIn('squad_id', $ids)->pluck('squad_id'));
         $named = array_filter(
             $this->named($ids),
-            fn (object $squad) => $squad->type !== 'hidden' || in_array((int) $squad->id, $mine, true)
+            fn (object $squad) => match ($squad->type) {
+                'hidden'      => in_array((int) $squad->id, $mine, true),
+                'hidden-auto' => false,
+                default       => true,
+            }
         );
 
         return array_map(fn (array $squads) => array_values(array_map(
@@ -173,7 +179,8 @@ class BoardSquadService
 
     /**
      * The squads SeAT lets the person signed in see, by its own rule: a hidden
-     * one only if they are in it, run it, or are a SeAT admin.
+     * one only if they are in it, run it, or are a SeAT admin, and a hidden
+     * automatic one only if they run it or are a SeAT admin.
      *
      * @return array<int, ?string>  names by id
      */
