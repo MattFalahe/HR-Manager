@@ -255,6 +255,39 @@ class TransferFlagTest extends TestCase
         $this->assertSame([self::AWAY, self::AWAY], $this->flaggedBetweenOwn());
     }
 
+    public function test_a_corporation_one_of_their_characters_runs_counts_as_own(): void
+    {
+        $this->world();
+        $this->identities([self::MEMBER => [7, 'auto_seat']]);
+        $theirs = 98000003;
+        $paid   = [[self::MEMBER, $theirs, -900e6], [self::ALT, $theirs, 900e6], [self::MEMBER, 98000005, -900e6]];
+        $this->corps[98000005] = self::STRANGERS;
+        $ceo = fn (int $character) => Rows::table('corporation_infos', [
+            ['corporation_id' => $theirs, 'ceo_id' => $character],
+            ['corporation_id' => 98000005, 'ceo_id' => self::STRANGER],
+        ]);
+        $this->set(['donation_flags_scope' => 'outside']);
+
+        $ceo(self::AWAY);
+        $this->journal($paid);
+        $this->service()->scan();
+        $this->assertSame([98000005], $this->flagged());
+
+        // Just a member there, and somebody else runs it.
+        $ceo(self::STRANGER);
+        foreach (['hr_manager_donation_flags', 'hr_manager_donation_scan_state'] as $table) {
+            Rows::table($table, []);
+        }
+        $this->service()->scan();
+        $this->assertSame([$theirs, $theirs, 98000005], $this->flagged());
+
+        // Flagged before, and it is theirs now: kept, but left out.
+        $ceo(self::AWAY);
+        $this->assertSame([98000005], array_map(fn ($flag) => (int) $flag->counterparty_id, $this->service()->flagsForCharacters([self::MEMBER, self::ALT])['rows']));
+        $this->assertSame(1, array_sum($this->service()->tierCounts()));
+        $this->assertCount(3, $this->flagged());
+    }
+
     public function test_a_flag_from_before_hr_knew_it_was_their_own_character_is_kept_but_not_shown_or_sent(): void
     {
         $this->world();

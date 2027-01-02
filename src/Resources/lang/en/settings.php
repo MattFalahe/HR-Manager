@@ -508,7 +508,7 @@ return [
     'don_scope'         => 'Who counts as hostile',
     'don_scope_rated'   => 'Entities you rate badly',
     'don_scope_outside' => 'Anybody outside your alliance, and entities you rate badly',
-    'don_scope_help'    => 'The second one needs no standings, but expect a lot more flags: list your friends below. A corp without an alliance counts only itself as inside. A member\'s own characters never count, whoever they fly for.',
+    'don_scope_help'    => 'The second one needs no standings, but expect a lot more flags: list your friends below. A corp without an alliance counts only itself as inside. A member\'s own characters never count, whoever they fly for, nor does a corporation one of them is CEO of.',
 
     'don_excluded'         => 'Never flag',
     'don_excluded_help'    => 'Corporations, alliances or characters, one name or ID per line. Members of a listed corporation or alliance are left out as well.',

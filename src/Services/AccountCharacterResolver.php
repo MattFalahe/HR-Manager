@@ -152,7 +152,26 @@ class AccountCharacterResolver
     }
 
     /**
-     * Leaves out the rows where both sides are the same human.
+     * Who runs each corporation, as far as SeAT knows. It keeps the sheet of
+     * every corporation a linked character is in, and only a linked character
+     * can turn out to be somebody's own, so nothing has to be asked of ESI.
+     *
+     * @param  array<int> $corporationIds ids of anything else are left out
+     * @return array<int, int> corporation_id => character_id of its CEO
+     */
+    public function ceosOf(array $corporationIds): array
+    {
+        $ceos = [];
+        foreach ($this->batched('corporation_infos', 'corporation_id', array_values($corporationIds), ['corporation_id', 'ceo_id']) as $row) {
+            $ceos[(int) $row->corporation_id] = (int) $row->ceo_id;
+        }
+
+        return array_filter($ceos);
+    }
+
+    /**
+     * Leaves out the rows where both sides are the same human: two of their
+     * characters, or one and a corporation another of them runs.
      *
      * For findings that were written down when HR did not know that yet: an alt
      * linked since, or two accounts a director merged. The rows stay as they
@@ -163,17 +182,18 @@ class AccountCharacterResolver
      */
     public function betweenDifferentPeople(iterable $rows): array
     {
-        $rows = is_array($rows) ? $rows : iterator_to_array($rows, false);
-        $ids  = [];
-        foreach ($rows as $row) {
-            $ids[(int) $row->character_id] = $ids[(int) $row->counterparty_id] = true;
-        }
-        $keys = $this->accountKeysFor(array_keys($ids));
+        $rows   = is_array($rows) ? $rows : iterator_to_array($rows, false);
+        $others = array_unique(array_map(fn (object $row) => (int) $row->counterparty_id, $rows));
+        $ceos   = $this->ceosOf($others);
+        $keys   = $this->accountKeysFor(array_merge(
+            array_map(fn (object $row) => (int) $row->character_id, $rows), $others, array_values($ceos)
+        ));
 
-        return array_values(array_filter($rows, function (object $row) use ($keys) {
+        return array_values(array_filter($rows, function (object $row) use ($keys, $ceos) {
             $member = $keys[(int) $row->character_id] ?? null;
+            $other  = (int) $row->counterparty_id;
 
-            return $member === null || $member !== ($keys[(int) $row->counterparty_id] ?? null);
+            return $member === null || $member !== ($keys[$ceos[$other] ?? $other] ?? null);
         }));
     }
 

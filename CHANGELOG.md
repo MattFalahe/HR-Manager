@@ -94,7 +94,8 @@ All notable changes to HR Manager will be documented in this file.
 ### ISK transfer flags
 
 - **ISK between two characters of the same player is never flagged**, whether they are in your alliance or not. Some were: HR writes down who a character belongs to when somebody opens it, and next to one it had not written down yet it looked like somebody else. It goes by the SeAT account now, also when the key is gone. Only a character a director moved to another player counts as that player's.
-- **The ones flagged by mistake are gone** from the player page, the Security tab, the figures in Settings and the Discord message. Nothing is deleted: if the character turns out to be somebody else's, they are back.
+- **The same goes for a corporation they run themselves**: one whose CEO is a character of the same player, as far as SeAT knows it. ISK with any other corporation counts as before, also when they have a character in it.
+- **The ones flagged by mistake are gone** from the player page, the Security tab, the figures in Settings and the Discord message. Nothing is deleted: if the character turns out to be somebody else's, or the corporation gets another CEO, they are back.
 - Ship contracts, blacklist proposals and the activity figures on Corp Health tell a player's characters apart the same way.
 
 ### Player page

@@ -18,8 +18,8 @@ use HrManager\Support\Schema;
  * contract or a market trade against a hostile entity is ordinary commerce and
  * would bury the signal in noise.
  *
- * A member's own characters never count, whoever they fly for, and neither
- * does anybody on the exclusion list.
+ * A member's own characters never count, whoever they fly for, nor does a
+ * corporation one of them runs, nor anybody on the exclusion list.
  *
  * Two tiers, because the same transfer means different things at different
  * times. Anything before the human was in the corp is history: a fact on the
@@ -301,7 +301,8 @@ class DonationScanService
         $affiliations = $this->memoised($this->affiliationMemo, $of('character'),
             fn (array $ids) => $this->names->resolveAffiliations($ids));
         $corpAlliances = $this->names->resolveCorporationAlliances($of('corporation'));
-        $accounts = $this->accounts->accountKeysFor(array_merge([$characterId], array_values($counterpartyIds)));
+        $ceos     = $this->accounts->ceosOf($of('corporation'));
+        $accounts = $this->accounts->accountKeysFor(array_merge([$characterId], array_values($counterpartyIds), array_values($ceos)));
 
         $floorNeutral = $this->floorNeutral();
         $floorSuspect = $this->floorSuspect();
@@ -377,10 +378,10 @@ class DonationScanService
                 $allianceId = $corpAlliances[$cp] ?? null;
             }
 
-            $ownAlt = $type === 'character'
-                && isset($accounts[$characterId], $accounts[$cp])
-                && $accounts[$characterId] === $accounts[$cp];
-            $ignored  = $ownAlt || isset($excluded[$cp]) || isset($excluded[(int) $corpId]) || isset($excluded[(int) $allianceId]);
+            $behind   = $type === 'corporation' ? ($ceos[$cp] ?? 0) : $cp;
+            $own      = isset($accounts[$characterId], $accounts[$behind])
+                && $accounts[$characterId] === $accounts[$behind];
+            $ignored  = $own || isset($excluded[$cp]) || isset($excluded[(int) $corpId]) || isset($excluded[(int) $allianceId]);
             $verdict  = $ignored ? null : $this->standings->standingForEntity($type, $cp, $corpId, $allianceId);
             $ratedBad = $verdict !== null && $verdict['standing'] <= $maxStanding;
 
