@@ -719,6 +719,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                         <li><strong>Inactivity counts from the day somebody is back.</strong> Corp Health took a long leave for months of silence as soon as it was over.</li>
                         <li><strong>Members see which scopes their keys are missing.</strong> My Corp says so on Overview and names them under Characters, with the way to fix it. It goes by the scope profile you require, so look at that one first. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
                         <li><strong>January shows the year that just ended</strong> on My Corp and Corp Year, until February. The new one is a click away.</li>
+                        <li><strong>Earlier years on Corp Year can go up once.</strong> People who left before HR began counting are in them now, with what they ratted and mined. See <a href="#my-corp" data-goto="my-corp">My Corp, Surveys &amp; Reports</a>.</li>
                         <li><strong>The corporation dropdown on Corp Health is short now.</strong> Admins get the ones HR looks after, like on Corp Year, and no longer every corporation SeAT knows.</li>
                     </ul>
                     <details>
@@ -2110,7 +2111,7 @@ docker compose -f docker-compose.yml -f docker-compose.mariadb.yml -f docker-com
                     <p>Each figure says how far back SeAT's data goes for that member, so a short history is not mistaken for a quiet one. The figures are built once a day per account by <code>hr-manager:member-stats</code>, never when the page opens. Each time it works out the last three months again.</p>
                     <h4>Old years stay</h4>
                     <p>A month older than that is finished and kept for good, at the prices of its time, even if SeAT later loses what it was made from. So in 2028 everybody can still look up their 2026. When somebody links a new alt, that alt's own past is added to the finished months and nothing else about them changes. The corp's own year is kept the same way. It takes at most twelve small rows a year for each member.</p>
-                    <p><strong>Nothing is deleted when somebody leaves.</strong> What they did up to their last day is still counted, and if they come back they find every year they had and go on from there. That goes for a new SeAT account too, once the old one is deleted: signing in with the same character brings the old months along.</p>
+                    <p><strong>Nothing is deleted when somebody leaves.</strong> What they did up to their last day is still counted, and if they come back they find every year they had and go on from there. That goes for a new SeAT account too, once the old one is deleted: signing in with the same character brings the old months along. People who left before HR began counting are counted once, from what SeAT still has of them.</p>
                     <p>Through January, My Corp and Corp Year open on the year that just ended. The new one is a click away.</p>
                 </div>
 

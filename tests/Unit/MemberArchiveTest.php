@@ -353,12 +353,36 @@ class MemberArchiveTest extends TestCase
         Rows::table('character_corporation_histories', [
             $moved(11, '2026-11-01'), $moved(12, '2026-11-01'), $moved(13, '2026-08-30'), $moved(14, '2026-11-01'), $moved(15, '2026-11-01'),
         ]);
-        $leavers = fn (?int $only) => (new \ReflectionMethod(MemberStatsService::class, 'recentLeavers'))->invoke($this->service, [1], $only);
+        // 1 is still in, 3 left before the open months, 4 is no longer in SeAT and 5 was never in.
+        $this->assertSame([2 => [12, 22]], $this->leavers([1]));
+        $this->assertSame([2 => [12, 22]], $this->leavers([1], 2));
+        $this->assertSame([], $this->leavers([1], 3));
+    }
 
-        // 1 is still in, 3 left before the open months, 4 is no longer in SeAT and 5 was never counted.
-        $this->assertSame([2 => [12, 22]], $leavers(null));
-        $this->assertSame([2 => [12, 22]], $leavers(2));
-        $this->assertSame([], $leavers(3));
+    /** @return array<int, array<int>> */
+    private function leavers(array $members, ?int $only = null, array $corporations = [self::CORP]): array
+    {
+        return (new \ReflectionMethod(MemberStatsService::class, 'leavers'))->invoke($this->service, $members, $corporations, $only);
+    }
+
+    /** They left before HR began to count, so nobody has their years yet. */
+    public function test_somebody_who_left_long_ago_is_counted_once(): void
+    {
+        $this->accounts([self::ME => [self::MAIN], self::OLD_ACCOUNT => [self::ALT], 3 => [13]]);
+        $was = fn (int $character, int $corp, string $day) => ['character_id' => $character, 'start_date' => $day . ' 10:00:00', 'corporation_id' => $corp];
+        Rows::table('character_corporation_histories', [
+            $was(self::MAIN, self::CORP, '2024-01-01'), $was(self::ALT, self::SECOND, '2023-01-01'), $was(self::ALT, self::CORP, '2024-01-01'), $was(self::ALT, self::ENEMY, '2025-06-01'), $was(13, self::ENEMY, '2024-01-01'),
+        ]);
+        $this->kill(1, self::ALT, '2025-03-05');
+
+        // 1 is still in, and 3 was never in.
+        $this->assertSame([self::OLD_ACCOUNT => [self::ALT]], $this->leavers([self::ME]));
+        $this->build([self::ALT], [self::CORP], false, self::OLD_ACCOUNT);
+        $this->assertSame(['2025-03' => 1], $this->kills(self::OLD_ACCOUNT));
+        $this->assertSame([], $this->leavers([self::ME]), 'once is enough');
+
+        // HR starts looking after another corporation they were in.
+        $this->assertSame([self::OLD_ACCOUNT => [self::ALT]], $this->leavers([self::ME], null, [self::CORP, self::SECOND]));
     }
 
     public function test_looking_again_only_ever_adds(): void

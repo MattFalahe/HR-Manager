@@ -4,7 +4,7 @@ All notable changes to HR Manager will be documented in this file.
 
 ## [1.1.2] - 2026-12-28 - Year in Review: Notice Board
 
-**Compatibility: backwards compatible.** Four migrations: 000078 for leave, 000079 to 000081 for the info board and the recruiter board, with tables of their own, tick boxes on webhooks and two indexes. They change nothing you have, and leave that is set today stays as it is. Six entries in the menu are tabs of two now, and their old addresses still open them. Give somebody the new *Handle leave requests* permission, and tick *Leave requests*, *Info board* and *Recruiter board* on a webhook if you want those in Discord. If you require a scope profile under Settings → SSO & Scopes, members see from this version on which of its scopes their keys are missing, so check that it only holds what you really need.
+**Compatibility: backwards compatible.** Four migrations: 000078 for leave, 000079 to 000081 for the info board and the recruiter board, with tables of their own, tick boxes on webhooks and two indexes. They change nothing you have, and leave that is set today stays as it is. Earlier years on Corp Year can go up once, see *Years that stay*. Six entries in the menu are tabs of two now, and their old addresses still open them. Give somebody the new *Handle leave requests* permission, and tick *Leave requests*, *Info board* and *Recruiter board* on a webhook if you want those in Discord. If you require a scope profile under Settings → SSO & Scopes, members see from this version on which of its scopes their keys are missing, so check that it only holds what you really need.
 
 ### Info board
 
@@ -114,10 +114,11 @@ All notable changes to HR Manager will be documented in this file.
 
 ### Years that stay
 
-- **Somebody who leaves keeps their figures, and goes on from there when they come back.** HR keeps a finished month for good in its own tables, and nothing is deleted when somebody leaves. Four gaps in that are closed.
+- **Somebody who leaves keeps their figures, and goes on from there when they come back.** HR keeps a finished month for good in its own tables, and nothing is deleted when somebody leaves. Five gaps in that are closed.
 - **Away for months**: the last months before they left were worked out again on their return, from what SeAT still had by then. They only go up now, and never down.
 - **Their last days**: what somebody did between the nightly count and leaving only came in once they were back. HR looks at them until those months are finished.
 - **A corporation HR stops looking after** keeps its last three months. Members lost those from their year there.
+- **People who left before HR began counting**, with 1.1.0, are counted once now, from what SeAT still has of them. Earlier years on Corp Year go up by what they ratted and mined, and a member's place in the corp for those years can shift with more people in it. Nobody's own figures change. The hourly run does them after the members, so a big server can take a few hours.
 - **An account deleted in SeAT** still counts once on Corp Year. What that person ratted, and mined at refineries, was added a second time.
 
 ### Speed

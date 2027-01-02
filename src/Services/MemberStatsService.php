@@ -111,12 +111,15 @@ class MemberStatsService
         }
 
         $accounts = $this->memberAccounts($corporations, $onlyUser);
-        $accounts += $this->recentLeavers(array_keys($accounts), $onlyUser);
+        $leavers = $this->leavers(array_keys($accounts), $corporations, $onlyUser);
+        $accounts += $leavers;
         $result['accounts'] = count($accounts);
 
+        // Whoever is still in goes first: they are the ones who look.
         $lastBuilt = MemberSummary::whereIn('user_id', array_keys($accounts))
             ->pluck('computed_at', 'user_id')->all();
-        uksort($accounts, fn ($a, $b) => strcmp((string) ($lastBuilt[$a] ?? ''), (string) ($lastBuilt[$b] ?? '')));
+        $turn = fn ($userId) => (isset($leavers[$userId]) ? '1' : '0') . ($lastBuilt[$userId] ?? '');
+        uksort($accounts, fn ($a, $b) => strcmp($turn($a), $turn($b)));
 
         $fresh = Carbon::now()->subHours(self::REFRESH_AFTER_HOURS);
         $started = microtime(true);
@@ -182,49 +185,65 @@ class MemberStatsService
             ->map(fn ($u) => (int) $u)
             ->all();
 
-        return $this->charactersOf($users);
+        $accounts = [];
+        foreach (DB::table('refresh_tokens')->whereIn('user_id', $users)->get(['user_id', 'character_id']) as $row) {
+            $accounts[(int) $row->user_id][] = (int) $row->character_id;
+        }
+
+        return $accounts;
     }
 
     /**
-     * Accounts HR has counted that are in none of its corporations any more,
-     * and had a character move since the open months began. What they did
-     * between the last pass and leaving, and killmails that turn up late, still
-     * belong in their months.
+     * Accounts in none of these corporations any more that HR still has
+     * something to count for. There are two kinds:
+     *
+     * - Somebody it has counted whose character moved since the open months
+     *   began. What they did between the last pass and leaving, and killmails
+     *   that turn up late, still belong in their months.
+     * - Somebody who was in a corporation it has not counted them for, because
+     *   they left before HR began. Once is enough: nothing is added later.
      *
      * @param  int[] $members the accounts that are still in
      * @return array<int, array<int>> user id => character ids
      */
-    private function recentLeavers(array $members, ?int $onlyUser): array
+    private function leavers(array $members, array $corporations, ?int $onlyUser): array
     {
-        $gone = MemberSummary::whereNotNull('counted_history')->pluck('user_id')->map(fn ($u) => (int) $u)->all();
-        $gone = array_values(array_diff($onlyUser === null ? $gone : array_intersect($gone, [$onlyUser]), $members));
-        if (empty($gone) || !Schema::hasTable('character_corporation_histories')) {
+        if (!Schema::hasTable('character_corporation_histories')) {
             return [];
         }
-
-        $accounts = $this->charactersOf($gone);
-        $moved = [];
-        foreach (array_chunk(array_merge([], ...array_values($accounts)), 1000) as $chunk) {
-            foreach (DB::table('character_corporation_histories')->whereIn('character_id', $chunk)
-                ->where('start_date', '>=', self::openFrom(null)->toDateTimeString())->pluck('character_id') as $id) {
-                $moved[(int) $id] = true;
-            }
+        $counted = [];
+        foreach (MemberSummary::whereNotNull('counted_history')->get(['user_id', 'counted_history']) as $row) {
+            $counted[(int) $row->user_id] = array_flip($row->counted_history['corporations'] ?? []);
         }
 
-        return array_filter($accounts, fn (array $ids) => !empty(array_intersect_key(array_flip($ids), $moved)));
-    }
-
-    /** @return array<int, array<int>> character ids by user id */
-    private function charactersOf(array $users): array
-    {
-        $accounts = [];
-        foreach (array_chunk($users, 1000) as $chunk) {
-            foreach (DB::table('refresh_tokens')->whereIn('user_id', $chunk)->get(['user_id', 'character_id']) as $row) {
+        $members = array_flip($members);
+        $accounts = $owner = [];
+        foreach (DB::table('refresh_tokens')->when($onlyUser !== null, fn ($q) => $q->where('user_id', $onlyUser))->get(['user_id', 'character_id']) as $row) {
+            if (!isset($members[(int) $row->user_id])) {
                 $accounts[(int) $row->user_id][] = (int) $row->character_id;
+                $owner[(int) $row->character_id] = (int) $row->user_id;
             }
         }
 
-        return $accounts;
+        $due = [];
+        foreach (array_chunk(array_keys($owner), 1000) as $chunk) {
+            $moved = DB::table('character_corporation_histories')->whereIn('character_id', $chunk)
+                ->where('start_date', '>=', self::openFrom(null)->toDateTimeString())->pluck('character_id');
+            foreach ($moved as $characterId) {
+                if (isset($counted[$owner[(int) $characterId]])) {
+                    $due[$owner[(int) $characterId]] = true;
+                }
+            }
+            $were = DB::table('character_corporation_histories')->whereIn('character_id', $chunk)
+                ->whereIn('corporation_id', $corporations)->get(['character_id', 'corporation_id']);
+            foreach ($were as $row) {
+                if (!isset($counted[$owner[(int) $row->character_id]][(int) $row->corporation_id])) {
+                    $due[$owner[(int) $row->character_id]] = true;
+                }
+            }
+        }
+
+        return array_intersect_key($accounts, $due);
     }
 
     /**
